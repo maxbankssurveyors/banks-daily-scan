@@ -155,6 +155,7 @@ X = dict(
     howtxt=ParagraphStyle("xhow", fontName=F, fontSize=10, leading=13, textColor=C_PLUM),
     keydate=ParagraphStyle("xkd", fontName=F, fontSize=9.5, leading=12.5, textColor=C_INDIGO),
     keydate_late=ParagraphStyle("xkdl", fontName=F, fontSize=9.5, leading=12.5, textColor=C_ERROR),
+    contact=ParagraphStyle("xcontact", fontName=F, fontSize=9, leading=11.5, textColor=C_MUTED),
     pill=ParagraphStyle("xpill", fontName=FB, fontSize=7.5, leading=9, textColor=colors.white, alignment=1),
     stepn=ParagraphStyle("xstepn", fontName=FB, fontSize=8, leading=10, alignment=1),
     step=ParagraphStyle("xstep", fontName=F, fontSize=9, leading=11, alignment=1, textColor=C_PLUM),
@@ -316,6 +317,11 @@ def card_flow(row, client):
     if money(row.get("Fee £")): meta.append("Fee " + money(row.get("Fee £")))
     if row.get("Deadline"): meta.append("Deadline " + uk(d(row.get("Deadline"))) if d(row.get("Deadline")) else "")
     right = [Paragraph(_e(_job_name(row)), X["title"]), Spacer(1, 2), Paragraph(_e("  ·  ".join(m for m in meta if m)), X["meta"])]
+    # the client's basic details, small, under the job's name (from the Clients tab of the master)
+    phone, email, addr = (str(client.get(k) or "").strip() for k in ("Phone", "Email", "Address"))
+    contact = "  ·  ".join(x for x in (phone, email) if x)
+    if contact or addr:
+        right += [Spacer(1, 3), Paragraph(" <br/>".join(_e(x) for x in (contact, addr) if x), X["contact"])]
     out.append(Table([[Paragraph(_e(ref), X["ref"]), right]], colWidths=[62 * mm, W - 62 * mm],
                      style=[("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
                             ("LINEBEFORE", (1, 0), (1, 0), 1.5, C_TAN), ("LEFTPADDING", (1, 0), (1, 0), 10)]))
