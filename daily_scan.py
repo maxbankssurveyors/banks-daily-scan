@@ -16,7 +16,7 @@ Usage:  python daily_scan.py            (incremental)
         python daily_scan.py --full     (re-walk everything, then continue as incremental)
 """
 import csv, json, re, sys, time, collections, threading, datetime as dt
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 CACHE_LOCK = threading.Lock()   # documents, fee accounts and call notes are downloaded several at once
 READ_PARALLEL = 8               # at once per kind (Microsoft allows about 4 per mailbox; files in SharePoint take more)
 from pathlib import Path
@@ -647,7 +647,6 @@ def run():
     if ask_q:
         log(f"  calls: asking the AI about {len(ask_q)} calls not read before")
         # batches of 8 calls, 6 batches at once (like the cards): 60 calls take a few minutes, not half an hour
-        from concurrent.futures import ThreadPoolExecutor
         parts_ = [ask_q[i_:i_ + 8] for i_ in range(0, len(ask_q), 8)]
         def ask_part(part):
             return part, CM.ask([{k_: v_ for k_, v_ in q_.items() if k_ != "_key"} for q_ in part], SETTINGS_FOR_AI, log)
@@ -688,7 +687,7 @@ def run():
         if retry: log(f"  {sum(len(v) for v in retry.values())} older unreadable PDF attachments queued to read again with OCR")
     log(f"  reading attachments on {len(todo)} job emails" + (" (first run: this is the long part)" if len(todo) > 300 else "") + " - 4 at a time per mailbox")
     import threading
-    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     mb_slots = collections.defaultdict(lambda: threading.Semaphore(4))   # Microsoft allows ~4 concurrent requests per mailbox
     by_sig = {}                                                          # (name, size) -> text already read: same file re-attached in a thread
     sig_lock = threading.Lock()
