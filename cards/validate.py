@@ -32,7 +32,7 @@ def reader_text(card):
     parts = [card.get("job_title"), card.get("summary"), card.get("client_story"), card.get("status_now"), wf.get("who"), wf.get("what"), kd.get("what")]
     parts += [s.get("step") for s in card.get("steps") or []]
     parts += [i.get("text") for i in card.get("done_so_far") or []]
-    parts += [f"{s.get('action')} {s.get('context') or ''}" for s in card.get("next_steps") or []]
+    parts += [f"{s.get('action')} {s.get('context') or ''} {' '.join(str(h) for h in s.get('how') or [])} {s.get('done_when') or ''}" for s in card.get("next_steps") or []]
     parts += list(card.get("watch_out") or [])
     return "\n".join(str(p) for p in parts if p)
 
@@ -80,6 +80,7 @@ def check(card, dg, glossary=None):
     if not str(card.get("client_story") or "").strip(): problems.append("'in plain English' (the client story) is missing")
     card["next_steps"] = _cited(card.get("next_steps"), ids, "next step", problems, drop=False)
     if not card["next_steps"]: problems.append("'what happens next' is empty")
+    elif len(card["next_steps"]) > 1: card["next_steps"] = card["next_steps"][:1]   # one step: after it we wait for someone
     rows = []
     for r in _cited(card.get("history") or card.get("timeline"), ids, "history row", problems):
         sd = d(r.get("sort"))

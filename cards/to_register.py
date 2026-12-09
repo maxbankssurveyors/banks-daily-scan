@@ -87,8 +87,9 @@ def ai_cells(dg, card, problems, glossary, today):
     steps = [f"{STEP_MARK.get(s.get('status'), 'Next')}: {s.get('step')}" + (f" ({s.get('date')})" if s.get("date") else "") for s in card.get("steps") or []]
     done = [f"{i.get('date')} – {i.get('text')}" if i.get("date") else str(i.get("text")) for i in card.get("done_so_far") or []]
     nxt = [f"{n}. {s.get('who')}: {s.get('action')}" + (f" (by {s.get('by')})" if s.get("by") else "") for n, s in enumerate(card.get("next_steps") or [], 1)]
-    # the Context File shows each step without a name, with its context: "action ¦ context ¦ by"
-    nxt_file = [" ¦ ".join([str(s.get("action") or ""), str(s.get("context") or ""), str(s.get("by") or "")]) for s in card.get("next_steps") or []]
+    # the Context File shows the one next step without a name: "action ¦ context ¦ by ¦ how (· between points) ¦ done when"
+    nxt_file = [" ¦ ".join([str(s.get("action") or ""), str(s.get("context") or ""), str(s.get("by") or ""),
+                            " · ".join(str(h) for h in (s.get("how") or []) if h), str(s.get("done_when") or "")]) for s in (card.get("next_steps") or [])[:1]]
     first = (card.get("next_steps") or [{}])[0]
     kd = card.get("key_date") or {}
     key = (f"{kd.get('date')} – {kd.get('what')}" + (" (this date has passed)" if kd.get("passed") else "")) if kd.get("date") else ""

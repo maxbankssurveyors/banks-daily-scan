@@ -138,9 +138,9 @@ X = dict(
     label=ParagraphStyle("xlabel", fontName=FB, fontSize=9, leading=11, textColor=C_TAN_DARK),
     h=ParagraphStyle("xh", fontName=FB, fontSize=14, leading=17, textColor=C_INDIGO, spaceBefore=10, spaceAfter=4),
     boxhead=ParagraphStyle("xbh", fontName=FB, fontSize=14, leading=16, textColor=colors.white),
-    action=ParagraphStyle("xact", fontName=FB, fontSize=11, leading=13.5, textColor=C_PLUM),
+    action=ParagraphStyle("xact", fontName=FB, fontSize=14, leading=17.5, textColor=C_PLUM),
     ctx=ParagraphStyle("xctx", fontName=F, fontSize=9.5, leading=12.2, textColor=C_MUTED),
-    body=ParagraphStyle("xbody", fontName=F, fontSize=11, leading=15, textColor=C_PLUM),
+    body=ParagraphStyle("xbody", fontName=F, fontSize=10.5, leading=14, textColor=C_PLUM, bulletIndent=2, leftIndent=0),
     story=ParagraphStyle("xstory", fontName=F, fontSize=10.5, leading=14, textColor=C_PLUM),
     small=ParagraphStyle("xsmall", fontName=F, fontSize=9, leading=12, textColor=C_MUTED),
     tl=ParagraphStyle("xtl", fontName=F, fontSize=9.5, leading=12, textColor=C_PLUM),
@@ -154,8 +154,6 @@ X = dict(
 KIND = {"CALL": ("Call", "#0F6E66"), "EMAIL": ("Email", "#141D77"), "FILE": ("File", "#6F6350"), "MONDAY": ("Monday", "#6B2E8F"),
         "TRACKER": ("Council", "#9A4A00"), "INVOICE": ("Invoice", "#1E6B34"), "VISIT": ("Visit", "#8A1C4A"), "NOTE": ("Note", "#5B5068")}
 KIND_ALIAS = {"LUKE": "EMAIL", "JESS": "EMAIL", "MAIL": "EMAIL", "PLANNING": "TRACKER", "COUNCIL": "TRACKER", "MEETING": "VISIT"}
-TIMELINE_PAGE1 = 10  # at most this many of the newest points of contact on page 1 (fewer if page 1 would overflow)
-PAGE1_H = A4[1] - 24 * mm - 15 * mm - 12   # page 1's frame height (top and bottom margins, frame padding)
 
 
 def _x(t, style="body"): return Paragraph(_e(t), X[style])
@@ -176,21 +174,18 @@ def _timeline(row):
     return out
 
 
-def _next_steps(row):
-    """-> [(action, context, by)]. A staff override comes first; format 2 cards (no Next steps column) fall back to
-    "Next action" with the person's name taken off."""
-    out = []
-    if row.get("Override: next action"): out.append((str(row["Override: next action"]), "Set by staff on the master spreadsheet.", ""))
+def _next_step(row):
+    """-> (action, context, by, [how], done_when) or None: the ONE next step (after it we normally wait for someone).
+    A staff override wins; format 2 cards (no Next steps column) fall back to "Next action" with the name taken off."""
+    if row.get("Override: next action"): return (str(row["Override: next action"]), "Set by staff on the master spreadsheet.", "", [], "")
     detail = _lines(row.get("Next steps (Context File)"))
     if detail:
-        for l in detail:
-            a, c, b = (l.split(" ¦ ") + ["", "", ""])[:3]
-            out.append((a, c, b))
-    else:
-        for l in _lines(row.get("Next action")):
-            m = re.match(r"^\d+\.\s*([^:]{1,40}):\s*(.*?)(?:\s*\(by ([^)]+)\))?$", l)
-            out.append((m.group(2), "", m.group(3) or "") if m else (l, "", ""))
-    return out[:4]
+        a, c, b, h, dw = (detail[0].split(" ¦ ") + [""] * 5)[:5]
+        return a, c, b, [x.strip() for x in h.split(" · ") if x.strip()], dw
+    for l in _lines(row.get("Next action"))[:1]:
+        m = re.match(r"^\d+\.\s*([^:]{1,40}):\s*(.*?)(?:\s*\(by ([^)]+)\))?$", l)
+        return (m.group(2), "", m.group(3) or "", [], "") if m else (l, "", "", [], "")
+    return None
 
 
 class Stages(Flowable):
@@ -235,6 +230,8 @@ class Stages(Flowable):
             label = _e(text) + (f"<br/><font size=7.5 color='{'#D9D4E8' if status == 'now' else '#5B5068'}'>{_e(date)}</font>" if date else "")
             p = Paragraph(label, style)
             _, ph = p.wrap(bw - 3 * mm, self.box_h)
+            if ph > self.box_h - 7 * mm:   # a long stage name: smaller type so it stays inside its box
+                p = Paragraph(label, ParagraphStyle("s2", parent=style, fontSize=7.5, leading=8.8)); _, ph = p.wrap(bw - 3 * mm, self.box_h)
             p.drawOn(c, x + 1.5 * mm, y0 + (self.box_h - 7 * mm - ph) / 2 + 0.5 * mm)
             if i < n - 1:   # arrow to the next stage
                 ax, ay = x + bw + 0.8 * mm, y0 + self.box_h / 2
@@ -275,7 +272,7 @@ def _timeline_table(items, today):
         data.append([Paragraph(_e(date) + ("<br/><font size=7.5 color='#5B5068'>to come</font>" if future else ""), X["tldate"]), _pill(kind), Paragraph(_e(text), X["tl"])])
         style += [("LINEBEFORE", (2, i), (2, i), 2.2, col), ("LINEBELOW", (0, i), (-1, i), 0.4, C_LINE)]
         if future: style += [("BACKGROUND", (0, i), (-1, i), C_SOFT)]
-    return Table(data, colWidths=[24 * mm, 20 * mm, W - 44 * mm], style=style)
+    return Table(data, colWidths=[24 * mm, 20 * mm, W - 44 * mm], style=style, repeatRows=0, splitByRow=1)
 
 
 def _legend(kinds):
@@ -313,15 +310,24 @@ def card_flow(row, client):
         out += _section_head("Where we are") + [Stages(steps, W)]
         if row.get("Where it's at"): out += [Spacer(1, 6), _x(row["Where it's at"], "ctx")]
     # 3. WHAT WE NEED TO DO NEXT
-    nxt = _next_steps(row)
+    nxt = _next_step(row)
     body = []
-    for n, (a, c_, b) in enumerate(nxt, 1):
-        line = f"<font color='#867760'>{n}.</font>  {_e(a)}" + (f"  <font size=9.5 color='#6F6350'>by {_e(b)}</font>" if b else "")
-        body += [Paragraph(line, X["action"])] + ([Paragraph(_e(c_), X["ctx"])] if c_ else []) + [Spacer(1, 3)]
-    if not body: body = [_x("Nothing is written down yet: check the job folder and the latest emails.", "ctx")]
+    if nxt:
+        a, c_, b, how, done_when = nxt
+        body += [Paragraph(_e(a), X["action"])]
+        if b: body += [Spacer(1, 2), Paragraph(f"<font color='#6F6350'><b>By {_e(b)}</b></font>", X["ctx"])]
+        if c_: body += [Spacer(1, 5), Paragraph("<b>Why now</b>", X["label"]), Spacer(1, 1), Paragraph(_e(c_), X["body"])]
+        if how:
+            body += [Spacer(1, 5), Paragraph("<b>How</b>", X["label"]), Spacer(1, 1)]
+            body += [Paragraph(_e(h), X["body"], bulletText="•") for h in how]
+        done_when = re.sub(r"^done when\s*", "", done_when.strip(), flags=re.I)
+        if done_when: body += [Spacer(1, 5), Paragraph("<b>Done when</b>", X["label"]), Spacer(1, 1), Paragraph(_e(done_when[:1].upper() + done_when[1:]), X["body"])]
+        body += [Spacer(1, 6)]
+    else:
+        body = [_x("Nothing is written down yet: check the job folder and the latest emails.", "ctx")]
     who = row.get("Override: waiting on") or re.sub(r"^(US|CLIENT|COUNCIL|THIRD PARTY|UNCLEAR)\s*[–-]\s*", "", str(row.get("Waiting on") or "")).strip()
     why = row.get("Waiting on (why)") or ""
-    if who or why:
+    if (who or why) and not (nxt and nxt[4]):   # "Done when" already says who we then wait for
         body += [Paragraph(f"<b>Waiting for:</b> {_e(re.sub(r'\b(Luke|Jessica|Josh|Maxwell)\b', 'us', who) or 'not clear')}" + (f" – {_e(why)}" if why else ""), X["ctx"])]
     key = str(row.get("Deadline note") or "")
     if key:
@@ -342,16 +348,11 @@ def card_flow(row, client):
                                                           style=[("BACKGROUND", (0, 0), (-1, -1), C_NOTE), ("LINEBEFORE", (0, 0), (0, -1), 3, C_TAN),
                                                                  ("LEFTPADDING", (0, 0), (-1, -1), 12), ("RIGHTPADDING", (0, 0), (-1, -1), 12),
                                                                  ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 7)])]
-    def height(fl): return sum(f.wrap(W, PAGE1_H)[1] + getattr(f, "spaceBefore", 0) + getattr(f, "spaceAfter", 0) for f in fl)
-    mid = []
-    for n in range(min(TIMELINE_PAGE1, len(tl)), 0, -1):   # the newest n points of contact that still fit on page 1
-        shown = tl[-n:]
-        mid = _section_head("Timeline" + (f" – latest {len(shown)} of {len(tl)}, all on page 2" if len(tl) > len(shown) else ""),
-                            _legend({k for _, k, _ in tl})) + [_timeline_table(shown, today)]
-        if height(out + mid + tail) <= PAGE1_H: break
+    # the whole timeline, every point of contact (Maxwell, 9 Dec 2026); a long one runs on to page 2, the story after it
+    mid = (_section_head("Timeline", _legend({k for _, k, _ in tl})) + [_timeline_table(tl, today)]) if tl else []
     out += mid + tail
-    # ---- page 2 on: everything else, plain and readable ----
-    out.append(PageBreak())
+    # ---- then everything else, plain and readable: straight after the story when page 1 runs over ----
+    out += [Spacer(1, 14), CondPageBreak(70 * mm)]
     out.append(Paragraph(_e(f"{ref} – more context"), X["h"]))
     if row.get("Client story") and row.get("In plain English"): out += [Paragraph("What this job is", X["h"]), _x(row["In plain English"])]
     watch = _lines(row.get("Watch out")) + ([str(row["Register correction"])] if row.get("Register correction") else [])
@@ -365,8 +366,6 @@ def card_flow(row, client):
         out += [Paragraph("Who's who", X["h"]), Table(data, colWidths=[W * 0.34, W * 0.66],
                 style=[("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.4, C_LINE), ("LEFTPADDING", (0, 0), (-1, -1), 0),
                        ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)])]
-    if tl:
-        out += [Paragraph("Full timeline", X["h"]), _timeline_table(tl, today)]
     terms = _lines(row.get("Terms explained"))
     if terms: out += [Paragraph("Words in this file", X["h"])] + [Paragraph(f"<b>{_e(t.partition(': ')[0])}</b> – {_e(t.partition(': ')[2])}", X["tl"]) for t in terms]
     refs = _lines(row.get("Reference numbers"))
