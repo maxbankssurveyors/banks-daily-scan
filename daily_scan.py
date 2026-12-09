@@ -629,14 +629,16 @@ def run():
     try: call_ai = json.loads(CMF.read_text(encoding="utf-8")) if CMF.exists() else {}
     except Exception: call_ai = {}
     ask_q, ai_now = [], {}
+    tlp_ = OUT / "job_timeline.csv"   # the master's timeline (last run): which live job a call fits at the time
+    sig_idx = CM.signal_index(client_rows, clients_ml, jobs_ml, store, OWN, list(csv.DictReader(open(tlp_, encoding="utf-8"))) if tlp_.exists() else [])
     for mid, mm in store.items():
         if not mid.startswith(CA.CALL_PREFIX): continue
-        for k_ in ("match_by", "match_job", "match_client", "match_conf"): mm.pop(k_, None)
+        for k_ in ("match_by", "match_job", "match_client", "match_conf", "match_why"): mm.pop(k_, None)
         ans = call_answers.get(mid)
         if ans and (ans.get("job_ref") or (ans.get("client_ref") or "") not in ("", "NONE")):
             mm.update(match_by="staff", match_job=ans.get("job_ref") or "", match_client=ans.get("client_ref") or ""); continue
         num = next((a_ for a_ in [mm.get("frm", "")] + list(mm.get("to") or []) if a_.startswith(CA.TEL)), "")
-        cands = CM.candidates(mm, tel_client.get(num), jobs_ml, cindex)
+        cands = CM.candidates(mm, tel_client.get(num), jobs_ml, cindex, extra=list(CM.signals(mm, tel_client.get(num, ""), sig_idx)))
         key_ = CM.key_of(mm, cands)
         hit = call_ai.get(mid)
         if hit and hit.get("key") == key_: ai_now[mid] = hit["result"]
@@ -657,9 +659,30 @@ def run():
                 if q_["id"] in got:
                     call_ai[q_["id"]] = dict(key=q_["_key"], result=got[q_["id"]]); ai_now[q_["id"]] = got[q_["id"]]
         tmp_ = Path(str(CMF) + ".tmp"); tmp_.write_text(json.dumps(call_ai), encoding="utf-8"); tmp_.replace(CMF)
+    n_sig = 0
+    # a call between our own staff (Luke's mobile and the office, say) often covers several clients: each client named
+    # in it, with a job the same passage points at, gets its own copy "call:<id>#<client>" (made fresh every run)
+    for k_ in [k_ for k_ in store if k_.startswith(CA.CALL_PREFIX) and "#" in k_]: store.pop(k_)
+    n_split = 0
+    for mid, mm in list(store.items()):
+        if not mid.startswith(CA.CALL_PREFIX) or "match_by" in mm or not CM.is_internal(mm): continue
+        parts_ = CM.split_internal(dict(mm, id=mid), sig_idx, jobs_ml)
+        if parts_:
+            for p_ in parts_: store[p_["id"]] = p_
+            mm["match_by"] = "split"; n_split += 1   # the whole call stays in the store; its copies carry the links
+    if n_split: log(f"  calls: {n_split} calls between staff placed on the clients they discuss")
+    for mid, mm in store.items():   # two or more signals on one client place the call (calls_match.decide); else the AI alone
+        if not mid.startswith(CA.CALL_PREFIX) or "match_by" in mm: continue
+        a_ = ai_now.get(mid) or {}
+        if a_.get("party") == "wrong_number": continue   # calls between staff are placed too: they discuss clients' jobs
+        num = next((x_ for x_ in [mm.get("frm", "")] + list(mm.get("to") or []) if x_.startswith(CA.TEL)), "")
+        d_ = CM.decide(CM.signals(mm, tel_client.get(num, ""), sig_idx, a_), jobs_ml, sig_idx, mm, a_)
+        if d_:
+            mm.update(match_by="signals", match_job=d_[0], match_client=d_[1], match_conf=d_[2], match_why=d_[3][:300]); n_sig += 1
     for mid, a_ in ai_now.items():
         if mid in store and "match_by" not in store[mid]:
             store[mid].update(match_by="AI", match_job=a_.get("job_ref") or "", match_client=a_.get("client_ref") or "", match_conf=a_.get("confidence") or "low")
+    log(f"  calls: {n_sig} placed by two or more signals")
     res = ML.process(store, jobs_ml, clients_ml, CONF, TODAY, prev_queue=prev_q, run_changes=run_changes)
     # what the calls taught: numbers of clients heard on calls placed for certain; calls still to check by a person
     learned_numbers = CM.learn(store, res["links"], ai_now, learned_numbers, TODAY.isoformat())

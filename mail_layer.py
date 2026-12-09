@@ -236,6 +236,13 @@ def link_message(msg, ctx):
         for j in ctx["ref_index"].get(v, ()): hits[j] += 1
     if len(hits) == 1:
         j = next(iter(hits)); return j, jobs[j]["client"], "2 external ref", "high"
+    # 6 two or more separate signals point at one client (calls_match.signals: number, name, property, postcode, email,
+    # email that week, the AI); the job from the AI, what was said, the job's timeline or the only live job
+    if msg.get("match_by") == "split": return "", "", "split: a staff call placed client by client (its copies)", "none"
+    if msg.get("match_by") == "signals":
+        mj, mc = msg.get("match_job") or "", msg.get("match_client") or ""
+        if mj in jobs: return mj, jobs[mj]["client"], "6 signals", msg.get("match_conf") or "medium"
+        if mc in ctx["clients"]: return "", mc, "6 signals (client-level, job unclear)", "low"
     # 6 the AI read the call and picked a job from a short list, saying why (calls_match.py); a low guess is not used
     if msg.get("match_by") == "AI" and msg.get("match_conf") in ("high", "medium"):
         mj = msg.get("match_job") or ""

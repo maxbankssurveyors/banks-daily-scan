@@ -52,7 +52,9 @@ WORD = re.compile(r"[a-z][a-z'\-]{2,}")
 STOP = set("""the and for with from that this have has had are was were you your our not but they them their there
 what when where which who will would could should about into over just like also than then very more some much
 been being call calling called phone hello yeah okay right thanks thank good morning afternoon banks chartered
-surveyors surveyor luke jessica josh maxwell office number speak speaking please sorry know think going want""".split())
+surveyors surveyor luke jessica josh maxwell office number speak speaking please sorry know think going want
+boulton lloyd stafford speaker caller people organisations money property land dates action items key details summary
+check agency internal""".split())
 
 
 def words(s):
@@ -82,23 +84,29 @@ def job_line(j, d):
                 status=d.get("status") or "", stage=d.get("stage") or "")
 
 
-def candidates(msg, known_client, jobs, cindex, max_clients=6, max_jobs=8):
+def candidates(msg, known_client, jobs, cindex, max_clients=6, max_jobs=8, extra=()):
     """Jobs a call might be about: the known client's jobs, else the clients whose names, property names or
-    postcode appear in what was said (best few)."""
+    postcode appear in what was said (best few); plus `extra`, clients with any signal (signals()), so the AI can
+    name a client the word count missed."""
     by_client = collections.defaultdict(list)
     for j, d in jobs.items(): by_client[d.get("client", "")].append(j)
     def jobs_of(c):
         js = sorted(by_client.get(c, []), key=lambda j: (d_rank(jobs[j]), -int(j.split("-")[1])))
         return [job_line(j, jobs[j]) | {"client": cindex.get(c, {}).get("name", c)} for j in js[:max_jobs]]
-    if known_client: return jobs_of(known_client)
+    if known_client:
+        out = jobs_of(known_client)
+        for c in [c for c in extra if c != known_client][:3]: out += jobs_of(c)[:4]   # a shared number: other clients said
+        return out
     text = (msg.get("subject") or "") + " " + (msg.get("body") or "")
     tw = words(text); up = text.upper().replace(" ", "")
     scored = []
     for c, ci in cindex.items():
         hit = len(tw & ci["words"]) + (3 if ci["postcode"] and ci["postcode"] in up else 0)
         if hit >= 2 or (hit and ci["postcode"] and ci["postcode"] in up): scored.append((hit, c))
-    out = []
-    for _, c in sorted(scored, reverse=True)[:max_clients]: out += jobs_of(c)[:4]
+    out, seen = [], set()
+    for c in [c for _, c in sorted(scored, reverse=True)[:max_clients]] + list(extra):
+        if c in seen or len(seen) >= max_clients + 3: continue
+        seen.add(c); out += jobs_of(c)[:4]
     return out
 
 
@@ -184,6 +192,219 @@ def tel_map(base, learned_rows, answer_nums, own):
     return out
 
 
+# ---------------- signals: every way a call can point at a client; two that agree place it ----------------
+# Each signal is separate evidence for one client. When two or more point at the same client (and no other client has
+# as many), the call is placed on that client without asking anyone (rule "6 signals"); with three or more it counts
+# as sure. A job is then picked from that client's jobs by the reference, the AI's pick, the property or the kind of
+# work said on the call, or the client having only one live job; otherwise the call stays client-level.
+#   number    - the other party's number is in the phone book as this client's
+#   name      - a name only this client has (or one other) is said, spelt right or nearly (transcripts mishear)
+#   property  - a property, farm or business word only this client's jobs have is said
+#   postcode  - the client's postcode is said
+#   email     - one of the client's email addresses is said
+#   mail      - the same member of staff emailed this client within 3 days of the call
+#   ai        - Claude read the call and named this client (medium or high)
+SIGNAL_NAMES = ("number", "name", "property", "postcode", "email", "mail", "ai")
+MAIL_DAYS = 3
+TIMELINE_DAYS = 45   # a call is about what was happening on the job around then
+SERVICE_WORDS = {   # words said on a call -> the kind of work, matched against a job's service and title
+    "planning": ("planning", "application", "permission", "council", "prior", "approval", "barn", "conversion", "appeal"),
+    "grant": ("grant", "claim", "capital", "fetf", "sfi", "countryside", "stewardship", "hedgerow", "hedge", "fencing", "rpa", "agreement"),
+    "valuation": ("valuation", "value", "valuer", "probate", "mortgage", "inheritance"),
+    "sale": ("sale", "sell", "selling", "buyer", "offer", "auction", "marketing", "viewing"),
+    "tenancy": ("tenancy", "tenant", "rent", "lease", "licence", "landlord", "review"),
+    "utility": ("wayleave", "easement", "pipeline", "cable", "electricity", "enwl", "gas", "water", "compensation", "wind", "solar", "turbine", "option"),
+}
+
+
+def _near(w, cands):
+    """A transcript word -> the name words it is (nearly) the same as: equal, or one letter wrong/missing for words of 5+."""
+    import difflib
+    if w in cands: return {w}
+    if len(w) < 5: return set()
+    return {c for c in cands.get_close(w) if difflib.SequenceMatcher(None, w, c).ratio() >= 0.86}
+
+
+class _NameWords(dict):
+    """word -> set of clients, with a first-two-letters bucket for near matches (cheap enough for every call)."""
+    def __init__(self):
+        super().__init__(); self.bucket = collections.defaultdict(set)
+    def add(self, w, c):
+        self.setdefault(w, set()).add(c); self.bucket[w[:2]].add(w)
+    def get_close(self, w):
+        return {c for c in self.bucket.get(w[:2], ()) if abs(len(c) - len(w)) <= 2}
+
+
+def signal_index(client_rows, clients_ml, jobs, store, own_domain, timeline=()):
+    """Everything signals() needs, built once a run: distinctive name and property words, postcodes, emails, and
+    which clients each member of staff emailed on which days."""
+    names, props = _NameWords(), _NameWords()
+    firsts = set()   # every word used as someone's first name: never a client's name on its own (Paul, Sean, Stuart)
+    BUSINESS = re.compile(r"\b(ltd|limited|llp|plc|farms?|estates?|trust|partners|partnership|council|club|church|school|hall|&|and)\b", re.I)
+    def name_words(n):   # "Geraldine Smith" -> {smith}: a first name is shared by too many people to point at one client
+        n = re.sub(r"^C\d+(-\d+)?\s*-\s*|\(.*?\)|\S+@\S+|\b(alt )?email:\s*", " ", str(n or "")).strip()   # not an email's domain
+        ws = [w.lower() for w in WORD.findall(n.lower())]
+        if 2 <= len(ws) <= 3 and not BUSINESS.search(n): firsts.add(ws[0]); ws = ws[1:]
+        return {w for w in ws if w not in STOP}
+    for r in client_rows:
+        c = str(r.get("Client ref") or "").strip()
+        if not re.fullmatch(r"C\d+", c): continue
+        for k in ("Folder name (SharePoint)", "Monday name", "Company", "Other names (business, property, trading name, nickname)"):
+            for part in re.split(r"[;|,/]", str(r.get(k) or "")):
+                for w in name_words(part): names.add(w, c)
+    for c, d in clients_ml.items():
+        for n in re.split(r"[;|,]", (d.get("row") or {}).get("names", "")):   # one person or business at a time
+            for w in name_words(n): names.add(w, c)
+    for w in firsts:
+        names.pop(w, None)
+    for b in list(names.bucket):
+        names.bucket[b] -= firsts
+    for j, d in jobs.items():
+        c = d.get("client") or ""
+        for n in d.get("names") or []:
+            for w in words(re.sub(r"^C\d+-\d+\s*-\s*", "", n)) - firsts: props.add(w, c)
+    postcodes = {}
+    for c, d in clients_ml.items():
+        pc = (d.get("postcode") or "").upper().replace(" ", "")
+        if len(pc) >= 5: postcodes.setdefault(pc, set()).add(c)
+    for r in client_rows:
+        c, pc = str(r.get("Client ref") or "").strip(), str(r.get("Postcode") or "").upper().replace(" ", "")
+        if re.fullmatch(r"C\d+", c) and len(pc) >= 5: postcodes.setdefault(pc, set()).add(c)
+    email_client = {}
+    for c, d in clients_ml.items():
+        for e in d.get("emails") or ():
+            if "@" in e and not e.endswith("@" + own_domain): email_client.setdefault(e.lower(), set()).add(c)
+    email_client = {e: next(iter(cs)) for e, cs in email_client.items() if len(cs) == 1}
+    mailed = collections.defaultdict(set)   # (staff, client) -> days they exchanged email
+    for mid, m in store.items():
+        if mid.startswith(CA.CALL_PREFIX): continue
+        addrs = [m.get("frm") or ""] + list(m.get("to") or []) + list(m.get("cc") or [])
+        staff = {a.lower().split("@")[0] for a in addrs if a.lower().endswith("@" + own_domain)}
+        cl = {email_client[a.lower()] for a in addrs if a.lower() in email_client}
+        day = (m.get("sent") or "")[:10]
+        if day:
+            for s in staff:
+                for c in cl: mailed[(s, c)].add(day)
+    by_client = collections.defaultdict(list)
+    for j, d in jobs.items(): by_client[d.get("client", "")].append(j)
+    tl = collections.defaultdict(list)   # job -> [(date, words)] from the master's timeline (output/job_timeline.csv)
+    for r in timeline:
+        if r.get("job_ref") in jobs and r.get("date"):
+            ws = words((r.get("detail") or "") + " " + (r.get("stage_marked") or ""))
+            if ws: tl[r["job_ref"]].append((r["date"][:10], ws))
+    return dict(names=names, props=props, postcodes=postcodes, email_client=email_client, mailed=mailed, by_client=by_client, timeline=tl)
+
+
+def signals(msg, num_client, idx, ai=None):
+    """One call -> {client: {signal: evidence}}. num_client: the client the number belongs to, or ''."""
+    out = collections.defaultdict(dict)
+    if num_client: out[num_client]["number"] = "number in the phone book"
+    text = (msg.get("subject") or "") + " " + (msg.get("body") or "")
+    low = text.lower()
+    # names only from words written with a capital in the middle of a sentence: the transcripts and summaries capitalise
+    # names and places, so "back" or "fair" in ordinary speech never counts as the Back or Fair family
+    clean = re.sub(r"\*\*[^*]{0,60}\*\*|\[\d\d:\d\d\]|^\s*[-*]\s*", "\n", text, flags=re.M)   # "**[01:32] Speaker A:**", "- **People:**"
+    spoken = {w.lower() for w in re.findall(r"(?<![.!?:\n]\s)(?<![.!?:\n])(?<!^)\b([A-Z][a-z'\-]{2,})", clean, flags=re.M)} - STOP
+    used = set()   # a word counts once: as a name or as a property, not both
+    for kind, ix in (("name", idx["names"]), ("property", idx["props"])):
+        for w in sorted(spoken - used):
+            for nw in _near(w, ix):
+                cs = ix[nw]
+                if len(cs) > 2 or len(nw) < 4: continue   # a common word (Smith, Farm) points at nobody
+                for c in cs:
+                    if kind not in out[c]: out[c][kind] = w if w == nw else f"{w} (heard; {nw})"
+                used.add(w)
+    up = text.upper().replace(" ", "")
+    for pc, cs in idx["postcodes"].items():
+        if pc in up and len(cs) == 1: out[next(iter(cs))]["postcode"] = pc
+    for e, c in idx["email_client"].items():
+        if e in low: out[c]["email"] = e
+    staff = [a.split("@")[0].lower() for a in [msg.get("frm") or ""] + list(msg.get("to") or []) if "@" in a and not a.startswith(CA.TEL)]
+    day = (msg.get("sent") or "")[:10]
+    if day and staff:
+        d0 = dt.date.fromisoformat(day)
+        near_days = {(d0 + dt.timedelta(days=k)).isoformat() for k in range(-MAIL_DAYS, MAIL_DAYS + 1)}
+        for (s, c), days in idx["mailed"].items():
+            if s in staff and days & near_days: out[c]["mail"] = f"{s} emailed them within {MAIL_DAYS} days"
+    # calls between our own staff count too: they talk about clients' jobs (only the number signal cannot apply)
+    if ai and ai.get("client_ref") and ai.get("confidence") in ("high", "medium") and ai.get("party") != "wrong_number":
+        out[ai["client_ref"]]["ai"] = (ai.get("why") or "")[:120]
+    # the "mail" signal alone with nothing about the call itself would place every call made on a busy day: it only
+    # counts beside a signal from the call (number, words said, AI)
+    return {c: s for c, s in out.items() if s and set(s) - {"mail"}}
+
+
+def pick_job(c, text, day, jobs, idx, ai=None):
+    """A client's job a call (or a passage of one) is about -> (job_ref, how) or ('', 'job not clear')."""
+    js = [j for j in idx["by_client"].get(c, []) if j in jobs]
+    if ai and ai.get("job_ref") in js and ai.get("confidence") in ("high", "medium"): return ai["job_ref"], "the AI's pick"
+    said = words(text)
+    score = {}
+    for j in js:
+        d = jobs[j]
+        title = words(" ".join(re.sub(r"^C\d+-\d+\s*-\s*", "", n) for n in (d.get("names") or [])))
+        svc = (d.get("service") or "").lower() + " " + " ".join(title)
+        kinds = {k for k, ws in SERVICE_WORDS.items() if any(w in svc for w in ws) and said & set(ws)}
+        score[j] = 2 * len(said & title) + len(kinds)
+    best = sorted(score.items(), key=lambda kv: (-kv[1], d_rank(jobs[kv[0]])))
+    if best and best[0][1] > 0 and (len(best) == 1 or best[1][1] < best[0][1]): return best[0][0], "what was said fits it"
+    live = [j for j in js if (jobs[j].get("status") or "") == "Active"]
+    # the client is known but not the job: what was said against each live job's timeline around the call's date
+    if day and len(live) > 1:
+        d0 = dt.date.fromisoformat(day)
+        lo, hi = (d0 - dt.timedelta(days=TIMELINE_DAYS)).isoformat(), (d0 + dt.timedelta(days=TIMELINE_DAYS)).isoformat()
+        tl_score = {j: len(said & set().union(*[ws for d_, ws in idx.get("timeline", {}).get(j, []) if lo <= d_ <= hi] or [set()])) for j in live}
+        tb = sorted(tl_score.items(), key=lambda kv: -kv[1])
+        if tb and tb[0][1] >= 2 and (len(tb) == 1 or tb[1][1] * 1.5 < tb[0][1]):
+            return tb[0][0], f"matches its timeline around {day} ({tb[0][1]} words)"
+    if len(live) == 1: return live[0], "their only live job"
+    return "", "job not clear"
+
+
+def decide(sig, jobs, idx, msg, ai=None):
+    """signals -> (job_ref or '', client_ref, confidence, why) when two or more agree on one client; else None."""
+    ranked = sorted(sig.items(), key=lambda kv: -len(kv[1]))
+    if not ranked or len(ranked[0][1]) < 2: return None
+    if len(ranked) > 1 and len(ranked[1][1]) >= len(ranked[0][1]): return None   # two clients as likely: a person decides
+    c, s = ranked[0]
+    conf = "high" if len(s) >= 3 else "medium"
+    why = "; ".join(f"{k}: {v}" for k, v in s.items())
+    j, how = pick_job(c, (msg.get("subject") or "") + " " + (msg.get("body") or ""), (msg.get("sent") or "")[:10], jobs, idx, ai)
+    return j, c, conf, why + ("; job: " + how if j else "; job not clear")
+
+
+def is_internal(msg):
+    """A call between two of our own staff (calls.to_message writes our own numbers as staff addresses)."""
+    return not any(a.startswith(CA.TEL) for a in [msg.get("frm") or ""] + list(msg.get("to") or []))
+
+
+SENT = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def split_internal(msg, idx, jobs):
+    """A call between staff often covers several clients ("Quillfeather wants the barn chased; Back Lane need the
+    probate valuation"). Each client named in it is placed separately when the passage that names them also points at
+    one of their jobs (two signals: the name and the job's topic or timeline) -> copies of the call, one per client:
+    {id: "<call id>#<client>", match_by: "signals", match_job, match_client, match_conf, match_why, passage}."""
+    body = msg.get("body") or ""
+    sents = [x for x in SENT.split(body) if x.strip()]
+    out, seen = [], set()
+    for i, sent in enumerate(sents):
+        sig = signals(dict(msg, subject="", body=sent), "", idx)
+        for c, s in sig.items():
+            if c in seen or not ({"name", "property", "postcode", "email"} & set(s)): continue
+            passage = " ".join(sents[i:i + 2])   # the sentence naming them and the next
+            if any(c2 != c and set(s2.values()) & set(s.values()) for c2, s2 in sig.items()): continue   # a word two clients share
+            j, how = pick_job(c, passage, (msg.get("sent") or "")[:10], jobs, idx)
+            if how == "their only live job": j, how = "", "job not clear"   # not a second sign on its own
+            if not j and len(s) < 2: continue
+            seen.add(c)
+            out.append(dict(msg, id=f"{msg['id']}#{c}", match_by="signals", match_job=j, match_client=c, match_conf="medium",
+                            match_why=("; ".join(f"{k}: {v}" for k, v in s.items()) + "; job: " + how)[:300], passage=passage[:600],
+                            body=f"(Staff call, the part about this client) {passage}\n\n{body}"[:4000]))
+    return out
+
+
 SURE_RULES = ("0 staff", "1 job ref", "2 external ref")
 
 
@@ -198,7 +419,7 @@ def learn(store, links, ai, old_rows, today):
         a = ai.get(mid) or {}
         # only when the AI heard the client themself on the line: a council officer quoting the job ref is not the client
         # (staff answers teach numbers directly, through call_answers.csv)
-        sure = a.get("party") == "client" and (rule.startswith(SURE_RULES) or (rule.startswith("6 AI") and conf == "high"))
+        sure = a.get("party") == "client" and (rule.startswith(SURE_RULES) or (rule.startswith(("6 AI", "6 signals")) and conf == "high"))
         if sure and (num, c) not in rows:
             rows[(num, c)] = dict(number=num, client_ref=c, source=rule.split(" (")[0], call_id=mid, date=today)
     return list(rows.values())
@@ -211,8 +432,8 @@ def to_check(store, links, ai, answers):
         if not mid.startswith(CA.CALL_PREFIX) or mid in answers: continue
         j, c, rule, conf = links.get(mid, ("", "", "unmatched", "none"))
         a = ai.get(mid) or {}
-        if a.get("party") in ("internal", "wrong_number"): continue
-        if j and (rule.startswith(SURE_RULES) or (rule.startswith("6 AI") and conf == "high")): continue
+        if a.get("party") == "wrong_number" or (a.get("party") == "internal" and not j and not c): continue   # staff chat about no client
+        if j and (rule.startswith(SURE_RULES) or rule.startswith("6 signals") or (rule.startswith("6 AI") and conf == "high")): continue
         if not j and a.get("party") == "third_party" and not a.get("client_ref") and a.get("confidence") == "high": continue
         num = next((x[len(CA.TEL):] for x in [m.get("frm", "")] + list(m.get("to") or []) if x.startswith(CA.TEL)), "")
         body = m.get("body") or ""
@@ -220,7 +441,7 @@ def to_check(store, links, ai, answers):
         out.append(dict(call_id=mid, date=(m.get("sent") or "")[:10], staff=(m.get("to")[0] if (m.get("frm") or "").startswith(CA.TEL) and m.get("to") else m.get("frm", "")).split("@")[0].title(),
                         number=num, direction="out" if not (m.get("frm") or "").startswith(CA.TEL) else "in", summary=first[:300],
                         suggested_job=j or a.get("job_ref", ""), suggested_client=c or a.get("client_ref", ""),
-                        why=(a.get("why") or rule)[:300] + (f" (caller: {a['caller']})" if a.get("caller") else ""),
+                        why=(m.get("match_why") or a.get("why") or rule)[:300] + (f" (caller: {a['caller']})" if a.get("caller") else ""),
                         confidence=(a.get("confidence") or conf)))
     return sorted(out, key=lambda r: r["date"], reverse=True)
 
