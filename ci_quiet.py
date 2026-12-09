@@ -8,7 +8,7 @@ log shows only "done" or "failed (exit N)".
 
 To read a run's full log: open the newest state zip in SharePoint (_automation state) and look in output/ci_logs/.
 """
-import os, sys, subprocess, datetime as dt
+import os, re, sys, subprocess, datetime as dt
 from pathlib import Path
 
 def main(script):
@@ -23,7 +23,14 @@ def main(script):
     log = d / f"{now:%H%M%S}-{step}.log"
     with open(log, "w", encoding="utf-8", errors="replace") as f:
         rc = subprocess.run(["bash", "-e", script], stdout=f, stderr=subprocess.STDOUT).returncode
-    print("done" if rc == 0 else f"failed (exit {rc}): full log in the SharePoint state, output/ci_logs/{now:%Y-%m-%d}/{log.name}")
+    if rc == 0:
+        print("done")
+    else:   # the last line says why (an error type or our own exit message); emails and long numbers are hidden
+        last = next((l for l in reversed(log.read_text(encoding="utf-8", errors="replace").splitlines()) if l.strip()), "")
+        last = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<email>", last)
+        last = re.sub(r"\d[\d ]{4,}\d", "<number>", last)[:200]
+        print(f"failed (exit {rc}): {last}")
+        print(f"Full log (if the state was saved): SharePoint state, output/ci_logs/{now:%Y-%m-%d}/{log.name}")
     return rc
 
 if __name__ == "__main__":
