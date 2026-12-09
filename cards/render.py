@@ -106,7 +106,8 @@ def _step_strip(lines):
 import os
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Flowable
+from reportlab.platypus import Flowable, KeepInFrame
+PAGE1_H = A4[1] - 24 * mm - 15 * mm - 14   # page 1's frame: top and bottom margins, frame padding
 
 C_NAVY = colors.HexColor("#170E45"); C_INDIGO = colors.HexColor("#141D77"); C_PLUM = colors.HexColor("#281A39")
 C_MUTED = colors.HexColor("#5B5068"); C_TAN = colors.HexColor("#867760"); C_TAN_DARK = colors.HexColor("#6F6350")
@@ -145,6 +146,15 @@ X = dict(
     small=ParagraphStyle("xsmall", fontName=F, fontSize=9, leading=12, textColor=C_MUTED),
     tl=ParagraphStyle("xtl", fontName=F, fontSize=9.5, leading=12, textColor=C_PLUM),
     tldate=ParagraphStyle("xtld", fontName=FB, fontSize=9, leading=12, textColor=C_PLUM),
+    kicker=ParagraphStyle("xkick", fontName=FB, fontSize=8.5, leading=10, textColor=C_TAN_LIGHT),
+    kicker2=ParagraphStyle("xkick2", fontName=FB, fontSize=8.5, leading=10, textColor=C_TAN_DARK),
+    hero=ParagraphStyle("xhero", fontName=FB, fontSize=15, leading=18, textColor=colors.white),
+    duelab=ParagraphStyle("xduel", fontName=FB, fontSize=7.5, leading=9, textColor=colors.white, alignment=1),
+    dueval=ParagraphStyle("xduev", fontName=FB, fontSize=13, leading=15, textColor=colors.white, alignment=1),
+    why=ParagraphStyle("xwhy", fontName=F, fontSize=10, leading=13, textColor=C_PLUM),
+    howtxt=ParagraphStyle("xhow", fontName=F, fontSize=10, leading=13, textColor=C_PLUM),
+    keydate=ParagraphStyle("xkd", fontName=F, fontSize=9.5, leading=12.5, textColor=C_INDIGO),
+    keydate_late=ParagraphStyle("xkdl", fontName=F, fontSize=9.5, leading=12.5, textColor=C_ERROR),
     pill=ParagraphStyle("xpill", fontName=FB, fontSize=7.5, leading=9, textColor=colors.white, alignment=1),
     stepn=ParagraphStyle("xstepn", fontName=FB, fontSize=8, leading=10, alignment=1),
     step=ParagraphStyle("xstep", fontName=F, fontSize=9, leading=11, alignment=1, textColor=C_PLUM),
@@ -186,6 +196,15 @@ def _next_step(row):
         m = re.match(r"^\d+\.\s*([^:]{1,40}):\s*(.*?)(?:\s*\(by ([^)]+)\))?$", l)
         return (m.group(2), "", m.group(3) or "", [], "") if m else (l, "", "", [], "")
     return None
+
+
+class Num(Flowable):
+    """A navy disc with a white step number (the How checklist)."""
+    def __init__(self, n): super().__init__(); self.n = n
+    def wrap(self, aw, ah): return 6 * mm, 5.2 * mm
+    def draw(self):
+        c = self.canv; c.setFillColor(C_INDIGO); c.circle(2.6 * mm, 2.4 * mm, 2.6 * mm, stroke=0, fill=1)
+        c.setFillColor(colors.white); c.setFont(FB, 8.5); c.drawCentredString(2.6 * mm, 1.5 * mm, str(self.n))
 
 
 class Stages(Flowable):
@@ -309,36 +328,52 @@ def card_flow(row, client):
     if steps:
         out += _section_head("Where we are") + [Stages(steps, W)]
         if row.get("Where it's at"): out += [Spacer(1, 6), _x(row["Where it's at"], "ctx")]
-    # 3. WHAT WE NEED TO DO NEXT
+    # 3. WHAT WE NEED TO DO NEXT: one step, as a card. Navy top with the step itself and its due date; then
+    # "Why now" beside a numbered "How" checklist; then a tan strip with "Done when" and the key date.
     nxt = _next_step(row)
-    body = []
+    key = str(row.get("Deadline note") or "")
     if nxt:
         a, c_, b, how, done_when = nxt
-        body += [Paragraph(_e(a), X["action"])]
-        if b: body += [Spacer(1, 2), Paragraph(f"<font color='#6F6350'><b>By {_e(b)}</b></font>", X["ctx"])]
-        if c_: body += [Spacer(1, 5), Paragraph("<b>Why now</b>", X["label"]), Spacer(1, 1), Paragraph(_e(c_), X["body"])]
-        if how:
-            body += [Spacer(1, 5), Paragraph("<b>How</b>", X["label"]), Spacer(1, 1)]
-            body += [Paragraph(_e(h), X["body"], bulletText="•") for h in how]
         done_when = re.sub(r"^done when\s*", "", done_when.strip(), flags=re.I)
-        if done_when: body += [Spacer(1, 5), Paragraph("<b>Done when</b>", X["label"]), Spacer(1, 1), Paragraph(_e(done_when[:1].upper() + done_when[1:]), X["body"])]
-        body += [Spacer(1, 6)]
+        done_when = done_when[:1].upper() + done_when[1:]
+        due = Table([[Paragraph("DUE", X["duelab"])], [Paragraph(_e(b or "Now"), X["dueval"])]], colWidths=[30 * mm],
+                    style=[("BACKGROUND", (0, 0), (-1, -1), C_TAN), ("ROUNDEDCORNERS", [8, 8, 8, 8]), ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                           ("TOPPADDING", (0, 0), (-1, 0), 5), ("BOTTOMPADDING", (0, -1), (-1, -1), 6), ("TOPPADDING", (0, 1), (-1, 1), 0),
+                           ("BOTTOMPADDING", (0, 0), (-1, 0), 0)])
+        hero = Table([[[Paragraph("WHAT WE NEED TO DO NEXT", X["kicker"]), Spacer(1, 4), Paragraph(_e(a), X["hero"])], due]],
+                     colWidths=[W - 42 * mm, 42 * mm],
+                     style=[("BACKGROUND", (0, 0), (-1, -1), C_NAVY), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (1, 0), (1, 0), "RIGHT"),
+                            ("LEFTPADDING", (0, 0), (0, 0), 14), ("RIGHTPADDING", (1, 0), (1, 0), 12), ("TOPPADDING", (0, 0), (-1, -1), 11),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 12), ("LINEBELOW", (0, 0), (-1, 0), 3, C_TAN)])
+        steps_ = []
+        for i, h in enumerate(how, 1):
+            steps_.append([Num(i), Paragraph(_e(h), X["howtxt"])])
+        how_t = Table(steps_, colWidths=[8 * mm, None], style=[("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                                                               ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                                                               ("TOPPADDING", (0, 0), (-1, -1), 0)]) if steps_ else Spacer(1, 1)
+        left = [Paragraph("WHY NOW", X["kicker2"]), Spacer(1, 3), Paragraph(_e(c_ or "–"), X["why"])]
+        right = [Paragraph("HOW", X["kicker2"]), Spacer(1, 4), how_t]
+        mid = Table([[left, right]], colWidths=[W * 0.40, W * 0.60],
+                    style=[("VALIGN", (0, 0), (-1, -1), "TOP"), ("BACKGROUND", (0, 0), (-1, -1), colors.white),
+                           ("LEFTPADDING", (0, 0), (-1, -1), 14), ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+                           ("TOPPADDING", (0, 0), (-1, -1), 11), ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                           ("LINEAFTER", (0, 0), (0, 0), 0.8, C_LINE)])
+        foot_l = [Paragraph("<font color='#1E6B34'>✔</font>  DONE WHEN" if F != "Helvetica" else "DONE WHEN", X["kicker2"]), Spacer(1, 2),
+                  Paragraph(_e(done_when or "–"), X["why"])]
+        foot_r = Paragraph(f"<b>KEY DATE</b><br/>{_e(key)}", X["keydate_late" if "passed" in key else "keydate"]) if key else Spacer(1, 1)
+        foot = Table([[foot_l, foot_r]], colWidths=[W * 0.66, W * 0.34],
+                     style=[("BACKGROUND", (0, 0), (-1, -1), C_NOTE), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                            ("LEFTPADDING", (0, 0), (-1, -1), 14), ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+                            ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 9),
+                            ("LINEBEFORE", (1, 0), (1, 0), 0.8, C_TAN_LIGHT)])
+        card = Table([[hero], [mid], [foot]], colWidths=[W],
+                     style=[("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 0), ("BOX", (0, 0), (-1, -1), 0.8, C_NAVY), ("ROUNDEDCORNERS", [10, 10, 10, 10])])
     else:
-        body = [_x("Nothing is written down yet: check the job folder and the latest emails.", "ctx")]
-    who = row.get("Override: waiting on") or re.sub(r"^(US|CLIENT|COUNCIL|THIRD PARTY|UNCLEAR)\s*[–-]\s*", "", str(row.get("Waiting on") or "")).strip()
-    why = row.get("Waiting on (why)") or ""
-    if (who or why) and not (nxt and nxt[4]):   # "Done when" already says who we then wait for
-        body += [Paragraph(f"<b>Waiting for:</b> {_e(re.sub(r'\b(Luke|Jessica|Josh|Maxwell)\b', 'us', who) or 'not clear')}" + (f" – {_e(why)}" if why else ""), X["ctx"])]
-    key = str(row.get("Deadline note") or "")
-    if key:
-        body += [Spacer(1, 2), Paragraph(f"<font color='{'#B42318' if 'passed' in key else '#141D77'}'><b>Key date:</b> {_e(key)}</font>", X["ctx"])]
-    out += [Spacer(1, 9), Table([[Paragraph("WHAT WE NEED TO DO NEXT", X["boxhead"])], [body]], colWidths=[W],
-                                 style=[("BACKGROUND", (0, 0), (-1, 0), C_NAVY), ("LINEBELOW", (0, 0), (-1, 0), 2.5, C_TAN),
-                                        ("BACKGROUND", (0, 1), (-1, 1), C_SOFT), ("BOX", (0, 0), (-1, -1), 0.8, C_NAVY),
-                                        ("LEFTPADDING", (0, 0), (-1, -1), 12), ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-                                        ("TOPPADDING", (0, 0), (-1, 0), 5), ("BOTTOMPADDING", (0, 0), (-1, 0), 6),
-                                        ("TOPPADDING", (0, 1), (-1, 1), 7), ("BOTTOMPADDING", (0, 1), (-1, 1), 4),
-                                        ("ROUNDEDCORNERS", [8, 8, 8, 8])])]
+        card = Table([[Paragraph("WHAT WE NEED TO DO NEXT", X["kicker"])], [_x("Nothing is written down yet: check the job folder and the latest emails.", "ctx")]],
+                     colWidths=[W], style=[("BACKGROUND", (0, 0), (-1, 0), C_NAVY), ("LEFTPADDING", (0, 0), (-1, -1), 14),
+                                           ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8), ("ROUNDEDCORNERS", [10, 10, 10, 10])])
+    out += [Spacer(1, 10), card]
     # 4. the timeline: the newest points of contact (all of them on page 2)
     tl = _timeline(row)
     story = row.get("Client story") or row.get("In plain English")
@@ -351,8 +386,11 @@ def card_flow(row, client):
     # the whole timeline, every point of contact (Maxwell, 9 Dec 2026); a long one runs on to page 2, the story after it
     mid = (_section_head("Timeline", _legend({k for _, k, _ in tl})) + [_timeline_table(tl, today)]) if tl else []
     out += mid + tail
-    # ---- then everything else, plain and readable: straight after the story when page 1 runs over ----
-    out += [Spacer(1, 14), CondPageBreak(70 * mm)]
+    # page 1 holds everything up to "In plain English", always (Maxwell, 9 Dec 2026): shrunk to fit only when too long
+    for f in out:
+        if isinstance(f, Table): f.hAlign = "LEFT"   # stays lined up with the headings when shrunk
+    out = [KeepInFrame(W, PAGE1_H, out, mode="shrink", hAlign="LEFT"), PageBreak()]
+    # ---- page 2 on: everything else, plain and readable ----
     out.append(Paragraph(_e(f"{ref} – more context"), X["h"]))
     if row.get("Client story") and row.get("In plain English"): out += [Paragraph("What this job is", X["h"]), _x(row["In plain English"])]
     watch = _lines(row.get("Watch out")) + ([str(row["Register correction"])] if row.get("Register correction") else [])
