@@ -653,8 +653,9 @@ def run():
         def ask_part(part):
             return part, CM.ask([{k_: v_ for k_, v_ in q_.items() if k_ != "_key"} for q_ in part], SETTINGS_FOR_AI, log)
         first_ = ask_part(parts_[0])   # one batch first: if the AI is not signed in, the rest are not sent
-        results_ = [first_] + (list(ThreadPoolExecutor(max_workers=6).map(ask_part, parts_[1:])) if first_[1] else [])
+        results_ = [first_] + (list(ThreadPoolExecutor(max_workers=6).map(ask_part, parts_[1:])) if first_[1] is not None else [])
         for part, got in results_:   # a failed batch is asked again next run
+            got = got or {}
             for q_ in part:
                 if q_["id"] in got:
                     call_ai[q_["id"]] = dict(key=q_["_key"], result=got[q_["id"]]); ai_now[q_["id"]] = got[q_["id"]]

@@ -127,7 +127,7 @@ def ask(batch, cfg, log, runner=None):
         from ai_step import find_claude
         exe = find_claude(cfg)
         if not exe:
-            log("  calls: AI matching skipped (Claude Code not found)"); return {}
+            log("  calls: AI matching skipped (Claude Code not found)"); return None
         cwd = HERE / "output" / "register" / "ai_cwd"; cwd.mkdir(parents=True, exist_ok=True)
         pf = cwd / "calls_prompt.md"; pf.write_text(PROMPT, encoding="utf-8")
         env = dict(os.environ)
@@ -142,8 +142,12 @@ def ask(batch, cfg, log, runner=None):
             return res.get("result") or ""
     try:
         reply = runner(PROMPT, "CALLS:\n" + json.dumps(batch, ensure_ascii=False))
-        reply = re.sub(r"^```(?:json)?\s*|\s*```$", "", reply.strip())
-        arr = json.loads(reply[reply.find("["): reply.rfind("]") + 1])
+    except Exception as e:   # not signed in, no reply: None tells the caller not to send the other batches
+        log(f"  calls: AI not reached, tried again next run: {str(e)[:150]}"); return None
+    try:   # the first JSON array in the reply; any words or a second block after it are ignored
+        reply = re.sub(r"```(?:json)?", "", reply)
+        arr, _ = json.JSONDecoder().raw_decode(reply[reply.index("["):])
+        if not isinstance(arr, list): raise ValueError("not a list")
     except Exception as e:
         log(f"  calls: AI reply problem, tried again next run: {str(e)[:150]}"); return {}
     ok = {b["id"]: {c["job_ref"] for c in b["candidates"]} for b in batch}
