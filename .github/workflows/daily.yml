@@ -61,7 +61,7 @@ jobs:
       # OCR for scanned PDFs (readers.py runs pdftoppm + tesseract). Optional: without them scans just stay unread.
       - name: Install OCR packages
         continue-on-error: true
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr poppler-utils
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr poppler-utils fonts-crosextra-carlito
 
       - name: Self-test (no data, no network)
         run: python tests/test_cards.py && python tests/test_evidence_upload.py && python tests/test_invoices.py

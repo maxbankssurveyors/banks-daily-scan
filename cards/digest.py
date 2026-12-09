@@ -25,8 +25,9 @@ CUT = re.compile(r"^\s*(>|From:|Sent:|On .{5,80} wrote:|-{2,}\s*Original Message
 PHOTO = re.compile(r"\.(jpe?g|png|heic|gif|bmp|tiff?|mov|mp4)$", re.I)
 LIVE_STAGES = {"Live", "Quote", "Waiting", "To invoice"}
 # Part of every job's evidence hash: raising it makes every card count as changed, so all cards are rewritten in the
-# new format (2 = newcomer layout, 3 Dec 2026) through the normal daily limit.
-CARD_FORMAT = 2
+# new format (2 = newcomer layout, 3 Dec 2026; 3 = Context File: client story, next steps with context, a timeline of
+# every point of contact, 9 Dec 2026) through the normal daily limit.
+CARD_FORMAT = 3
 ROUNDUP = re.compile(r"week ahead|planning monitor|debtors|weekly|round-?up", re.I)
 # Evidence hash format: "v2-k" + 16 hex. The "k" (never a hex digit) marks the evidence-only hash (8 Dec 2026); a card
 # whose hash is "v2-" + hex was hashed the old way (whole facts dict) - see run_cards.cards_step for the one-off switch.
@@ -185,7 +186,7 @@ class Sources:
         try: return float(self.jobs[ref][0].get("Priority score") or 0)
         except (ValueError, IndexError): return 0
 
-PREVIOUS_TEXT = ("Job in short", "In plain English", "Where it's at", "Steps", "What we've done so far", "Watch out")
+PREVIOUS_TEXT = ("Job in short", "In plain English", "Client story", "Where it's at", "Steps", "Watch out")
 KEEP_WORDING = ("Keep every sentence of this previous card word for word unless a new cited event changes what it says. "
                 "Do not reword, reorder or paraphrase sentences that are still true.")
 
@@ -242,8 +243,11 @@ def build(src, ref, today):
         "client_total_invoiced": cl.get("Total invoiced £") or "", "client_last_invoice": str(cl.get("Last invoice") or ""),
         "job_folders": folders, "duplicate_folders": src.dupes.get(ref, ""),
         "references": [f"{t}: {v}" for (t, v) in refs_seen][:12],
-        "related_jobs": [f"{k} – {str((src.jobs[k][0]).get('Instruction name') or '')} – {str(src.jobs[k][0].get('Service (standard)') or '')} – {str(src.jobs[k][0].get('Job status') or '')}"
+        "related_jobs": [f"{k} – {str((src.jobs[k][0]).get('Instruction name') or '')} – {str(src.jobs[k][0].get('Service (standard)') or '')} – "
+                         f"{str(src.jobs[k][0].get('Job status') or '')} – started {str(d(src.jobs[k][0].get('Created')) or 'not known')}"
                          for k in sorted(src.jobs, key=lambda x: int(x.split('-')[1])) if k.split("-")[0] == cref and k != ref][:12],
+        # when the client came to us: their earliest job (for the client story)
+        "client_since": str(min([d(src.jobs[k][0].get("Created")) for k in src.jobs if k.split("-")[0] == cref and d(src.jobs[k][0].get("Created"))] or [""])),
         "jobs_tab_notes": str(job.get("Notes") or ""),
     }
     # ---- people ----
@@ -344,6 +348,9 @@ def build(src, ref, today):
                                ensure_ascii=False) for e in ev)   # P is dated by "Last checked": its text has the real dates
     # ---- trim: everything recent and anything important; summarise the rest ----
     ev.sort(key=lambda e: (e["date"], e["kind"]))
+    if not facts["client_since"]:   # no start date on the master: the earliest dated evidence on this job, said as such
+        first = next((e["date"] for e in ev if re.match(r"\d{4}-\d\d-\d\d", e["date"] or "")), "")
+        facts["client_since"] = f"not on the master; earliest evidence on this job is {first}" if first else ""
     recent = (today - dt.timedelta(days=150)).isoformat()
     important = lambda e: e["kind"] in ("D", "X", "I", "P") or e["date"] >= recent   # "undated" sorts after every real date
     keep_ev = [e for e in ev if important(e)][-45:]

@@ -13,15 +13,15 @@ from common import uk, money, d, norm_ref
 
 # Same order as the card: what the job is, where it's up to, what we've done, who we wait for, what happens next, then detail.
 # "In plain English" holds "What this job is" (the name is kept so older formulas and the Jobs tab link still work).
-COLS = ["Job ref", "Client", "Job", "Job in short", "In plain English", "Service", "Fee £", "Waiting on", "Waiting on (why)",
-        "Where it's at", "Steps", "What we've done so far", "Next action", "Action owner", "Do by", "Deadline", "Days late",
+COLS = ["Job ref", "Client", "Job", "Job in short", "In plain English", "Client story", "Service", "Fee £", "Waiting on", "Waiting on (why)",
+        "Where it's at", "Steps", "What we've done so far", "Next action", "Next steps (Context File)", "Action owner", "Do by", "Deadline", "Days late",
         "Deadline note", "Last activity", "Days since activity", "Watch out", "Register correction", "Context", "Who's who",
         "Terms explained", "Reference numbers", "Card timeline", "Checks", "Confidence", "Card updated", "Evidence hash",
         "Card PDF", "Override: waiting on", "Override: next action", "Human note"]
 HUMAN = ["Override: waiting on", "Override: next action", "Human note"]
-WRAP = {"In plain English", "Waiting on (why)", "Where it's at", "Steps", "What we've done so far", "Next action", "Deadline note", "Watch out",
+WRAP = {"In plain English", "Client story", "Next steps (Context File)", "Waiting on (why)", "Where it's at", "Steps", "What we've done so far", "Next action", "Deadline note", "Watch out",
         "Register correction", "Who's who", "Terms explained", "Reference numbers", "Card timeline", "Checks"}
-WIDTH = {"Job ref": 9, "Client": 22, "Job": 30, "Job in short": 30, "In plain English": 60, "Service": 22, "Fee £": 9, "Waiting on": 26,
+WIDTH = {"Job ref": 9, "Client": 22, "Job": 30, "Job in short": 30, "In plain English": 60, "Client story": 70, "Next steps (Context File)": 70, "Service": 22, "Fee £": 9, "Waiting on": 26,
          "Waiting on (why)": 40, "Where it's at": 40, "Steps": 34, "What we've done so far": 60, "Next action": 50, "Action owner": 10,
          "Do by": 11, "Deadline": 11, "Days late": 7, "Deadline note": 36, "Last activity": 11, "Days since activity": 8, "Watch out": 45,
          "Who's who": 50, "Terms explained": 50, "Reference numbers": 30, "Card timeline": 80}
@@ -87,13 +87,16 @@ def ai_cells(dg, card, problems, glossary, today):
     steps = [f"{STEP_MARK.get(s.get('status'), 'Next')}: {s.get('step')}" + (f" ({s.get('date')})" if s.get("date") else "") for s in card.get("steps") or []]
     done = [f"{i.get('date')} – {i.get('text')}" if i.get("date") else str(i.get("text")) for i in card.get("done_so_far") or []]
     nxt = [f"{n}. {s.get('who')}: {s.get('action')}" + (f" (by {s.get('by')})" if s.get("by") else "") for n, s in enumerate(card.get("next_steps") or [], 1)]
+    # the Context File shows each step without a name, with its context: "action ¦ context ¦ by"
+    nxt_file = [" ¦ ".join([str(s.get("action") or ""), str(s.get("context") or ""), str(s.get("by") or "")]) for s in card.get("next_steps") or []]
     first = (card.get("next_steps") or [{}])[0]
     kd = card.get("key_date") or {}
     key = (f"{kd.get('date')} – {kd.get('what')}" + (" (this date has passed)" if kd.get("passed") else "")) if kd.get("date") else ""
     tl = [f"{r.get('date')} · {r.get('src') or 'FILE'} · {r.get('text')}" for r in card.get("history") or []]
     rc = card.get("register_correction") or {}
     why = str(wf.get("what") or "") + (f" Waiting since {wf['since']}." if wf.get("since") else "")
-    return {"Job in short": card.get("job_title") or "", "In plain English": card.get("summary") or "",
+    return {"Job in short": card.get("job_title") or "", "In plain English": card.get("summary") or "", "Client story": card.get("client_story") or "",
+            "Next steps (Context File)": "\n".join(nxt_file),
             "Waiting on": f"{party} – {who}" if who else party, "Waiting on (why)": why.strip(), "Where it's at": card.get("status_now") or "",
             "Steps": "\n".join(steps), "What we've done so far": "\n".join(done), "Next action": "\n".join(nxt),
             "Action owner": first.get("who") or "", "Do by": d(first.get("by_sort")), "Deadline note": key,

@@ -12,7 +12,7 @@ import sys, csv, json, re, time, shutil, hashlib, datetime as dt
 from pathlib import Path
 from urllib.parse import quote
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import OUT, CFG, WORK, HERE, CARD_FILE, settings, read_sheet, norm_ref, d, uk, save_json, load_json
+from common import OUT, CFG, WORK, HERE, CARD_FILE, OLD_CARD_FILE, settings, read_sheet, norm_ref, d, uk, save_json, load_json
 import digest, ai_step, validate, to_register, render
 
 def glossary():
@@ -201,9 +201,22 @@ def publish_pdfs(xlsx, refs, cfg, sp, log, manifest_path=None):
             from urllib.parse import unquote
             path = unquote(link.split("/Shared Documents/", 1)[1])
             try: sp.upload_small(path, p.read_bytes()); n_up += 1; done[r] = h
-            except Exception as e: log(f"  card upload failed for {r}: {str(e)[:120]}")
+            except Exception as e: log(f"  card upload failed for {r}: {str(e)[:120]}"); continue
+            # the file's name before 9 Dec 2026 ("00 Job card - C12-3.pdf"): to the recycle bin once its Context File is saved
+            _recycle_app_file(sp, path.rsplit("/", 1)[0] + "/" + OLD_CARD_FILE.format(ref=r), log)
     if write: mpath.write_text(json.dumps(done, sort_keys=True), encoding="utf-8")
     log(f"  {n_made} card PDFs made in {pdir}" + (f", {n_up} saved to job folders, {n_same} unchanged (not uploaded)" if write else " (saving to job folders is off: WRITE_CARDS_TO_SHAREPOINT)"))
+
+def _recycle_app_file(sp, path, log):
+    """Move one file to the SharePoint recycle bin, only if this app created it (never a person's file)."""
+    import requests
+    try:
+        it = sp.item(path)
+        if not it or "application" not in (it.get("createdBy") or {}): return False
+        x = requests.delete(f"https://graph.microsoft.com/v1.0/drives/{sp.drive}/items/{it['id']}", headers=sp._h(), timeout=60)
+        return x.status_code in (204, 404)
+    except Exception as e:
+        log(f"  could not remove {path.rsplit('/', 1)[-1]}: {str(e)[:120]}"); return False
 
 def remove_basic_pdfs(remove, cfg, sp, log):
     """Move basic and older-format card PDFs ({ref: Card PDF link}) to the SharePoint recycle bin. Only a file named
@@ -215,7 +228,7 @@ def remove_basic_pdfs(remove, cfg, sp, log):
     for r, link in sorted(remove.items()):
         try:
             path = unquote(link.split("/Shared Documents/", 1)[1])
-            if not path.endswith("/" + CARD_FILE.format(ref=r)): continue
+            if not (path.endswith("/" + CARD_FILE.format(ref=r)) or path.endswith("/" + OLD_CARD_FILE.format(ref=r))): continue
             it = sp.item(path)
             if not it or "application" not in (it.get("createdBy") or {}): continue
             x = requests.delete(f"https://graph.microsoft.com/v1.0/drives/{sp.drive}/items/{it['id']}", headers=sp._h(), timeout=60)

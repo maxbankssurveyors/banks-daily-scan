@@ -19,6 +19,7 @@ SLASHDATE = re.compile(r"^\d{1,2}/\d{1,2}/\d{2,4}$")   # 29/12/2026 is a date, n
 ABBR = re.compile(r"\b([A-Z][A-Z&]{1,5})s?\b")          # RPA, SSAFO, BNG, CS ...
 EVERYDAY = {"UK", "OK", "AM", "PM", "I", "A", "PDF", "VAT"}
 MAX_WORDS = 30
+STAFF = re.compile(r"\b(Luke|Jessica|Jess|Josh|Maxwell)\b")
 
 def _num(s):
     try: return f"{float(s.replace(',', '')):.2f}"
@@ -28,10 +29,10 @@ def reader_text(card):
     """The sections a newcomer reads first (summary to watch-out), as one string."""
     wf = card.get("waiting_for") or {}
     kd = card.get("key_date") or {}
-    parts = [card.get("job_title"), card.get("summary"), card.get("status_now"), wf.get("who"), wf.get("what"), kd.get("what")]
+    parts = [card.get("job_title"), card.get("summary"), card.get("client_story"), card.get("status_now"), wf.get("who"), wf.get("what"), kd.get("what")]
     parts += [s.get("step") for s in card.get("steps") or []]
     parts += [i.get("text") for i in card.get("done_so_far") or []]
-    parts += [f"{s.get('who')}: {s.get('action')}" for s in card.get("next_steps") or []]
+    parts += [f"{s.get('action')} {s.get('context') or ''}" for s in card.get("next_steps") or []]
     parts += list(card.get("watch_out") or [])
     return "\n".join(str(p) for p in parts if p)
 
@@ -75,8 +76,8 @@ def check(card, dg, glossary=None):
     steps = card.get("steps") or []
     if steps and sum(1 for s in steps if s.get("status") == "now") != 1: problems.append("the step strip should have exactly one 'now' step")
     # accuracy: cited items
-    card["done_so_far"] = _cited(card.get("done_so_far"), ids, "'done so far' item", problems)
-    if not card["done_so_far"]: problems.append("'what we've done so far' is empty")
+    card["done_so_far"] = _cited(card.get("done_so_far"), ids, "'done so far' item", problems)   # format 2 only
+    if not str(card.get("client_story") or "").strip(): problems.append("'in plain English' (the client story) is missing")
     card["next_steps"] = _cited(card.get("next_steps"), ids, "next step", problems, drop=False)
     if not card["next_steps"]: problems.append("'what happens next' is empty")
     rows = []
@@ -90,6 +91,10 @@ def check(card, dg, glossary=None):
             problems.append(f"history date {r.get('date')} does not match its evidence ({', '.join(str(x) for x in ev_dates[:3])})")
         rows.append(r)
     card["history"] = sorted(rows, key=lambda r: str(r.get("sort") or ""))
+    if not rows: problems.append("the timeline is empty")
+    # next steps are for whoever picks them up: no member of staff named in them
+    for s_ in card["next_steps"]:
+        if STAFF.search(str(s_.get("action") or "")): problems.append(f"wording: a next step names a member of staff: {str(s_.get('action'))[:60]}")
     rc = card.get("register_correction")
     if rc and not [c for c in (rc.get("cites") or []) if c in ids]: problems.append("register correction has no evidence cited")
     # accuracy: amounts, reference numbers, people

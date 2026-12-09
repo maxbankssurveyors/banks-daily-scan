@@ -6,8 +6,9 @@ HERE = Path(__file__).resolve().parent.parent          # the emailsync folder
 OUT = HERE / "output"; CFG = HERE / "config"; CARDS = HERE / "cards"
 WORK = OUT / "cards"; WORK.mkdir(parents=True, exist_ok=True)
 JOBREF = re.compile(r"\bC\s?(\d{1,3})\s?-\s?(\d{1,3})\b", re.I)
-CARD_FILE = "00 Job card - {ref}.pdf"                   # name of the card in the job folder; daily_scan ignores these
-CARD_FILE_RE = re.compile(r"^00 Job card - ", re.I)
+CARD_FILE = "{ref} Context File.pdf"                    # name of the file in the job folder; daily_scan ignores these
+OLD_CARD_FILE = "00 Job card - {ref}.pdf"               # its name before 9 Dec 2026: removed once the Context File is saved
+CARD_FILE_RE = re.compile(r"^(00 Job card - |C\d{1,3}-\d{1,3} Context File)", re.I)
 
 def settings():
     cfg = {}

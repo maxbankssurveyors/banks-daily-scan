@@ -51,7 +51,7 @@ INVOICE_BACKFILL_PER_RUN = int(cfg.get("INVOICE_BACKFILL_PER_RUN") or 300)
 # One-off catch-up, also read here: PDF attachments cached as unreadable before OCR existed are read again with OCR, this many a run.
 ATTACHMENT_OCR_PER_RUN = int(cfg.get("ATTACHMENT_OCR_PER_RUN") or 150)
 G = "https://graph.microsoft.com/v1.0"
-CARD_PDF = re.compile(r"^00 Job card - ", re.I)   # job cards saved by cards/run_cards.py
+CARD_PDF = re.compile(r"^(00 Job card - |C\d{1,3}-\d{1,3} Context File)", re.I)   # job cards saved by cards/run_cards.py
 NOW = dt.datetime.now(dt.timezone.utc).replace(microsecond=0, tzinfo=None)
 TODAY = NOW.date()
 LOG = open(OUT / "scan_log.txt", "a", encoding="utf-8")

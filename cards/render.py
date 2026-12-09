@@ -1,6 +1,6 @@
 """
-render.py - job card PDFs from the Job cards tab of the register (ReportLab).
-  card_pdf(row, client, path)        one card (the file saved in the job folder)
+render.py - Context File PDFs ("C12-3 Context File.pdf") from the Job cards tab of the register (ReportLab).
+  card_pdf(row, client, path)        one Context File (the file saved in the job folder)
   pack_pdf(rows, clients, path, ...)  a grouped pack like the backlog review: cover, at a glance, then the cards
 """
 import re, datetime as dt
@@ -98,95 +98,316 @@ def _step_strip(lines):
     gap = 2
     return Table([cells], colWidths=[(W - gap * (len(cells) - 1)) / len(cells)] * len(cells), style=style + [("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3)])
 
-def card_flow(row, client):
-    ref = row.get("Job ref")
-    asof = d(row.get("Card updated")) or dt.date.today()
-    meta = [str(ref), str(row.get("Client") or "")]
-    if money(row.get("Fee £")): meta.append("Fee " + money(row.get("Fee £")))
-    out = [Paragraph(_e(_job_name(row)), R["title"]), Paragraph(_e("  ·  ".join(m for m in meta if m)), R["meta"])]
-    def section(title, *flow): return [Paragraph(_e(title), R["sec"])] + [f for f in flow if f is not None]
-    if row.get("Human note"):
-        out += [Spacer(1, 6), Table([[Paragraph("<b>Note from staff:</b> " + _e(row["Human note"]), R["body"])]], colWidths=[W],
-                                    style=[("BACKGROUND", (0, 0), (-1, -1), YEL), ("LEFTPADDING", (0, 0), (-1, -1), 6)])]
-    # 1. what this job is
-    if row.get("In plain English"): out += section("What this job is", Paragraph(_e(row["In plain English"]), R["body"]))
-    # 2. where it's up to
-    strip = _step_strip(_lines(row.get("Steps")))
-    if strip or row.get("Where it's at"):
-        out += section("Where it's up to", strip, Spacer(1, 4) if strip else None,
-                       Paragraph(_e(row.get("Where it's at")), R["body"]) if row.get("Where it's at") else None)
-    # 3. what we've done so far
-    done = _lines(row.get("What we've done so far"))
-    if done:
-        items = []
-        for l in done:
-            date, sep, text = l.partition(" – ")
-            items.append(Paragraph((f"<b>{_e(date)}</b> – {_e(text)}" if sep else _e(l)), R["bullet"], bulletText="•"))
-        out += section("What we've done so far", *items)
-    # 4. what we're waiting for (one coloured box)
-    who = row.get("Override: waiting on") or re.sub(r"^(US|CLIENT|COUNCIL|THIRD PARTY|UNCLEAR)\s*[–-]\s*", "", str(row.get("Waiting on") or "")).strip()
-    why = "Set by staff on the Job cards tab." if row.get("Override: waiting on") else (row.get("Waiting on (why)") or "")
-    key = str(row.get("Deadline note") or "")
-    if who or why:
-        txt = f"<b>Waiting for: {_e(who or 'not clear – ask Luke')}</b>" + (f"<br/>{_e(why)}" if why else "")
-        if key:
-            colour = "#C00000" if "passed" in key else "#1F3864"
-            txt += f"<br/><font color='{colour}'><b>Key date:</b> {_e(key)}</font>"
-        out += section("What we're waiting for", Table([[Paragraph(txt, R["body"])]], colWidths=[W],
-                       style=[("BACKGROUND", (0, 0), (-1, -1), ACCENT), ("LINEBEFORE", (0, 0), (0, -1), 3, ACCENT_LINE),
-                              ("LEFTPADDING", (0, 0), (-1, -1), 8), ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
-    # 5. what happens next
-    if row.get("Override: next action"):
-        out += section("What happens next", Paragraph(_e(row["Override: next action"]) + " <font color='#595959'>(set by staff)</font>", R["body"]))
+# ---- the Context File (Maxwell, 9 Dec 2026) ----
+# Page 1, in this order: the job reference (big), the stages chart, WHAT WE NEED TO DO NEXT, the timeline of every
+# point of contact (colour and label by kind), and "In plain English", the client's story. Page 2 on: everything else.
+# Look: the firm's colourway (design-system/banks-chartered-surveyors/MASTER.md, as on the job board and website):
+# navy letterhead with a tan rule, indigo headings, plum text, tan accent, Calibri (Carlito on the server).
+import os
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import Flowable
+
+C_NAVY = colors.HexColor("#170E45"); C_INDIGO = colors.HexColor("#141D77"); C_PLUM = colors.HexColor("#281A39")
+C_MUTED = colors.HexColor("#5B5068"); C_TAN = colors.HexColor("#867760"); C_TAN_DARK = colors.HexColor("#6F6350")
+C_TAN_LIGHT = colors.HexColor("#A39580"); C_LINE = colors.HexColor("#DCD8E2"); C_NOTE = colors.HexColor("#ECE8E1")
+C_SOFT = colors.HexColor("#F1EFF4"); C_ERROR = colors.HexColor("#B42318"); C_ONNAVY = colors.HexColor("#D9D4E8")
+
+
+def _fonts():
+    """Calibri on Windows, Carlito (metric-compatible, apt fonts-crosextra-carlito) on the server, else Helvetica."""
+    for reg, bold, ital in (("C:/Windows/Fonts/calibri.ttf", "C:/Windows/Fonts/calibrib.ttf", "C:/Windows/Fonts/calibrii.ttf"),
+                            ("/usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf", "/usr/share/fonts/truetype/crosextra/Carlito-Bold.ttf",
+                             "/usr/share/fonts/truetype/crosextra/Carlito-Italic.ttf")):
+        if all(os.path.exists(p) for p in (reg, bold, ital)):
+            try:
+                pdfmetrics.registerFont(TTFont("Brand", reg)); pdfmetrics.registerFont(TTFont("Brand-Bold", bold))
+                pdfmetrics.registerFont(TTFont("Brand-Italic", ital))
+                pdfmetrics.registerFontFamily("Brand", normal="Brand", bold="Brand-Bold", italic="Brand-Italic", boldItalic="Brand-Bold")
+                return "Brand", "Brand-Bold"
+            except Exception:
+                pass
+    return "Helvetica", "Helvetica-Bold"
+
+
+F, FB = _fonts()
+X = dict(
+    ref=ParagraphStyle("xref", fontName=FB, fontSize=40, leading=42, textColor=C_INDIGO),
+    title=ParagraphStyle("xtitle", fontName=FB, fontSize=16, leading=19, textColor=C_PLUM),
+    meta=ParagraphStyle("xmeta", fontName=F, fontSize=10.5, leading=14, textColor=C_MUTED),
+    label=ParagraphStyle("xlabel", fontName=FB, fontSize=9, leading=11, textColor=C_TAN_DARK),
+    h=ParagraphStyle("xh", fontName=FB, fontSize=14, leading=17, textColor=C_INDIGO, spaceBefore=10, spaceAfter=4),
+    boxhead=ParagraphStyle("xbh", fontName=FB, fontSize=14, leading=16, textColor=colors.white),
+    action=ParagraphStyle("xact", fontName=FB, fontSize=11, leading=13.5, textColor=C_PLUM),
+    ctx=ParagraphStyle("xctx", fontName=F, fontSize=9.5, leading=12.2, textColor=C_MUTED),
+    body=ParagraphStyle("xbody", fontName=F, fontSize=11, leading=15, textColor=C_PLUM),
+    story=ParagraphStyle("xstory", fontName=F, fontSize=10.5, leading=14, textColor=C_PLUM),
+    small=ParagraphStyle("xsmall", fontName=F, fontSize=9, leading=12, textColor=C_MUTED),
+    tl=ParagraphStyle("xtl", fontName=F, fontSize=9.5, leading=12, textColor=C_PLUM),
+    tldate=ParagraphStyle("xtld", fontName=FB, fontSize=9, leading=12, textColor=C_PLUM),
+    pill=ParagraphStyle("xpill", fontName=FB, fontSize=7.5, leading=9, textColor=colors.white, alignment=1),
+    stepn=ParagraphStyle("xstepn", fontName=FB, fontSize=8, leading=10, alignment=1),
+    step=ParagraphStyle("xstep", fontName=F, fontSize=9, leading=11, alignment=1, textColor=C_PLUM),
+    stepnow=ParagraphStyle("xstepnow", fontName=FB, fontSize=9, leading=11, alignment=1, textColor=colors.white),
+)
+# the timeline's kinds of contact: each a colour AND a word, never colour alone. White text on each is 4.5:1 or more.
+KIND = {"CALL": ("Call", "#0F6E66"), "EMAIL": ("Email", "#141D77"), "FILE": ("File", "#6F6350"), "MONDAY": ("Monday", "#6B2E8F"),
+        "TRACKER": ("Council", "#9A4A00"), "INVOICE": ("Invoice", "#1E6B34"), "VISIT": ("Visit", "#8A1C4A"), "NOTE": ("Note", "#5B5068")}
+KIND_ALIAS = {"LUKE": "EMAIL", "JESS": "EMAIL", "MAIL": "EMAIL", "PLANNING": "TRACKER", "COUNCIL": "TRACKER", "MEETING": "VISIT"}
+TIMELINE_PAGE1 = 10  # at most this many of the newest points of contact on page 1 (fewer if page 1 would overflow)
+PAGE1_H = A4[1] - 24 * mm - 15 * mm - 12   # page 1's frame height (top and bottom margins, frame padding)
+
+
+def _x(t, style="body"): return Paragraph(_e(t), X[style])
+
+
+def _kind(src):
+    k = str(src or "NOTE").strip().upper()
+    k = KIND_ALIAS.get(k, k)
+    return k if k in KIND else "NOTE"
+
+
+def _timeline(row):
+    out = []
+    for line in _lines(row.get("Card timeline")):
+        parts = [p.strip() for p in line.split(" · ", 2)]
+        if len(parts) < 3: parts = ["", "NOTE", line]
+        out.append((parts[0], _kind(parts[1]), parts[2]))
+    return out
+
+
+def _next_steps(row):
+    """-> [(action, context, by)]. A staff override comes first; format 2 cards (no Next steps column) fall back to
+    "Next action" with the person's name taken off."""
+    out = []
+    if row.get("Override: next action"): out.append((str(row["Override: next action"]), "Set by staff on the master spreadsheet.", ""))
+    detail = _lines(row.get("Next steps (Context File)"))
+    if detail:
+        for l in detail:
+            a, c, b = (l.split(" ¦ ") + ["", "", ""])[:3]
+            out.append((a, c, b))
     else:
-        nxt = _lines(row.get("Next action"))
-        if nxt:
-            items = []
-            for l in nxt:
-                m = re.match(r"^(\d+)\.\s*([^:]{1,40}):\s*(.*)$", l)
-                items.append(Paragraph(f"<b>{_e(m.group(2))}:</b> {_e(m.group(3))}" if m else _e(l), R["bullet"], bulletText=(m.group(1) + ".") if m else "•"))
-            out += section("What happens next", *items)
-    # 6. watch out
+        for l in _lines(row.get("Next action")):
+            m = re.match(r"^\d+\.\s*([^:]{1,40}):\s*(.*?)(?:\s*\(by ([^)]+)\))?$", l)
+            out.append((m.group(2), "", m.group(3) or "") if m else (l, "", ""))
+    return out[:4]
+
+
+class Stages(Flowable):
+    """Every stage of the job as a row of boxes joined by arrows: done (tan tick), now (navy), still to come (outline),
+    with "Stage 3 of 6" and a progress bar under them."""
+    def __init__(self, steps, width):
+        super().__init__()
+        self.steps, self.width = steps[:8], width
+        self.box_h = 19 * mm
+
+    def wrap(self, aw, ah):
+        return self.width, self.box_h + 11 * mm
+
+    def draw(self):
+        c, n = self.canv, len(self.steps)
+        gap = 5 * mm
+        bw = (self.width - gap * (n - 1)) / n
+        y0 = 9 * mm
+        for i, (status, text, date) in enumerate(self.steps):
+            x = i * (bw + gap)
+            if status == "now":
+                c.setFillColor(C_NAVY); c.setStrokeColor(C_NAVY); fill, style, tag, tagc = 1, X["stepnow"], "NOW", C_TAN_LIGHT
+            elif status == "done":
+                c.setFillColor(C_NOTE); c.setStrokeColor(C_TAN); fill, style, tag, tagc = 1, X["step"], "DONE", C_TAN_DARK
+            else:
+                c.setFillColor(colors.white); c.setStrokeColor(colors.HexColor("#C3BDCD")); fill, style, tag, tagc = 1, X["step"], "TO DO", C_MUTED
+            c.setLineWidth(1); c.setDash(2, 2) if status not in ("now", "done") else c.setDash()
+            c.roundRect(x, y0, bw, self.box_h, 3 * mm, stroke=1, fill=fill); c.setDash()
+            # number disc, top-left
+            c.setFillColor(C_TAN if status == "done" else (C_TAN_LIGHT if status == "now" else colors.white))
+            c.setStrokeColor(C_TAN if status != "next" else colors.HexColor("#C3BDCD"))
+            c.circle(x + 4.2 * mm, y0 + self.box_h - 4.2 * mm, 2.6 * mm, stroke=1, fill=1)
+            cx, cy = x + 4.2 * mm, y0 + self.box_h - 4.2 * mm
+            if status == "done":   # a drawn tick
+                c.setStrokeColor(colors.white); c.setLineWidth(1.3)
+                c.line(cx - 1.3 * mm, cy, cx - 0.3 * mm, cy - 1.0 * mm); c.line(cx - 0.3 * mm, cy - 1.0 * mm, cx + 1.4 * mm, cy + 1.1 * mm)
+                c.setLineWidth(1)
+            else:
+                c.setFillColor(colors.white if status == "now" else C_MUTED); c.setFont(FB, 8)
+                c.drawCentredString(cx, cy - 0.9 * mm, str(i + 1))
+            c.setFillColor(tagc); c.setFont(FB, 6.5); c.drawRightString(x + bw - 2.5 * mm, y0 + self.box_h - 5 * mm, tag)
+            label = _e(text) + (f"<br/><font size=7.5 color='{'#D9D4E8' if status == 'now' else '#5B5068'}'>{_e(date)}</font>" if date else "")
+            p = Paragraph(label, style)
+            _, ph = p.wrap(bw - 3 * mm, self.box_h)
+            p.drawOn(c, x + 1.5 * mm, y0 + (self.box_h - 7 * mm - ph) / 2 + 0.5 * mm)
+            if i < n - 1:   # arrow to the next stage
+                ax, ay = x + bw + 0.8 * mm, y0 + self.box_h / 2
+                c.setFillColor(C_TAN if status == "done" else colors.HexColor("#C3BDCD"))
+                pth = c.beginPath(); pth.moveTo(ax, ay + 2 * mm); pth.lineTo(ax + gap - 1.6 * mm, ay); pth.lineTo(ax, ay - 2 * mm); pth.close()
+                c.drawPath(pth, stroke=0, fill=1)
+        done = sum(1 for s in self.steps if s[0] == "done")
+        now = next((i for i, s in enumerate(self.steps) if s[0] == "now"), None)
+        at = (now + 1) if now is not None else done
+        c.setFillColor(C_LINE); c.roundRect(0, 2.2 * mm, self.width, 2.2 * mm, 1.1 * mm, stroke=0, fill=1)
+        c.setFillColor(C_TAN); c.roundRect(0, 2.2 * mm, max(self.width * (done + (0.5 if now is not None else 0)) / max(n, 1), 2.2 * mm), 2.2 * mm, 1.1 * mm, stroke=0, fill=1)
+        c.setFillColor(C_MUTED); c.setFont(F, 8.5)
+        c.drawRightString(self.width, -1.2 * mm, f"Stage {at} of {n}  ·  {done} done, {n - done - (1 if now is not None else 0)} still to come")
+
+
+def _steps(row):
+    out = []
+    for l in _lines(row.get("Steps")):
+        status, _, text = l.partition(": ")
+        m = re.match(r"^(.*?)\s*\(([^()]*)\)\s*$", text)
+        out.append((status.strip().lower() if status.strip().lower() in ("done", "now") else "next", m.group(1) if m else text, m.group(2) if m else ""))
+    return out
+
+
+def _pill(kind):
+    word, col = KIND[kind]
+    return Table([[Paragraph(word.upper(), X["pill"])]], colWidths=[17 * mm],
+                 style=[("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(col)), ("ROUNDEDCORNERS", [6, 6, 6, 6]),
+                        ("TOPPADDING", (0, 0), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 2), ("LEFTPADDING", (0, 0), (-1, -1), 1), ("RIGHTPADDING", (0, 0), (-1, -1), 1)])
+
+
+def _timeline_table(items, today):
+    data, style = [], [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                       ("TOPPADDING", (0, 0), (-1, -1), 2.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5)]
+    for i, (date, kind, text) in enumerate(items):
+        col = colors.HexColor(KIND[kind][1])
+        future = (d(date) or dt.date.min) > today
+        data.append([Paragraph(_e(date) + ("<br/><font size=7.5 color='#5B5068'>to come</font>" if future else ""), X["tldate"]), _pill(kind), Paragraph(_e(text), X["tl"])])
+        style += [("LINEBEFORE", (2, i), (2, i), 2.2, col), ("LINEBELOW", (0, i), (-1, i), 0.4, C_LINE)]
+        if future: style += [("BACKGROUND", (0, i), (-1, i), C_SOFT)]
+    return Table(data, colWidths=[24 * mm, 20 * mm, W - 44 * mm], style=style)
+
+
+def _legend(kinds):
+    cells = [_pill(k) for k in KIND if k in kinds]
+    if not cells: return None
+    return Table([cells], colWidths=[19 * mm] * len(cells), hAlign="RIGHT", style=[("LEFTPADDING", (0, 0), (-1, -1), 1), ("RIGHTPADDING", (0, 0), (-1, -1), 1)])
+
+
+def _section_head(title, right=None):
+    left = Paragraph(_e(title).upper(), X["label"])
+    if right is None: return [Spacer(1, 7), left, Spacer(1, 3)]
+    return [Spacer(1, 7), Table([[left, right]], colWidths=[W * 0.35, W * 0.65], style=[("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
+                                ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]), Spacer(1, 3)]
+
+
+def card_flow(row, client):
+    ref = str(row.get("Job ref") or "")
+    today = d(row.get("Card updated")) or dt.date.today()
+    out = []
+    # 1. the job reference, big, top left; what the job is beside it
+    meta = [str(row.get("Client") or "")]
+    if money(row.get("Fee £")): meta.append("Fee " + money(row.get("Fee £")))
+    if row.get("Deadline"): meta.append("Deadline " + uk(d(row.get("Deadline"))) if d(row.get("Deadline")) else "")
+    right = [Paragraph(_e(_job_name(row)), X["title"]), Spacer(1, 2), Paragraph(_e("  ·  ".join(m for m in meta if m)), X["meta"])]
+    out.append(Table([[Paragraph(_e(ref), X["ref"]), right]], colWidths=[62 * mm, W - 62 * mm],
+                     style=[("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                            ("LINEBEFORE", (1, 0), (1, 0), 1.5, C_TAN), ("LEFTPADDING", (1, 0), (1, 0), 10)]))
+    if row.get("Human note"):
+        out += [Spacer(1, 6), Table([[Paragraph("<b>Note from staff:</b> " + _e(row["Human note"]), X["body"])]], colWidths=[W],
+                                    style=[("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FFF2CC")), ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                                           ("ROUNDEDCORNERS", [6, 6, 6, 6])])]
+    # 2. where we are: every stage of the job
+    steps = _steps(row)
+    if steps:
+        out += _section_head("Where we are") + [Stages(steps, W)]
+        if row.get("Where it's at"): out += [Spacer(1, 6), _x(row["Where it's at"], "ctx")]
+    # 3. WHAT WE NEED TO DO NEXT
+    nxt = _next_steps(row)
+    body = []
+    for n, (a, c_, b) in enumerate(nxt, 1):
+        line = f"<font color='#867760'>{n}.</font>  {_e(a)}" + (f"  <font size=9.5 color='#6F6350'>by {_e(b)}</font>" if b else "")
+        body += [Paragraph(line, X["action"])] + ([Paragraph(_e(c_), X["ctx"])] if c_ else []) + [Spacer(1, 3)]
+    if not body: body = [_x("Nothing is written down yet: check the job folder and the latest emails.", "ctx")]
+    who = row.get("Override: waiting on") or re.sub(r"^(US|CLIENT|COUNCIL|THIRD PARTY|UNCLEAR)\s*[–-]\s*", "", str(row.get("Waiting on") or "")).strip()
+    why = row.get("Waiting on (why)") or ""
+    if who or why:
+        body += [Paragraph(f"<b>Waiting for:</b> {_e(re.sub(r'\b(Luke|Jessica|Josh|Maxwell)\b', 'us', who) or 'not clear')}" + (f" – {_e(why)}" if why else ""), X["ctx"])]
+    key = str(row.get("Deadline note") or "")
+    if key:
+        body += [Spacer(1, 2), Paragraph(f"<font color='{'#B42318' if 'passed' in key else '#141D77'}'><b>Key date:</b> {_e(key)}</font>", X["ctx"])]
+    out += [Spacer(1, 9), Table([[Paragraph("WHAT WE NEED TO DO NEXT", X["boxhead"])], [body]], colWidths=[W],
+                                 style=[("BACKGROUND", (0, 0), (-1, 0), C_NAVY), ("LINEBELOW", (0, 0), (-1, 0), 2.5, C_TAN),
+                                        ("BACKGROUND", (0, 1), (-1, 1), C_SOFT), ("BOX", (0, 0), (-1, -1), 0.8, C_NAVY),
+                                        ("LEFTPADDING", (0, 0), (-1, -1), 12), ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+                                        ("TOPPADDING", (0, 0), (-1, 0), 5), ("BOTTOMPADDING", (0, 0), (-1, 0), 6),
+                                        ("TOPPADDING", (0, 1), (-1, 1), 7), ("BOTTOMPADDING", (0, 1), (-1, 1), 4),
+                                        ("ROUNDEDCORNERS", [8, 8, 8, 8])])]
+    # 4. the timeline: the newest points of contact (all of them on page 2)
+    tl = _timeline(row)
+    story = row.get("Client story") or row.get("In plain English")
+    tail = []   # 5. in plain English: the client's story
+    if story:
+        tail = _section_head("In plain English") + [Table([[Paragraph(_e(story), X["story"])]], colWidths=[W],
+                                                          style=[("BACKGROUND", (0, 0), (-1, -1), C_NOTE), ("LINEBEFORE", (0, 0), (0, -1), 3, C_TAN),
+                                                                 ("LEFTPADDING", (0, 0), (-1, -1), 12), ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+                                                                 ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 7)])]
+    def height(fl): return sum(f.wrap(W, PAGE1_H)[1] + getattr(f, "spaceBefore", 0) + getattr(f, "spaceAfter", 0) for f in fl)
+    mid = []
+    for n in range(min(TIMELINE_PAGE1, len(tl)), 0, -1):   # the newest n points of contact that still fit on page 1
+        shown = tl[-n:]
+        mid = _section_head("Timeline" + (f" – latest {len(shown)} of {len(tl)}, all on page 2" if len(tl) > len(shown) else ""),
+                            _legend({k for _, k, _ in tl})) + [_timeline_table(shown, today)]
+        if height(out + mid + tail) <= PAGE1_H: break
+    out += mid + tail
+    # ---- page 2 on: everything else, plain and readable ----
+    out.append(PageBreak())
+    out.append(Paragraph(_e(f"{ref} – more context"), X["h"]))
+    if row.get("Client story") and row.get("In plain English"): out += [Paragraph("What this job is", X["h"]), _x(row["In plain English"])]
     watch = _lines(row.get("Watch out")) + ([str(row["Register correction"])] if row.get("Register correction") else [])
-    if watch: out += section("Watch out", *[Paragraph(_e(l), R["bullet"], bulletText="!") for l in watch])
-    # 7. who's who
+    if watch: out += [Paragraph("Watch out", X["h"])] + [Paragraph("<font color='#B42318'><b>!</b></font>  " + _e(l), X["body"]) for l in watch]
     whos = _lines(row.get("Who's who"))
     if whos:
         data = []
         for l in whos:
             name, _, rest = l.partition(" – ")
-            data.append([Paragraph(f"<b>{_e(name)}</b>", R["hist"]), Paragraph(_e(rest), R["hist"])])
-        out += section("Who's who", Table(data, colWidths=[W * 0.32, W * 0.68], style=[("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.25, LINE),
-                                                                                      ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
-    # 8. words on this card
+            data.append([Paragraph(f"<b>{_e(name)}</b>", X["tl"]), Paragraph(_e(rest), X["tl"])])
+        out += [Paragraph("Who's who", X["h"]), Table(data, colWidths=[W * 0.34, W * 0.66],
+                style=[("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.4, C_LINE), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                       ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)])]
+    if tl:
+        out += [Paragraph("Full timeline", X["h"]), _timeline_table(tl, today)]
     terms = _lines(row.get("Terms explained"))
-    if terms:
-        out += section("Words on this card", *[Paragraph(f"<b>{_e(t.partition(': ')[0])}</b> – {_e(t.partition(': ')[2])}", R["hist"]) for t in terms])
-    # 9. detail: full history and reference numbers
-    hist = []
-    for line in _lines(row.get("Card timeline")):
-        parts = [p.strip() for p in line.split(" · ", 2)]
-        if len(parts) < 3: parts = ["", "NOTE", line]
-        hist.append([Paragraph(_e(parts[0]), R["hist"]), Paragraph(_e(SOURCE.get(parts[1].upper(), parts[1].title())), R["small"]), Paragraph(_e(parts[2]), R["hist"])])
-    if hist:
-        out += [CondPageBreak(60 * mm)] + section("Full history (for detail)", Table(hist, colWidths=[W * 0.16, W * 0.16, W * 0.68],
-                  style=[("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.25, LINE), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
+    if terms: out += [Paragraph("Words in this file", X["h"])] + [Paragraph(f"<b>{_e(t.partition(': ')[0])}</b> – {_e(t.partition(': ')[2])}", X["tl"]) for t in terms]
     refs = _lines(row.get("Reference numbers"))
     cl = " · ".join(x for x in [client.get("Address"), client.get("Phone"), client.get("Email")] if x)
     if refs or cl:
-        out += section("Reference numbers and contact details", *[Paragraph(_e(l), R["hist"]) for l in refs + ([f"Client: {cl}"] if cl else [])])
+        out += [Paragraph("Reference numbers and contact details", X["h"])] + [_x(l, "tl") for l in refs + ([f"Client: {cl}"] if cl else [])]
     conf = str(row.get("Confidence") or "").lower()
-    foot = f"Card written {uk(asof)} from the job's emails, files and Monday.com. {CONFIDENCE.get(conf, '')} " \
-           "To correct it, type in the yellow columns of the Job cards tab on the master spreadsheet."
-    out += [Spacer(1, 10), Paragraph(_e(foot), R["small"])]
+    out += [Spacer(1, 12), _x(f"Written {uk(today)} from the job's emails, calls, files and Monday.com. {CONFIDENCE.get(conf, '')} "
+                              "To correct it, type in the yellow columns of the Job cards tab on the master spreadsheet.", "small")]
     if row.get("Checks"):
-        out += [Spacer(1, 3), Paragraph("<b>Points for staff to double-check:</b> " + _e("; ".join(_lines(row["Checks"]))), R["small"])]
+        out += [Spacer(1, 3), Paragraph("<b>Points for staff to double-check:</b> " + _e("; ".join(_lines(row["Checks"]))), X["small"])]
     return out
 
+
+def _file_header(ref):
+    def draw(c, doc):
+        c.saveState()
+        top = A4[1]
+        if doc.page == 1:   # the letterhead band
+            c.setFillColor(C_NAVY); c.rect(0, top - 17 * mm, A4[0], 17 * mm, stroke=0, fill=1)
+            c.setFillColor(C_TAN); c.rect(0, top - 18.2 * mm, A4[0], 1.2 * mm, stroke=0, fill=1)
+            c.setFillColor(colors.white); c.setFont(FB, 17); c.drawString(15 * mm, top - 10.5 * mm, "BANKS")
+            c.setFillColor(C_TAN_LIGHT); c.setFont(F, 7.5); c.drawString(15 * mm, top - 14 * mm, "CHARTERED SURVEYORS")
+            c.setFillColor(C_ONNAVY); c.setFont(FB, 11); c.drawRightString(A4[0] - 15 * mm, top - 9.5 * mm, "Context File")
+            c.setFont(F, 8); c.drawRightString(A4[0] - 15 * mm, top - 13.5 * mm, "Internal – not for clients")
+        else:
+            c.setFillColor(C_INDIGO); c.setFont(FB, 9); c.drawString(15 * mm, top - 11 * mm, f"{ref} Context File")
+            c.setFillColor(C_MUTED); c.setFont(F, 8); c.drawRightString(A4[0] - 15 * mm, top - 11 * mm, "Banks Chartered Surveyors · Internal – not for clients")
+            c.setStrokeColor(C_LINE); c.line(15 * mm, top - 13 * mm, A4[0] - 15 * mm, top - 13 * mm)
+        c.setFillColor(C_MUTED); c.setFont(F, 7.5)
+        c.drawString(15 * mm, 9 * mm, f"{ref} Context File · from the master spreadsheet, job folders, emails, calls, Monday.com and the Planning Tracker")
+        c.drawRightString(A4[0] - 15 * mm, 9 * mm, f"Page {doc.page}")
+        c.restoreState()
+    return draw
+
+
 def card_pdf(row, client, path):
-    doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=20 * mm, bottomMargin=14 * mm,
-                            title=f"Job card {row.get('Job ref')}", author="Banks Chartered Surveyors")
-    hdr = _header(f"Job card {row.get('Job ref')}")
+    ref = row.get("Job ref")
+    doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=24 * mm, bottomMargin=15 * mm,
+                            title=f"{ref} Context File", author="Banks Chartered Surveyors")
+    hdr = _file_header(ref)
     doc.build(card_flow(row, client), onFirstPage=hdr, onLaterPages=hdr)
 
 GROUPS = [("1. Overdue and in our court", "Past the deadline and waiting on us. These carry the most risk to client relationships."),

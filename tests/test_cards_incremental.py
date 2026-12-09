@@ -92,7 +92,7 @@ finally:
     digest.OUT = real_out
 
 # ---- 4. the previous card's wording goes to the AI, and is not evidence ----
-s = fake_src(); s.cards[REF] = {"Evidence hash": "v2-k0", "In plain English": "Ann farms beef.", "Where it's at": "Plans drawn.",
+s = fake_src(); s.cards[REF] = {"Evidence hash": "v3-k0", "In plain English": "Ann farms beef.", "Where it's at": "Plans drawn.",
                                 "What we've done so far": "1 Dec – Luke sent the plans.", "Waiting on": "CLIENT"}
 pc = digest.build(s, REF, T1)["previous_card"]
 check("previous card passes its text columns and the keep-wording rule", pc["In plain English"] == "Ann farms beef." and pc["Where it's at"] == "Plans drawn."
@@ -102,12 +102,12 @@ check("a basic card does not pass its text", "Where it's at" not in digest.build
 
 # ---- 6. AI cache: only today's hash kept for jobs processed today ----
 cache = Path(tempfile.mkdtemp())
-for n in ("C901-2-v2-old.json", "C901-2-v2-knew.json", "C901-20-v2-kx.json", "C77-1-v2-kold.json"): (cache / n).write_text("{}")
-run_cards.prune_cache(cache, {"C901-2": {"hash": "v2-knew"}})
-check("cache pruned by hash, not file date; other jobs kept", sorted(p.name for p in cache.iterdir()) == ["C77-1-v2-kold.json", "C901-2-v2-knew.json", "C901-20-v2-kx.json"])
+for n in ("C901-2-v2-old.json", "C901-2-v3-knew.json", "C901-20-v2-kx.json", "C77-1-v2-kold.json"): (cache / n).write_text("{}")
+run_cards.prune_cache(cache, {"C901-2": {"hash": "v3-knew"}})
+check("cache pruned by hash, not file date; other jobs kept", sorted(p.name for p in cache.iterdir()) == ["C77-1-v2-kold.json", "C901-2-v3-knew.json", "C901-20-v2-kx.json"])
 
 # ---- one-off switch: an unchanged card with an old-style hash just takes the new hash ----
-check("old-style hash recognised", run_cards.old_hash({"Evidence hash": "v2-0123456789abcdef"}) and not run_cards.old_hash({"Evidence hash": "v2-k0123"})
+check("old-style hash recognised", run_cards.old_hash({"Evidence hash": "v3-0123456789abcdef"}) and not run_cards.old_hash({"Evidence hash": "v3-k0123"})
       and not run_cards.old_hash({"Evidence hash": "0123456789abcdef"}))
 
 # ---- 5. PDFs: no upload when the card text is unchanged ----
@@ -115,7 +115,7 @@ class SP:
     def __init__(self): self.up = []
     def upload_small(self, path, data): self.up.append(path)
 link = "https://x.sharepoint.com/sites/T/Shared Documents/Clients/F/00 Job card - C901-2.pdf"
-row = {"Job ref": REF, "Evidence hash": "v2-k1", "Where it's at": "Plans drawn.", "Card updated": dt.datetime(2026, 12, 8), "Card PDF": link, "Checks": ""}
+row = {"Job ref": REF, "Evidence hash": "v3-k1", "Where it's at": "Plans drawn.", "Card updated": dt.datetime(2026, 12, 8), "Card PDF": link, "Checks": ""}
 rows = {REF: row}
 real = (run_cards.card_rows, run_cards.render.card_pdf, run_cards.WORK)
 work = Path(tempfile.mkdtemp())
@@ -126,7 +126,7 @@ try:
     cfg = {"WRITE_CARDS_TO_SHAREPOINT": "yes"}; sp = SP(); m = work / "pdf_manifest.json"; quiet = lambda s: None
     run_cards.publish_pdfs("x", [REF], cfg, sp, quiet, manifest_path=m)
     check("first time: uploaded and recorded", len(sp.up) == 1 and REF in json.loads(m.read_text()))
-    row.update({"Card updated": dt.datetime(2026, 12, 9), "Evidence hash": "v2-k2", "Checks": "x"})
+    row.update({"Card updated": dt.datetime(2026, 12, 9), "Evidence hash": "v3-k2", "Checks": "x"})
     run_cards.publish_pdfs("x", [REF], cfg, sp, quiet, manifest_path=m)
     check("same card text next day: not uploaded again", len(sp.up) == 1)
     row["Where it's at"] = "Application sent."
@@ -158,7 +158,7 @@ check("the previous card's words are not evidence", any("7,777" in p for p in va
 def step(card_updated):
     wb = Workbook(); wb.active.title = "Jobs"; wb["Jobs"].append(["Job ref"]); wb["Jobs"].append([REF])
     ws = wb.create_sheet("Job cards"); ws.append(["Job ref", "Evidence hash", "Card updated", "Where it's at"])
-    ws.append([REF, "v2-0123456789abcdef", card_updated, "Plans drawn."])
+    ws.append([REF, "v3-0123456789abcdef", card_updated, "Plans drawn."])
     p = Path(tempfile.mkdtemp()) / "new.xlsx"; wb.save(p)
     sent = []
     saved = (digest.Sources, run_cards.ai_step.run, run_cards.WORK)
