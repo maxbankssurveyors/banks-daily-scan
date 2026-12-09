@@ -1,0 +1,22 @@
+service,placeholder_gbp,billed_jobs,p25,p75,weak,note,pricing_strategy
+Planning - Application / advice,1300,80,1030,1583,,Typed fees on Jobs: median 1250,"£1,200 to £2,000 householder; £3,000 to £6,000 full application or conversion (plus council fee)"
+Planning - Prior approval / Class Q,1350,19,1063,1547,,,"£1,500 to £1,750 Part 6; £2,500 to £4,000 Class Q with drawings; £1,750 to £2,500 Class R (plus council fee)"
+Planning - Lawful development (CLEUD),1800,5,1566,1800,,Small sample,"£1,750 to £3,000 (plus council fee)"
+Planning - Discharge of conditions,1300,2,,,yes,Uses the planning figure,
+Planning - Appeal / enforcement,1300,1,,,yes,Uses the planning figure,
+Valuation,800,25,516,1042,,,"£750 to £1,500 residential or small rural; £2,000 to £4,500+ farm, estate or commercial; £1,500 to £4,000 tax"
+Landlord & tenant,400,27,300,520,,,"£600 to £1,200 FBT or tenancy; £350 to £600 grazing licence; £1,000 to £2,500 rent review or notices"
+Agency - sale / letting,500,16,267,1483,,Wide spread; sales are usually a % of the price,"1.5% to 2% sole agency, minimum £3,000"
+"Utilities & compensation - Gas, electric, water, telecoms",1050,21,450,1518,,Often paid by the scheme operator,"operator's fee scale, or £180/h agreed in advance"
+Utilities & compensation - Offshore wind / transmission,1000,19,500,1500,,Mean 4150 skewed by a few large claims,"£180/h, timesheeted"
+Boundaries & Land Registry plans,250,10,180,306,,,
+Development / promotion,3750,6,727,10000,yes,Very wide spread,"£180/h, timesheeted (CPO and energy)"
+Rates & council tax,750,0,,,yes,No history; all-jobs median,"£180/h, timesheeted"
+Expert witness,750,0,,,yes,No history; Luke to set,£250/h
+Grants - Countryside Stewardship Capital,900,27,700,1500,,,£400 submission + 2.5% of the award
+Grants - Countryside Stewardship (type not stated),1000,68,470,1730,,,
+Grants - Countryside Stewardship Mid Tier,500,7,172,1424,,,
+Grants - SFI,450,39,361,628,,,£400 submission + 2.5% of the award
+Grants - FETF,350,25,250,550,,Median 350; submission-fee floor applies,
+"Grants - Other (FTF, IFP, slurry, calf housing, BPS)",325,39,150,749,,Median 325; submission-fee floor applies,
+,750,,,,yes,Service not set: all-jobs median,

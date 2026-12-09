@@ -1,0 +1,535 @@
+{
+  "demo": true,
+  "date": "2026-12-07",
+  "built_at": "2026-12-07T06:24:00Z",
+  "team": [
+    {"name": "Luke", "hours": 7.5},
+    {"name": "Maxwell", "hours": 7.5},
+    {"name": "Sam", "hours": 6}
+  ],
+  "tasks": [
+    {
+      "id": "C901-2|respond|email",
+      "kind": "reply",
+      "title": "Reply to the client about their Class Q barn conversion",
+      "job_ref": "C901-2",
+      "score": 412,
+      "effort_h": 0.5,
+      "due": null,
+      "value": {"amount": 1350, "estimated": true, "basis": "median Class Q job, 19 past jobs"},
+      "why": "The client asked a question 6 days ago and is still waiting for our answer. About £1,350 of fees (estimated) depend on this job, and they have been a client for 9 years.",
+      "about_task": [
+        "Tom Hartley, one of the farmers we act for, has emailed to ask whether a public footpath next to his old stone barn could stop the council approving his plan to turn the barn into a house. Your job is to write him a short, clear answer, get Luke to approve it, and send it.",
+        "Clients judge us on how quickly we answer. A client left waiting for a week starts to wonder whether anyone is working on their job, so a prompt, plain answer matters as much as the content."
+      ],
+      "you_need": [
+        "Outlook open. The email is in Luke's mailbox, so either Luke forwards it to you or you sit with him.",
+        "SharePoint open in your web browser, so you can reach the job folder.",
+        "About 30 minutes, including a few minutes of Luke's time to approve the reply."
+      ],
+      "client": {"name": "Hartley Farm Partnership", "about": "Beef and sheep farmers near Chipping, in the Forest of Bowland.", "since": "2017", "other_jobs": ["C901-1 Basic Payment claims", "C901-3 Grazing licence"]},
+      "job": "We are applying to the council for permission to turn an old stone barn into a house, using the fast-track 'Class Q' route. The plans are drawn. The client wants to know whether the council can refuse because the barn is near a footpath.",
+      "words": [
+        {"term": "Class Q", "meaning": "A government rule that lets some farm buildings become houses without a full planning application. The council only checks a short list of things, such as access, flooding and noise."},
+        {"term": "Prior approval", "meaning": "The council's yes or no under a rule like Class Q. It is quicker and narrower than full planning permission."},
+        {"term": "public footpath", "meaning": "A path anyone has a legal right to walk along, even across private land. It is shown as a dotted line on the council's map."},
+        {"term": "SharePoint", "meaning": "The firm's online filing system. Every client and job has a folder there. It opens in your web browser."},
+        {"term": "job folder", "meaning": "The SharePoint folder for one piece of work. Its name starts with the job's reference, here C901-2."},
+        {"term": "Correspondence", "meaning": "The sub-folder inside each job folder where we keep copies of letters and emails sent and received."},
+        {"term": "Outlook", "meaning": "The firm's email program."}
+      ],
+      "steps": [
+        {
+          "do": "Read the client's question in full.",
+          "why": "You need to know exactly what he is worried about before you look for the answer.",
+          "clicks": [
+            "In Outlook, click the search box at the top and type: Hartley footpath",
+            "Open the email from Tom Hartley dated Tuesday 1 December, subject 'Barn and the footpath'.",
+            "Read it to the end. Note the field name he mentions (the 'Top Barn') and that he says the footpath runs along the barn's north wall."
+          ],
+          "check": "You can say his question in one sentence: can the council refuse the barn conversion because a public footpath runs beside it?"
+        },
+        {
+          "do": "Open the Class Q checklist in the job folder and read section 4.",
+          "why": "The checklist is the firm's own summary of what the council is allowed to look at under Class Q. Section 4 covers access, which is where footpaths come in.",
+          "clicks": [
+            "In your web browser, open SharePoint and click 'Banks Chartered Surveyors' in the list of sites.",
+            "Click 'Documents', then 'Clients', then the folder 'C901 Hartley Farm Partnership', then 'C901-2 Class Q Top Barn'. [check] The folder may be named slightly differently.",
+            "Click the Word document 'C901-2 Class Q checklist'. It opens in your browser; you do not need to download it.",
+            "Scroll to the heading '4. Transport and access'. Read the whole section, including the note in the grey box."
+          ],
+          "check": "You have read that the council can consider whether the access is safe, but a footpath next to the building is not one of the things it can refuse for on its own."
+        },
+        {
+          "do": "Write the reply as a draft in Outlook. Do not send it yet.",
+          "why": "Anything that gives the client planning advice must be checked by Luke, who is the qualified surveyor on the job. A draft lets him read it before it goes.",
+          "clicks": [
+            "Go back to Tom's email in Outlook and click 'Reply' (the curved arrow at the top of the email). Do not click 'Reply all'.",
+            "Start with: Dear Tom, thank you for your email about the footpath at the Top Barn.",
+            "In two or three short sentences, say: under Class Q the council can look at whether the access to the barn is safe, but a public footpath running beside the building is not on its own a reason to refuse. We will make sure the plans keep the footpath open and clear. [check] Ask Luke to confirm this wording.",
+            "Finish with: If you have any other questions, please let us know. Then your name.",
+            "Close the reply window without sending. Outlook keeps it in your 'Drafts' folder automatically."
+          ],
+          "check": "Your reply is in the 'Drafts' folder in the left-hand list in Outlook."
+        },
+        {
+          "do": "Ask Luke to approve the draft, then send it.",
+          "why": "Luke signs off any advice to clients. Once he says yes, sending it yourself saves him time.",
+          "clicks": [
+            "Add a note on this card: 'Draft reply to Tom about the footpath is in my Drafts. Luke, please check.' Then tell Luke in person or on Teams.",
+            "When Luke says it is fine, open your 'Drafts' folder, click the draft, make any changes he asked for, and click 'Send'."
+          ],
+          "check": "The email appears in your 'Sent Items' folder."
+        },
+        {
+          "do": "Save a copy of the sent reply in the job folder.",
+          "why": "The job folder is the firm's record of the job. Anyone picking it up later, or a complaint or insurance claim years from now, relies on it.",
+          "clicks": [
+            "In Outlook, open 'Sent Items' and click your reply to Tom.",
+            "Click the three dots (...) at the top right of the email, then 'Print', then choose the printer 'Microsoft Print to PDF' and click 'Print'.",
+            "When asked where to save, go to the job folder C901-2, open the 'Correspondence' folder, and name the file: 2026-12-07 Email to client re footpath. Click 'Save'."
+          ],
+          "check": "The PDF is listed in the Correspondence folder in SharePoint, with today's date at the start of its name."
+        }
+      ],
+      "done_looks_like": "Tom has a clear answer in his inbox, Luke approved it first, and a PDF copy is in the job's Correspondence folder.",
+      "links": [
+        {"label": "Job folder", "href": "#", "kind": "folder"},
+        {"label": "Job card (PDF)", "href": "#", "kind": "card"}
+      ],
+      "email": {"from": "Tom Hartley", "date": "2026-12-01", "summary": "Asks whether the public footpath next to the barn could stop the Class Q approval.", "owner": "Luke", "href": "#"},
+      "ask": "Luke",
+      "claimed_by": null, "notes": [], "pinned": false, "snoozed_until": null, "done": null
+    },
+    {
+      "id": "C774-5|admin|fee",
+      "kind": "bill",
+      "title": "Send the client their bill for the SFI application",
+      "job_ref": "C774-5",
+      "score": 298,
+      "effort_h": 0.5,
+      "due": "2026-12-31",
+      "value": {"amount": 400, "estimated": false, "basis": "fee typed on the master"},
+      "why": "The application went in 3 weeks ago and has not been billed. £400 is waiting to be invoiced, and the month ends on 31 December.",
+      "about_task": [
+        "We have finished the first part of this job: on 16 November we sent Mrs Pike's application for a government farming payment. Under our terms, the first £400 of our fee is due as soon as the application is sent. Nobody has billed it yet, so your job is to make the bill and send it.",
+        "The firm calls a bill a 'fee account'. It is a Word document made from a template, saved as a PDF, and emailed to the client. Sending bills promptly is how the firm gets paid; work that is done but not billed earns nothing."
+      ],
+      "you_need": [
+        "SharePoint open in your web browser.",
+        "The master spreadsheet, to check the client's address.",
+        "Access to the accounts mailbox in Outlook. [check] Ask Luke if you cannot see it in the left-hand list in Outlook."
+      ],
+      "client": {"name": "Mrs Eleanor Pike", "about": "Runs a small organic dairy near Longridge.", "since": "2021", "other_jobs": []},
+      "job": "We applied for the Sustainable Farming Incentive for her farm on 16 November. The submission fee is due now; a second fee follows when the agreement is offered.",
+      "words": [
+        {"term": "SFI", "meaning": "Sustainable Farming Incentive. Government payments to farmers for farming in ways that help nature, soil and water."},
+        {"term": "Fee account", "meaning": "What the firm calls an invoice or bill. It is a Word document saved in the Fee Accounts folder."},
+        {"term": "submission fee", "meaning": "The part of our fee that is due when we send the application, whether or not it is approved later."},
+        {"term": "VAT", "meaning": "Value Added Tax. We add 20% to our fee and pass it on to the government, so £400 becomes £480 on the bill."},
+        {"term": "master spreadsheet", "meaning": "The firm's main Excel file listing every client and job. The Clients tab holds names and addresses."},
+        {"term": "Our ref", "meaning": "Our reference: the job's code, here C774-5. It goes on every letter and bill so the client and our accounts can match them up."},
+        {"term": "SharePoint", "meaning": "The firm's online filing system. Every client and job has a folder there. It opens in your web browser."}
+      ],
+      "steps": [
+        {
+          "do": "Make a copy of the fee account template with this job's name.",
+          "why": "Starting from the template keeps every bill looking the same and saves typing the firm's details. Copying it first means the template itself is never changed.",
+          "clicks": [
+            "In SharePoint, open the 'Banks Chartered Surveyors' site, click 'Documents', then the folder 'Fee Accounts'. [check] It may be inside 'Accounts'.",
+            "Find the Word file 'Fee Account Template'. Click the three dots (...) next to it and choose 'Copy to'.",
+            "Choose the same 'Fee Accounts' folder and click 'Copy here'.",
+            "Click the three dots next to the new copy, choose 'Rename', and type: C774-5 - Fee Account. Click 'Rename'."
+          ],
+          "check": "A file called 'C774-5 - Fee Account' is in the Fee Accounts folder."
+        },
+        {
+          "do": "Fill in the bill.",
+          "why": "Each box tells the client and our accounts what the bill is for. A wrong reference or amount means the payment cannot be matched, or the client queries it.",
+          "clicks": [
+            "Click 'C774-5 - Fee Account' to open it in Word in your browser.",
+            "In the box after 'Our ref:', type C774-5.",
+            "In the box after 'Date:', type today's date as 7th December 2026.",
+            "In the first line of the table, under 'Description', type: Sustainable Farming Incentive application: submission fee.",
+            "In the same line, under 'Amount', type 400.00. The VAT line and the total underneath fill themselves in; check they show £80.00 and £480.00. [check] If they do not change, type them in."
+          ],
+          "check": "The bill shows C774-5, today's date, the description, £400.00, VAT £80.00 and a total of £480.00."
+        },
+        {
+          "do": "Check the client's name and address against the master spreadsheet.",
+          "why": "Bills must go to the right legal name and address, or the client may not pay and the bill may not count for tax.",
+          "clicks": [
+            "Open the master spreadsheet from the link pinned at the top of the SharePoint site. [check]",
+            "Click the 'Clients' tab at the bottom, press Ctrl and F together, type Pike and press Enter.",
+            "Compare the name and address in that row with the address box at the top of your bill. Correct the bill if they differ."
+          ],
+          "check": "The name and address on the bill match the Clients tab exactly."
+        },
+        {
+          "do": "Save the bill as a PDF and email it to the client from the accounts mailbox.",
+          "why": "Clients get a PDF so the bill cannot be changed. Sending from the accounts mailbox means any reply or payment query goes to the right place.",
+          "clicks": [
+            "In Word, click 'File', then 'Save as', then 'Download as PDF'. Save it with the same name, C774-5 - Fee Account.",
+            "Upload the PDF to the same Fee Accounts folder: in SharePoint click 'Upload', then 'Files', and pick the PDF.",
+            "In Outlook, click the accounts mailbox in the left-hand list, then 'New mail'.",
+            "In 'To', type the client's email from the Clients tab. In 'Subject', type: Fee account C774-5.",
+            "Write: Dear Mrs Pike, please find attached our fee account for submitting your SFI application. Kind regards, then your name.",
+            "Click 'Attach', choose the PDF, and click 'Send'."
+          ],
+          "check": "The email is in the accounts mailbox 'Sent Items' with the PDF attached."
+        }
+      ],
+      "done_looks_like": "The fee account is saved in the Fee Accounts folder as Word and PDF, and the PDF has been emailed to Mrs Pike from the accounts mailbox. Tick Done.",
+      "links": [
+        {"label": "Fee Accounts folder", "href": "#", "kind": "folder"},
+        {"label": "Job folder", "href": "#", "kind": "folder"}
+      ],
+      "email": null,
+      "ask": "Luke",
+      "claimed_by": "Maxwell", "notes": [{"by": "Maxwell", "at": "2026-12-07T08:41:00Z", "text": "Doing this after the 9 o'clock."}], "pinned": false, "snoozed_until": null, "done": null
+    },
+    {
+      "id": "C612-1|chase|council",
+      "kind": "chase",
+      "title": "Chase Ribble Valley council for the drainage decision",
+      "job_ref": "C612-1",
+      "score": 240,
+      "effort_h": 0.2,
+      "due": "2026-12-18",
+      "value": {"amount": 1300, "estimated": true, "basis": "median planning job, 80 past jobs"},
+      "why": "The council's officer said she would reply by 2 December and hasn't. The decision is due on 18 December, which is 8 working days away.",
+      "about_task": [
+        "The council gave our client permission for a new cattle shed, but only on condition that we prove how rainwater will drain away before building starts. We sent that proof on 14 November. The council officer promised an answer by 2 December and has gone quiet.",
+        "Your job is to send her a short, polite reminder. Councils are busy, and a friendly nudge is often what moves a file to the top of the pile. If we miss the 18 December date, the client cannot start building."
+      ],
+      "you_need": [
+        "Outlook, with the officer's last email (it is in Luke's mailbox, so ask him to forward it to you).",
+        "About 10 minutes."
+      ],
+      "client": {"name": "Ribble Bank Dairy Ltd", "about": "A family dairy company milking 300 cows near Clitheroe.", "since": "2019", "other_jobs": ["C612-2 Slurry store grant"]},
+      "job": "The council approved a new cattle shed but asked us to prove how rainwater will drain before building starts. We sent the drainage report on 14 November.",
+      "words": [
+        {"term": "Discharge of conditions", "meaning": "Getting the council to sign off the extra requirements it attached to a planning permission."},
+        {"term": "case officer", "meaning": "The person at the council handling our application."},
+        {"term": "drainage report", "meaning": "A short report by an engineer showing where rainwater from the new roof will go, so it does not flood the yard or the road."},
+        {"term": "council reference", "meaning": "The number the council gives an application, such as 3/2026/0412. Putting it in the subject line helps the officer find the file."}
+      ],
+      "steps": [
+        {
+          "do": "Find the officer's last email and reply to it.",
+          "why": "Replying to her own email keeps the whole conversation in one thread, so she can see what she promised without searching.",
+          "clicks": [
+            "In Outlook, search for: Ribble Valley drainage",
+            "Open the email from the planning officer dated 25 November, which says she will reply by 2 December.",
+            "Click 'Reply'. Check the subject line still contains the council reference 3/2026/0412. [check] If not, add it at the start."
+          ],
+          "check": "A reply window is open, addressed to the officer, with the council reference in the subject."
+        },
+        {
+          "do": "Write two or three polite lines and send.",
+          "why": "Short and friendly gets a faster answer than a long or annoyed email. Mentioning the date reminds her there is a deadline without sounding pushy.",
+          "clicks": [
+            "Type: Dear (her first name), I hope you are well. We sent the drainage report for this condition on 14 November. Could you let us know whether it has everything you need, so the condition can be discharged before 18 December? Many thanks, then your name.",
+            "Click 'Send'."
+          ],
+          "check": "The email is in 'Sent Items'."
+        },
+        {
+          "do": "Add a note here saying when you chased.",
+          "why": "The board and the team can then see the chase happened, and the board will bring this back in 5 working days if there is still no reply.",
+          "clicks": [
+            "Scroll down to 'Notes' on this card, type: Chased the officer by email today, and click 'Add note'."
+          ],
+          "check": "Your note shows under Notes with your name and the time."
+        }
+      ],
+      "done_looks_like": "A polite chase is sent and noted. The board will bring it back if there is still no reply in 5 working days.",
+      "links": [{"label": "Job folder", "href": "#", "kind": "folder"}],
+      "email": {"from": "Planning officer, Ribble Valley", "date": "2026-11-25", "summary": "Says she will review the drainage report and reply by 2 December.", "owner": "Luke", "href": "#"},
+      "ask": "Luke",
+      "claimed_by": null, "notes": [], "pinned": true, "snoozed_until": null, "done": null
+    },
+    {
+      "id": "C433-7|review|draft",
+      "kind": "review",
+      "title": "Check the draft grazing licence before it goes to the client",
+      "job_ref": "C433-7",
+      "score": 188,
+      "effort_h": 0.75,
+      "due": "2026-12-11",
+      "value": {"amount": 400, "estimated": true, "basis": "median landlord and tenant job, 27 past jobs"},
+      "why": "The grazing season paperwork has to be signed before stock goes on in the spring, and the client asked for it this week.",
+      "about_task": [
+        "Mr and Mrs Dawson are letting a neighbour graze sheep on 24 acres of their land next year. We have drafted the agreement. Before Luke signs it off, someone needs to check the facts in it: names, field numbers, acreage and dates. A mistake in any of these can make the agreement hard to enforce, or let sheep onto the wrong field.",
+        "You are not judging the legal wording. You are checking that the facts in the draft match the facts in the job folder."
+      ],
+      "you_need": [
+        "SharePoint open in your web browser.",
+        "The field plan (a PDF map) from the job folder, open in a second browser tab.",
+        "About 45 minutes."
+      ],
+      "client": {"name": "Mr and Mrs Dawson", "about": "Retired farmers near Garstang who let their fields to a neighbour.", "since": "2015", "other_jobs": []},
+      "job": "We are drawing up a one-year licence that lets a neighbour graze sheep on 24 acres. A first draft is in the job folder.",
+      "words": [
+        {"term": "Grazing licence", "meaning": "A short agreement letting someone keep animals on land for a season. It is not a tenancy, so the farmer keeps control of the land."},
+        {"term": "field number", "meaning": "Each field has a reference on the government's map, such as SD4943 5521. It is how the agreement says exactly which fields are included."},
+        {"term": "acreage", "meaning": "The size of the land in acres. One acre is a bit smaller than a football pitch."},
+        {"term": "Licensee", "meaning": "The person allowed to graze the land; here, the neighbour."},
+        {"term": "Licensor", "meaning": "The landowner giving permission; here, Mr and Mrs Dawson."},
+        {"term": "comment", "meaning": "A note added in the margin of a Word document, without changing the text, so the author can see what to fix."}
+      ],
+      "steps": [
+        {
+          "do": "Open the draft and the field plan side by side.",
+          "why": "Checking is far quicker and more reliable when you can see both documents at once.",
+          "clicks": [
+            "In SharePoint go to Clients, then 'C433 Dawson', then 'C433-7 Grazing licence 2027', then 'Drafts for review'.",
+            "Click 'C433-7 - Grazing Licence (draft v1)' to open it in Word in your browser.",
+            "Go back to the job folder, open the 'Plans' folder, and open 'Field plan 2027.pdf' in a new tab (hold Ctrl as you click)."
+          ],
+          "check": "The draft and the plan are open in two browser tabs."
+        },
+        {
+          "do": "Check the names of both parties.",
+          "why": "The agreement only binds the people named in it, so names must be exactly right.",
+          "clicks": [
+            "On page 1 of the draft, find 'Licensor'. It should read: Mr Peter Dawson and Mrs Ann Dawson.",
+            "Find 'Licensee'. It should match the neighbour's name in the client's email of 30 November in the Correspondence folder.",
+            "If anything is wrong, select the wrong words, click 'Review' at the top, then 'New Comment', and type what it should be."
+          ],
+          "check": "Both names are checked, and any mistakes have a comment."
+        },
+        {
+          "do": "Check the field numbers and the acreage against the plan.",
+          "why": "This decides exactly which land the neighbour may use. A wrong number could put sheep on a field the Dawsons want to keep.",
+          "clicks": [
+            "In the draft, find the table in Schedule 1 (near the end) listing the fields.",
+            "For each row, find the same field number on the plan. Check the acreage in the table matches the figure printed on the plan.",
+            "Add up the acreage column. It should come to 24.0 acres. Add a comment on any row that does not match."
+          ],
+          "check": "Every field in the table is on the plan, and the total is 24.0 acres."
+        },
+        {
+          "do": "Check the season dates.",
+          "why": "Grazing outside the agreed season would not be covered by the licence.",
+          "clicks": [
+            "Search the draft for 'Term' (press Ctrl and F together).",
+            "It should say from 1 April 2027 to 31 October 2027. Add a comment if not."
+          ],
+          "check": "The dates are 1 April to 31 October 2027, or you have commented."
+        },
+        {
+          "do": "Tell Luke it is ready for him.",
+          "why": "Luke signs off the legal wording and sends it to the client. He needs to know your check is finished.",
+          "clicks": [
+            "Add a note on this card, for example: Checked names, fields, acreage and dates. Two comments in the draft.",
+            "Tell Luke in person or on Teams."
+          ],
+          "check": "Luke knows, and your note is on the card."
+        }
+      ],
+      "done_looks_like": "The draft has your comments on anything wrong, and Luke knows it is ready.",
+      "links": [{"label": "Drafts for review", "href": "#", "kind": "folder"}],
+      "email": null,
+      "ask": "Luke",
+      "claimed_by": "Sam", "notes": [], "pinned": false, "snoozed_until": null, "done": null
+    },
+    {
+      "id": "C288-3|check|stale",
+      "kind": "check",
+      "title": "Check whether we still owe the solicitor a reply",
+      "job_ref": "C288-3",
+      "score": 96,
+      "effort_h": 0.2,
+      "due": null,
+      "value": {"amount": 800, "estimated": true, "basis": "median valuation job, 25 past jobs"},
+      "why": "The records say the solicitor has been waiting 41 days. That is long enough that it was probably dealt with by phone, so this is a quick check rather than an emergency.",
+      "about_task": [
+        "Our records show an email from a solicitor in October that never got a written reply. It is likely Luke answered it on the phone, but nobody wrote that down. Your job is to find out, and record the answer so it stops showing as owed."
+      ],
+      "you_need": [
+        "Two minutes with Luke.",
+        "Outlook, only if a reply turns out to be needed."
+      ],
+      "client": {"name": "Executors of the late Mr J Ashworth", "about": "A family settling an estate that includes a smallholding near Goosnargh.", "since": "2026", "other_jobs": []},
+      "job": "A valuation of the smallholding for probate (the legal process after someone dies). The report was sent in October.",
+      "words": [
+        {"term": "Probate", "meaning": "The legal process of dealing with someone's property after they die. A valuation is often needed for tax."},
+        {"term": "Executors", "meaning": "The people named in a will to sort out the estate of the person who died. They are our client here."},
+        {"term": "farm machinery", "meaning": "Tractors, trailers and equipment. The solicitor wants to know if their value is included in our figure."}
+      ],
+      "steps": [
+        {
+          "do": "Ask Luke whether he answered the solicitor's question about the farm machinery.",
+          "why": "Luke did the valuation, so he is the one who would have spoken to the solicitor.",
+          "clicks": [
+            "Ask: Did you tell the probate solicitor for Ashworth whether the valuation includes the farm machinery?"
+          ],
+          "check": "You have a yes or no from Luke."
+        },
+        {
+          "do": "If yes, record it and tick Done.",
+          "why": "Writing it down stops the board raising it again and tells anyone else who looks at the job.",
+          "clicks": [
+            "Add a note on this card, for example: Luke answered by phone in late October.",
+            "Click 'Mark done' at the bottom and type: Answered by phone, no reply owed."
+          ],
+          "check": "The task moves to 'Done today'."
+        },
+        {
+          "do": "If no, reply to the solicitor.",
+          "why": "A solicitor waiting on us can hold up the whole estate, which reflects badly on the firm.",
+          "clicks": [
+            "Ask Luke for the answer, then ask him to forward you the solicitor's email of 27 October.",
+            "Click 'Reply' and write the answer in one or two sentences, starting: Thank you for your email about the valuation of the smallholding.",
+            "Ask Luke to read it, then click 'Send', and mark this task done saying what you sent."
+          ],
+          "check": "The reply is in 'Sent Items' and the task is done."
+        }
+      ],
+      "done_looks_like": "We know whether anything is still owed, and the note says what was found.",
+      "links": [{"label": "Job folder", "href": "#", "kind": "folder"}],
+      "email": {"from": "Probate solicitor", "date": "2026-10-27", "summary": "Asks whether the valuation includes the farm machinery.", "owner": "Luke", "href": "#"},
+      "ask": "Luke",
+      "claimed_by": null, "notes": [], "pinned": false, "snoozed_until": null, "done": null
+    },
+    {
+      "id": "C150-4|build|statement",
+      "kind": "draft",
+      "title": "Write the planning statement for the farm shop",
+      "job_ref": "C150-4",
+      "score": 61,
+      "effort_h": 4,
+      "due": "2027-01-15",
+      "value": {"amount": 1300, "estimated": false, "basis": "fee typed on the master"},
+      "why": "The application needs to go in by 15 January to make the client's spring opening. It takes about 3 days of work, so it needs starting soon.",
+      "about_task": [
+        "The Bleasdale family want to turn their lambing shed into a farm shop with a small café. To get permission, we send the council drawings plus a written document called a planning statement, which explains the plan and argues why the council's own rules allow it.",
+        "Your job today is to write the first draft from the firm's template. Luke will then improve the arguments. You are mostly describing facts (what is there now, what will change), and copying in the council's policy that supports farm businesses diversifying."
+      ],
+      "you_need": [
+        "SharePoint open in your web browser.",
+        "The site visit notes and photos in the job folder.",
+        "A full morning, about 4 hours. It is fine to do it over two sessions."
+      ],
+      "client": {"name": "Bleasdale Farm Foods", "about": "A farming family starting a farm shop and café.", "since": "2024", "other_jobs": []},
+      "job": "A full planning application to turn a lambing shed into a farm shop with parking for 12 cars. The plans are drawn; the written statement is not started.",
+      "words": [
+        {"term": "Planning statement", "meaning": "The written case for a planning application. It explains the proposal and why it meets the council's policies."},
+        {"term": "Local plan", "meaning": "The council's own rulebook for what can be built where."},
+        {"term": "farm diversification", "meaning": "A farm starting a new, non-farming business, such as a shop or holiday let, to earn more income. Councils usually support it."},
+        {"term": "policy", "meaning": "One numbered rule in the Local plan, such as Policy EC3. We quote the ones that support our case."},
+        {"term": "house style", "meaning": "The firm's standard look for documents: fonts, headings, logo. The template already has it."}
+      ],
+      "steps": [
+        {
+          "do": "Copy the Planning Statement template into the job folder.",
+          "why": "The template has the firm's house style and the standard headings, so you only write the content.",
+          "clicks": [
+            "In SharePoint, go to Documents, then 'Templates', then 'Claude House Style'.",
+            "Click the three dots (...) next to 'Banks - Planning Statement Template' and choose 'Copy to'.",
+            "Pick the job folder 'C150-4 Farm shop', then 'Drafts for review', and click 'Copy here'.",
+            "Rename the copy: C150-4 - Planning Statement (draft v1)."
+          ],
+          "check": "The renamed copy is in the job's 'Drafts for review' folder."
+        },
+        {
+          "do": "Fill in the cover page and 'Site and surroundings'.",
+          "why": "The council needs to picture the site before it reads the argument. This part is pure description from the visit notes.",
+          "clicks": [
+            "Open the draft. On the cover, replace each yellow [placeholder] with: the client name, the site address from the job folder, and today's date.",
+            "Open 'Site visit notes 2026-11-20' in the job folder in a second tab.",
+            "Under the heading 'Site and Surroundings', describe in plain sentences: where the shed is, what it is built of, its size, the access road, and the neighbours. Use the notes and photos. Keep each point to one short paragraph."
+          ],
+          "check": "No yellow placeholders are left on the cover, and the site section describes what someone would see on a visit."
+        },
+        {
+          "do": "Write 'The Proposal' section.",
+          "why": "This says exactly what will change, so the council knows what it is approving.",
+          "clicks": [
+            "Open the drawings in the 'Plans' folder.",
+            "Under 'The Proposal', list: the shop floor area, the café seating, the 12 parking spaces, opening hours from the client's email, and any outside changes (new windows, doors, signs)."
+          ],
+          "check": "Every change shown on the drawings is mentioned."
+        },
+        {
+          "do": "Add the council's farm diversification policy.",
+          "why": "The council must decide applications by its own policies. Quoting the one that supports farm shops is the core of our case.",
+          "clicks": [
+            "Ask Luke which policy number to use. [check] It is likely Policy EC3 in the Ribble Valley Local plan.",
+            "Under 'Planning Policy', copy the policy wording word for word from the council's website and put it in quotation marks, with the policy number before it.",
+            "Leave the 'Assessment' section for Luke, but add a line: [check] Luke to write the assessment."
+          ],
+          "check": "The policy is quoted exactly with its number, and gaps are marked [check]."
+        },
+        {
+          "do": "Save and tell Luke.",
+          "why": "Luke turns the draft into the final argument. He needs to know it is ready.",
+          "clicks": [
+            "Word in the browser saves automatically. Close the tab.",
+            "Add a note on this card saying which sections you wrote and what is left for Luke."
+          ],
+          "check": "The note is on the card and the draft is in 'Drafts for review'."
+        }
+      ],
+      "done_looks_like": "A first draft is in 'Drafts for review', with any gaps marked [check].",
+      "links": [{"label": "Job folder", "href": "#", "kind": "folder"}, {"label": "Templates", "href": "#", "kind": "folder"}],
+      "email": null,
+      "ask": "Luke",
+      "claimed_by": null, "notes": [], "pinned": false, "snoozed_until": null, "done": null
+    },
+    {
+      "id": "C377-2|admin|service",
+      "kind": "setup",
+      "title": "Say what service this job is",
+      "job_ref": "C377-2",
+      "score": 44,
+      "effort_h": 0.15,
+      "due": null,
+      "value": {"amount": 750, "estimated": true, "basis": "median of all jobs (service not set)"},
+      "why": "Without a service, the board can only guess this job's value, so it may be ranked wrongly.",
+      "about_task": [
+        "Every job on the master spreadsheet has a 'service', the kind of work it is. This job was opened in October as a 'land query' and never given one. Your job is to work out which service it is from the emails, so Luke can set it."
+      ],
+      "you_need": ["SharePoint open in your web browser.", "About 10 minutes."],
+      "client": {"name": "Mr P Whiteside", "about": "Owns grazing land near Inglewhite.", "since": "2025", "other_jobs": []},
+      "job": "Opened in October as 'land query'. The emails talk about a water pipeline crossing his field.",
+      "words": [
+        {"term": "Service", "meaning": "The type of work, such as Planning, Valuation or Utilities. It decides the fee and the steps."},
+        {"term": "Utilities & compensation", "meaning": "Work for landowners when a water, gas, electricity or telecoms company puts a pipe or cable across their land. We claim payment for the disruption."}
+      ],
+      "steps": [
+        {
+          "do": "Read the latest email in the job folder.",
+          "why": "The emails say what the client actually asked us to do.",
+          "clicks": [
+            "In SharePoint go to Clients, then 'C377 Whiteside', then 'C377-2', then 'Correspondence'.",
+            "Click the newest file (they are named starting with the date) and read it."
+          ],
+          "check": "You know what the client asked for."
+        },
+        {
+          "do": "Decide the service.",
+          "why": "The service decides the fee estimate and the next steps the board suggests.",
+          "clicks": [
+            "If it is about a pipeline or cable crossing the land, the service is 'Utilities & compensation'.",
+            "If it is something else, write what it is in your own words."
+          ],
+          "check": "You have one service name."
+        },
+        {
+          "do": "Add a note here with the service.",
+          "why": "Only people change the master spreadsheet's typed columns, so Luke sets it from your note.",
+          "clicks": ["Under Notes, type the service and one line on why, then click 'Add note'."],
+          "check": "Your note is on the card."
+        }
+      ],
+      "done_looks_like": "The note says which service it is.",
+      "links": [{"label": "Job folder", "href": "#", "kind": "folder"}],
+      "email": null,
+      "ask": "Luke",
+      "claimed_by": null, "notes": [], "pinned": false, "snoozed_until": null,
+      "done": {"by": "Sam", "at": "2026-12-07T09:12:00Z", "what": "Water pipeline compensation. Noted for Luke."}
+    }
+  ]
+}

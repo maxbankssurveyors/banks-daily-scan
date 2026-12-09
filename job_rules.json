@@ -1,0 +1,2940 @@
+{
+ "services": [
+  [
+   "Grants - Countryside Stewardship Capital",
+   "capital (grant|claim|application)|cs capital|cg2\\d|capital grants?"
+  ],
+  [
+   "Grants - Countryside Stewardship Mid Tier",
+   "mid[- ]?tier|revenue claim|cs revenue|cs / mid tier"
+  ],
+  [
+   "Grants - SFI",
+   "\\bsfi\\b|sustainable farming"
+  ],
+  [
+   "Grants - Countryside Stewardship (type not stated)",
+   "countryside stewardship|\\bcss\\b|\\bcsf\\b|catchment sensitive"
+  ],
+  [
+   "Grants - FETF",
+   "fetf|farming equipment"
+  ],
+  [
+   "Grants - Other (FTF, IFP, slurry, calf housing, BPS)",
+   "lump sum exit|delinked|hedgerow|transformation fund|ftf|improving farm productivity|slurry infrastructure|calf housing|basic payment|\\bbps\\b|resilience fund|ewco|woodland|other grant|grant"
+  ],
+  [
+   "Utilities & compensation - Offshore wind / transmission",
+   "morgan|morecambe|east irish|offshore|transmission project"
+  ],
+  [
+   "Utilities & compensation - Gas, electric, water, telecoms",
+   "manweb|northern powergrid|powergrid|openreach|redrow.*claim|claim.*redrow|cadent|national gas|national grid|enwl|electricity|united utilities|\\buu\\b|water|pylon|wayleave|easement|compensation|telecom|mast|ee ltd|utilities"
+  ],
+  [
+   "Planning - Prior approval / Class Q",
+   "prior approval|class q|notification"
+  ],
+  [
+   "Planning - Lawful development (CLEUD)",
+   "cleud|certificate of lawful|lawfulness"
+  ],
+  [
+   "Planning - Discharge of conditions",
+   "discharge of condition"
+  ],
+  [
+   "Planning - Appeal / enforcement",
+   "appeal|enforcement"
+  ],
+  [
+   "Planning - Application / advice",
+   "class [a-z]\\b|non[- ]material amendment|variation of condition|removal of condition|hmmp|habitat management|bng|biodiversity|waste exemption|planning|permission in principle|\\bpip\\b|pre-?app|change of use|retrospective"
+  ],
+  [
+   "Development / promotion",
+   "battery storage|\\bbess\\b|solar farm|call for sites|promotion|option agreement|development"
+  ],
+  [
+   "Rates & council tax (early)",
+   "business rates|council tax"
+  ],
+  [
+   "Valuation",
+   "valuation|red book|rebuild cost|probate"
+  ],
+  [
+   "Agency - sale / letting",
+   "acquisition|market(ing)? appraisal|sale of|agency|particulars|for sale|memorandum of sale|letting of|rent tender"
+  ],
+  [
+   "Landlord & tenant",
+   "rental|tenancy|\\bfbt\\b|\\bast\\b|licence agreement|grazing|lease|landlord|tenant|inventory"
+  ],
+  [
+   "Boundaries & Land Registry plans",
+   "sale plan|boundary|land registry|compliant plan|title plan"
+  ],
+  [
+   "Rates & council tax",
+   "rates|council tax|valuation office|voa"
+  ],
+  [
+   "Expert witness",
+   "expert witness"
+  ]
+ ],
+ "rules": {
+  "Grants - Countryside Stewardship Capital": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Check client's Rural Payments account: SBI, agent permissions for Banks",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Check client's Rural Payments account: SBI, agent permissions for Banks",
+    "files": [
+     "permissions",
+     "sbi"
+    ],
+    "email": "",
+    "action": "If needed: get the land registered at Land Registry (first registration)",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "If needed: get the land registered at Land Registry (first registration)",
+    "files": [
+     "first registration",
+     "official copy",
+     "fr1"
+    ],
+    "email": "Land Registry",
+    "action": "If needed: update land with the RPA (land cover, field boundaries, add land to SBI)",
+    "wait": "wait:Land Registry"
+   },
+   {
+    "order": 6,
+    "stage": "If needed: update land with the RPA (land cover, field boundaries, add land to SBI)",
+    "files": [
+     "land change",
+     "land cover",
+     "rle1",
+     "land parcel"
+    ],
+    "email": "RPA: land change",
+    "action": "Wait for RPA to process the land changes",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Wait for RPA to process the land changes",
+    "files": [],
+    "email": "RPA: land updated",
+    "action": "Check items against current Capital Grants rules and payment rates",
+    "wait": "wait:RPA"
+   },
+   {
+    "order": 8,
+    "stage": "Check items against current Capital Grants rules and payment rates",
+    "files": [
+     "eligibility",
+     "checklist"
+    ],
+    "email": "",
+    "action": "Request SBI, field numbers, item list and photos from client",
+    "wait": "build"
+   },
+   {
+    "order": 9,
+    "stage": "Request SBI, field numbers, item list and photos from client",
+    "files": [],
+    "email": "out: info request",
+    "action": "Wait for client's information",
+    "wait": "build"
+   },
+   {
+    "order": 10,
+    "stage": "Wait for client's information",
+    "files": [],
+    "email": "client: info",
+    "action": "Get 3 quotes per item (or confirm standard costs)",
+    "wait": "wait:client"
+   },
+   {
+    "order": 11,
+    "stage": "Get 3 quotes per item (or confirm standard costs)",
+    "files": [
+     "quote"
+    ],
+    "email": "",
+    "action": "Photograph proposed item locations",
+    "wait": "build"
+   },
+   {
+    "order": 12,
+    "stage": "Photograph proposed item locations",
+    "files": [
+     "__photo__"
+    ],
+    "email": "",
+    "action": "Mark items on the Capital Grant Plan map",
+    "wait": "build"
+   },
+   {
+    "order": 13,
+    "stage": "Mark items on the Capital Grant Plan map",
+    "files": [
+     "capital grant plan",
+     "grant plan"
+    ],
+    "email": "",
+    "action": "Complete the Capital Grant table / application",
+    "wait": "build"
+   },
+   {
+    "order": 14,
+    "stage": "Complete the Capital Grant table / application",
+    "files": [
+     "capital grant table",
+     "application"
+    ],
+    "email": "",
+    "action": "Request Catchment Sensitive Farming support letter if needed",
+    "wait": "build"
+   },
+   {
+    "order": 15,
+    "stage": "Request Catchment Sensitive Farming support letter if needed",
+    "files": [
+     "csf"
+    ],
+    "email": "",
+    "action": "Send draft to client for approval",
+    "wait": "build"
+   },
+   {
+    "order": 16,
+    "stage": "Send draft to client for approval",
+    "files": [],
+    "email": "out: draft",
+    "action": "Luke reviews and submits on Rural Payments",
+    "wait": "build"
+   },
+   {
+    "order": 17,
+    "stage": "Luke reviews and submits on Rural Payments",
+    "files": [
+     "application summary",
+     "submitted"
+    ],
+    "email": "RPA: acknowledgement",
+    "action": "Wait for RPA offer",
+    "wait": "review"
+   },
+   {
+    "order": 18,
+    "stage": "Wait for RPA offer",
+    "files": [],
+    "email": "",
+    "action": "Answer any RPA information request",
+    "wait": "wait:RPA"
+   },
+   {
+    "order": 19,
+    "stage": "Answer any RPA information request",
+    "files": [],
+    "email": "RPA: query",
+    "action": "Send offer to client and get acceptance before the deadline",
+    "wait": "build"
+   },
+   {
+    "order": 20,
+    "stage": "Send offer to client and get acceptance before the deadline",
+    "files": [
+     "agreement document",
+     "agreement",
+     "offer"
+    ],
+    "email": "RPA: agreement offer",
+    "action": "Raise fee account for the application",
+    "wait": "wait:client"
+   },
+   {
+    "order": 21,
+    "stage": "Raise fee account for the application",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Diary works completion date and remind client",
+    "wait": "build"
+   },
+   {
+    "order": 22,
+    "stage": "Diary works completion date and remind client",
+    "files": [],
+    "email": "",
+    "action": "Collect invoices, bank statements and photos of completed works",
+    "wait": "build"
+   },
+   {
+    "order": 23,
+    "stage": "Collect invoices, bank statements and photos of completed works",
+    "files": [
+     "receipt",
+     "bank statement"
+    ],
+    "email": "",
+    "action": "Prepare and submit the claim",
+    "wait": "wait:client"
+   },
+   {
+    "order": 24,
+    "stage": "Prepare and submit the claim",
+    "files": [
+     "claim"
+    ],
+    "email": "RPA: claim received",
+    "action": "Confirm payment received, raise claim fee account, close",
+    "wait": "build"
+   },
+   {
+    "order": 25,
+    "stage": "Confirm payment received, raise claim fee account, close",
+    "files": [
+     "remittance",
+     "paid"
+    ],
+    "email": "RPA: payment",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Grants - Countryside Stewardship Mid Tier": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Check client's Rural Payments account: SBI, agent permissions for Banks",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Check client's Rural Payments account: SBI, agent permissions for Banks",
+    "files": [
+     "permissions",
+     "sbi"
+    ],
+    "email": "",
+    "action": "If needed: get the land registered at Land Registry (first registration)",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "If needed: get the land registered at Land Registry (first registration)",
+    "files": [
+     "first registration",
+     "official copy",
+     "fr1"
+    ],
+    "email": "Land Registry",
+    "action": "If needed: update land with the RPA (land cover, field boundaries, add land to SBI)",
+    "wait": "wait:Land Registry"
+   },
+   {
+    "order": 6,
+    "stage": "If needed: update land with the RPA (land cover, field boundaries, add land to SBI)",
+    "files": [
+     "land change",
+     "land cover",
+     "rle1",
+     "land parcel"
+    ],
+    "email": "RPA: land change",
+    "action": "Wait for RPA to process the land changes",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Wait for RPA to process the land changes",
+    "files": [],
+    "email": "RPA: land updated",
+    "action": "Check land and options against current Mid Tier rules",
+    "wait": "wait:RPA"
+   },
+   {
+    "order": 8,
+    "stage": "Check land and options against current Mid Tier rules",
+    "files": [
+     "eligibility",
+     "options"
+    ],
+    "email": "",
+    "action": "Request land data, existing agreements and field maps from client",
+    "wait": "build"
+   },
+   {
+    "order": 9,
+    "stage": "Request land data, existing agreements and field maps from client",
+    "files": [],
+    "email": "out: info request",
+    "action": "Wait for client's information",
+    "wait": "build"
+   },
+   {
+    "order": 10,
+    "stage": "Wait for client's information",
+    "files": [],
+    "email": "client: info",
+    "action": "Draft options and payment calculation",
+    "wait": "wait:client"
+   },
+   {
+    "order": 11,
+    "stage": "Draft options and payment calculation",
+    "files": [
+     "mid tier",
+     "calculator"
+    ],
+    "email": "",
+    "action": "Agree options with client",
+    "wait": "build"
+   },
+   {
+    "order": 12,
+    "stage": "Agree options with client",
+    "files": [],
+    "email": "client: approve",
+    "action": "Luke submits application",
+    "wait": "wait:client"
+   },
+   {
+    "order": 13,
+    "stage": "Luke submits application",
+    "files": [
+     "application",
+     "submitted"
+    ],
+    "email": "RPA: acknowledgement",
+    "action": "Wait for agreement offer",
+    "wait": "review"
+   },
+   {
+    "order": 14,
+    "stage": "Wait for agreement offer",
+    "files": [],
+    "email": "",
+    "action": "Get client acceptance of the agreement",
+    "wait": "wait:RPA"
+   },
+   {
+    "order": 15,
+    "stage": "Get client acceptance of the agreement",
+    "files": [
+     "agreement"
+    ],
+    "email": "RPA: offer",
+    "action": "Raise fee account",
+    "wait": "wait:client"
+   },
+   {
+    "order": 16,
+    "stage": "Raise fee account",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Diary and submit the annual revenue claim",
+    "wait": "build"
+   },
+   {
+    "order": 17,
+    "stage": "Diary and submit the annual revenue claim",
+    "files": [
+     "revenue claim"
+    ],
+    "email": "RPA: claim",
+    "action": "Raise annual claim fee account",
+    "wait": "build"
+   },
+   {
+    "order": 18,
+    "stage": "Raise annual claim fee account",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Grants - Countryside Stewardship (type not stated)": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Check client's Rural Payments account: SBI, agent permissions for Banks",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Check client's Rural Payments account: SBI, agent permissions for Banks",
+    "files": [
+     "permissions",
+     "sbi"
+    ],
+    "email": "",
+    "action": "If needed: get the land registered at Land Registry (first registration)",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "If needed: get the land registered at Land Registry (first registration)",
+    "files": [
+     "first registration",
+     "official copy",
+     "fr1"
+    ],
+    "email": "Land Registry",
+    "action": "If needed: update land with the RPA (land cover, field boundaries, add land to SBI)",
+    "wait": "wait:Land Registry"
+   },
+   {
+    "order": 6,
+    "stage": "If needed: update land with the RPA (land cover, field boundaries, add land to SBI)",
+    "files": [
+     "land change",
+     "land cover",
+     "rle1",
+     "land parcel"
+    ],
+    "email": "RPA: land change",
+    "action": "Wait for RPA to process the land changes",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Wait for RPA to process the land changes",
+    "files": [],
+    "email": "RPA: land updated",
+    "action": "Confirm whether this is Capital or Mid Tier and re-file the job",
+    "wait": "wait:RPA"
+   },
+   {
+    "order": 8,
+    "stage": "Confirm whether this is Capital or Mid Tier and re-file the job",
+    "files": [],
+    "email": "",
+    "action": "Prepare the application",
+    "wait": "build"
+   },
+   {
+    "order": 9,
+    "stage": "Prepare the application",
+    "files": [
+     "application",
+     "plan",
+     "csf"
+    ],
+    "email": "",
+    "action": "Luke submits",
+    "wait": "build"
+   },
+   {
+    "order": 10,
+    "stage": "Luke submits",
+    "files": [
+     "submitted"
+    ],
+    "email": "RPA: acknowledgement",
+    "action": "Get client acceptance of the agreement",
+    "wait": "review"
+   },
+   {
+    "order": 11,
+    "stage": "Get client acceptance of the agreement",
+    "files": [
+     "agreement"
+    ],
+    "email": "RPA: offer",
+    "action": "Submit the claim",
+    "wait": "wait:client"
+   },
+   {
+    "order": 12,
+    "stage": "Submit the claim",
+    "files": [
+     "claim"
+    ],
+    "email": "RPA: claim",
+    "action": "Raise fee account",
+    "wait": "build"
+   },
+   {
+    "order": 13,
+    "stage": "Raise fee account",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Grants - SFI": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Check client's Rural Payments account: SBI, agent permissions for Banks",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Check client's Rural Payments account: SBI, agent permissions for Banks",
+    "files": [
+     "permissions",
+     "sbi"
+    ],
+    "email": "",
+    "action": "If needed: get the land registered at Land Registry (first registration)",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "If needed: get the land registered at Land Registry (first registration)",
+    "files": [
+     "first registration",
+     "official copy",
+     "fr1"
+    ],
+    "email": "Land Registry",
+    "action": "If needed: update land with the RPA (land cover, field boundaries, add land to SBI)",
+    "wait": "wait:Land Registry"
+   },
+   {
+    "order": 6,
+    "stage": "If needed: update land with the RPA (land cover, field boundaries, add land to SBI)",
+    "files": [
+     "land change",
+     "land cover",
+     "rle1",
+     "land parcel"
+    ],
+    "email": "RPA: land change",
+    "action": "Wait for RPA to process the land changes",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Wait for RPA to process the land changes",
+    "files": [],
+    "email": "RPA: land updated",
+    "action": "Download land parcels and existing agreements from Rural Payments",
+    "wait": "wait:RPA"
+   },
+   {
+    "order": 8,
+    "stage": "Download land parcels and existing agreements from Rural Payments",
+    "files": [
+     "land",
+     "parcel"
+    ],
+    "email": "",
+    "action": "Draft SFI actions and payments in the SFI calculator",
+    "wait": "build"
+   },
+   {
+    "order": 9,
+    "stage": "Draft SFI actions and payments in the SFI calculator",
+    "files": [
+     "sfi calculator",
+     "calculator"
+    ],
+    "email": "",
+    "action": "Agree actions with client",
+    "wait": "build"
+   },
+   {
+    "order": 10,
+    "stage": "Agree actions with client",
+    "files": [],
+    "email": "client: approve",
+    "action": "Luke submits the SFI application",
+    "wait": "wait:client"
+   },
+   {
+    "order": 11,
+    "stage": "Luke submits the SFI application",
+    "files": [
+     "application",
+     "submitted"
+    ],
+    "email": "RPA: acknowledgement",
+    "action": "Wait for agreement offer",
+    "wait": "review"
+   },
+   {
+    "order": 12,
+    "stage": "Wait for agreement offer",
+    "files": [],
+    "email": "",
+    "action": "Get client acceptance of the agreement",
+    "wait": "wait:RPA"
+   },
+   {
+    "order": 13,
+    "stage": "Get client acceptance of the agreement",
+    "files": [
+     "agreement"
+    ],
+    "email": "RPA: offer",
+    "action": "Raise fee account",
+    "wait": "wait:client"
+   },
+   {
+    "order": 14,
+    "stage": "Raise fee account",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Diary annual declaration date",
+    "wait": "build"
+   },
+   {
+    "order": 15,
+    "stage": "Diary annual declaration date",
+    "files": [],
+    "email": "",
+    "action": "Prepare and submit the annual declaration / revenue claim",
+    "wait": "build"
+   },
+   {
+    "order": 16,
+    "stage": "Prepare and submit the annual declaration / revenue claim",
+    "files": [
+     "annual declaration",
+     "revenue claim"
+    ],
+    "email": "RPA",
+    "action": "Raise annual declaration fee account",
+    "wait": "build"
+   },
+   {
+    "order": 17,
+    "stage": "Raise annual declaration fee account",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Grants - FETF": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Check client's Rural Payments account: SBI, agent permissions for Banks",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Check client's Rural Payments account: SBI, agent permissions for Banks",
+    "files": [
+     "permissions",
+     "sbi"
+    ],
+    "email": "",
+    "action": "If needed: get the land registered at Land Registry (first registration)",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "If needed: get the land registered at Land Registry (first registration)",
+    "files": [
+     "first registration",
+     "official copy",
+     "fr1"
+    ],
+    "email": "Land Registry",
+    "action": "If needed: update land with the RPA (land cover, field boundaries, add land to SBI)",
+    "wait": "wait:Land Registry"
+   },
+   {
+    "order": 6,
+    "stage": "If needed: update land with the RPA (land cover, field boundaries, add land to SBI)",
+    "files": [
+     "land change",
+     "land cover",
+     "rle1",
+     "land parcel"
+    ],
+    "email": "RPA: land change",
+    "action": "Wait for RPA to process the land changes",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Wait for RPA to process the land changes",
+    "files": [],
+    "email": "RPA: land updated",
+    "action": "Agree item list with client from the current FETF catalogue",
+    "wait": "wait:RPA"
+   },
+   {
+    "order": 8,
+    "stage": "Agree item list with client from the current FETF catalogue",
+    "files": [
+     "item",
+     "fetf"
+    ],
+    "email": "",
+    "action": "Get quotes for each item",
+    "wait": "wait:client"
+   },
+   {
+    "order": 9,
+    "stage": "Get quotes for each item",
+    "files": [
+     "quote"
+    ],
+    "email": "",
+    "action": "Luke submits the FETF application",
+    "wait": "build"
+   },
+   {
+    "order": 10,
+    "stage": "Luke submits the FETF application",
+    "files": [
+     "application",
+     "submitted"
+    ],
+    "email": "RPA: acknowledgement",
+    "action": "Wait for outcome",
+    "wait": "review"
+   },
+   {
+    "order": 11,
+    "stage": "Wait for outcome",
+    "files": [],
+    "email": "",
+    "action": "Send offer to client; client accepts and buys the items by the deadline",
+    "wait": "wait:RPA"
+   },
+   {
+    "order": 12,
+    "stage": "Send offer to client; client accepts and buys the items by the deadline",
+    "files": [
+     "agreement",
+     "offer"
+    ],
+    "email": "RPA: offer",
+    "action": "Collect invoices, proof of payment, serial numbers and photos",
+    "wait": "wait:client"
+   },
+   {
+    "order": 13,
+    "stage": "Collect invoices, proof of payment, serial numbers and photos",
+    "files": [
+     "invoice",
+     "__photo__"
+    ],
+    "email": "",
+    "action": "Submit the claim",
+    "wait": "wait:client"
+   },
+   {
+    "order": 14,
+    "stage": "Submit the claim",
+    "files": [
+     "claim"
+    ],
+    "email": "RPA: claim",
+    "action": "Raise fee account and close",
+    "wait": "build"
+   },
+   {
+    "order": 15,
+    "stage": "Raise fee account and close",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Grants - Other (FTF, IFP, slurry, calf housing, BPS)": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Check client's Rural Payments account: SBI, agent permissions for Banks",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Check client's Rural Payments account: SBI, agent permissions for Banks",
+    "files": [
+     "permissions",
+     "sbi"
+    ],
+    "email": "",
+    "action": "If needed: get the land registered at Land Registry (first registration)",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "If needed: get the land registered at Land Registry (first registration)",
+    "files": [
+     "first registration",
+     "official copy",
+     "fr1"
+    ],
+    "email": "Land Registry",
+    "action": "If needed: update land with the RPA (land cover, field boundaries, add land to SBI)",
+    "wait": "wait:Land Registry"
+   },
+   {
+    "order": 6,
+    "stage": "If needed: update land with the RPA (land cover, field boundaries, add land to SBI)",
+    "files": [
+     "land change",
+     "land cover",
+     "rle1",
+     "land parcel"
+    ],
+    "email": "RPA: land change",
+    "action": "Wait for RPA to process the land changes",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Wait for RPA to process the land changes",
+    "files": [],
+    "email": "RPA: land updated",
+    "action": "Check eligibility against the scheme rules",
+    "wait": "wait:RPA"
+   },
+   {
+    "order": 8,
+    "stage": "Check eligibility against the scheme rules",
+    "files": [
+     "eligibility",
+     "checklist"
+    ],
+    "email": "",
+    "action": "Get quotes / costings",
+    "wait": "build"
+   },
+   {
+    "order": 9,
+    "stage": "Get quotes / costings",
+    "files": [
+     "quote",
+     "budget"
+    ],
+    "email": "",
+    "action": "Prepare the application",
+    "wait": "build"
+   },
+   {
+    "order": 10,
+    "stage": "Prepare the application",
+    "files": [
+     "application"
+    ],
+    "email": "",
+    "action": "Luke submits",
+    "wait": "build"
+   },
+   {
+    "order": 11,
+    "stage": "Luke submits",
+    "files": [
+     "submitted"
+    ],
+    "email": "funder: acknowledgement",
+    "action": "Wait for outcome",
+    "wait": "review"
+   },
+   {
+    "order": 12,
+    "stage": "Wait for outcome",
+    "files": [],
+    "email": "",
+    "action": "Get client acceptance of the offer",
+    "wait": "wait:RPA"
+   },
+   {
+    "order": 13,
+    "stage": "Get client acceptance of the offer",
+    "files": [
+     "agreement",
+     "offer"
+    ],
+    "email": "funder: offer",
+    "action": "Submit the claim",
+    "wait": "wait:client"
+   },
+   {
+    "order": 14,
+    "stage": "Submit the claim",
+    "files": [
+     "claim"
+    ],
+    "email": "",
+    "action": "Raise fee account and close",
+    "wait": "build"
+   },
+   {
+    "order": 15,
+    "stage": "Raise fee account and close",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Planning - Application / advice": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Check planning history and policy for the site",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Check planning history and policy for the site",
+    "files": [
+     "planning history",
+     "planning policy",
+     "green belt"
+    ],
+    "email": "",
+    "action": "Visit site: measure and photograph",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "Visit site: measure and photograph",
+    "files": [
+     "__photo__",
+     "floor area",
+     "measure"
+    ],
+    "email": "",
+    "action": "Check constraints (pylons, mains, flood zone, listed, green belt) and request clearances",
+    "wait": "build"
+   },
+   {
+    "order": 6,
+    "stage": "Check constraints (pylons, mains, flood zone, listed, green belt) and request clearances",
+    "files": [
+     "constraint",
+     "flood"
+    ],
+    "email": "utility: clearance",
+    "action": "Commission or prepare specialist reports (BNG, FRA, ecology, drainage, highways)",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Commission or prepare specialist reports (BNG, FRA, ecology, drainage, highways)",
+    "files": [
+     "bng",
+     "biodiversity",
+     "fra",
+     "ecology",
+     "drainage",
+     "highways"
+    ],
+    "email": "",
+    "action": "Draw site location and block plans",
+    "wait": "build"
+   },
+   {
+    "order": 8,
+    "stage": "Draw site location and block plans",
+    "files": [
+     "site location plan",
+     "site plan",
+     "block plan"
+    ],
+    "email": "",
+    "action": "Draw elevations and floor plans",
+    "wait": "build"
+   },
+   {
+    "order": 9,
+    "stage": "Draw elevations and floor plans",
+    "files": [
+     "elevations",
+     "floor plan",
+     "floorplan"
+    ],
+    "email": "",
+    "action": "Write the planning statement / report",
+    "wait": "build"
+   },
+   {
+    "order": 10,
+    "stage": "Write the planning statement / report",
+    "files": [
+     "planning report",
+     "planning statement",
+     "design"
+    ],
+    "email": "",
+    "action": "Send drafts to client for approval",
+    "wait": "build"
+   },
+   {
+    "order": 11,
+    "stage": "Send drafts to client for approval",
+    "files": [
+     "draft"
+    ],
+    "email": "out: draft",
+    "action": "Complete forms and ownership certificate / Notice 1",
+    "wait": "build"
+   },
+   {
+    "order": 12,
+    "stage": "Complete forms and ownership certificate / Notice 1",
+    "files": [
+     "notice 1",
+     "application form",
+     "certificate"
+    ],
+    "email": "",
+    "action": "Pay fee and submit via the Planning Portal",
+    "wait": "build"
+   },
+   {
+    "order": 13,
+    "stage": "Pay fee and submit via the Planning Portal",
+    "files": [
+     "receipt",
+     "submission"
+    ],
+    "email": "planning portal: payment",
+    "action": "Respond to any validation request",
+    "wait": "build"
+   },
+   {
+    "order": 14,
+    "stage": "Respond to any validation request",
+    "files": [],
+    "email": "council: validation",
+    "action": "Wait for consultation; answer officer queries",
+    "wait": "wait:council"
+   },
+   {
+    "order": 15,
+    "stage": "Wait for consultation; answer officer queries",
+    "files": [],
+    "email": "council: query",
+    "action": "Receive decision and advise client",
+    "wait": "wait:council"
+   },
+   {
+    "order": 16,
+    "stage": "Receive decision and advise client",
+    "files": [
+     "decision",
+     "approval",
+     "refusal"
+    ],
+    "email": "council: decision",
+    "action": "Raise fee account",
+    "wait": "build"
+   },
+   {
+    "order": 17,
+    "stage": "Raise fee account",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Discharge conditions or lodge appeal if needed",
+    "wait": "build"
+   },
+   {
+    "order": 18,
+    "stage": "Discharge conditions or lodge appeal if needed",
+    "files": [
+     "discharge",
+     "appeal"
+    ],
+    "email": "",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Planning - Prior approval / Class Q": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Visit site: measure and photograph the building",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Visit site: measure and photograph the building",
+    "files": [
+     "__photo__",
+     "floor area"
+    ],
+    "email": "",
+    "action": "Draw existing and proposed plans and elevations",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "Draw existing and proposed plans and elevations",
+    "files": [
+     "elevations",
+     "floor plan",
+     "site plan"
+    ],
+    "email": "",
+    "action": "Write the prior approval report",
+    "wait": "build"
+   },
+   {
+    "order": 6,
+    "stage": "Write the prior approval report",
+    "files": [
+     "prior approval",
+     "report"
+    ],
+    "email": "",
+    "action": "Send to client for approval",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Send to client for approval",
+    "files": [
+     "draft"
+    ],
+    "email": "out: draft",
+    "action": "Submit the notification and pay the fee",
+    "wait": "build"
+   },
+   {
+    "order": 8,
+    "stage": "Submit the notification and pay the fee",
+    "files": [
+     "application",
+     "receipt"
+    ],
+    "email": "council: acknowledgement",
+    "action": "Wait for 56-day determination",
+    "wait": "build"
+   },
+   {
+    "order": 9,
+    "stage": "Wait for 56-day determination",
+    "files": [],
+    "email": "",
+    "action": "Receive decision and advise client",
+    "wait": "wait:council"
+   },
+   {
+    "order": 10,
+    "stage": "Receive decision and advise client",
+    "files": [
+     "decision"
+    ],
+    "email": "council: decision",
+    "action": "Raise fee account",
+    "wait": "build"
+   },
+   {
+    "order": 11,
+    "stage": "Raise fee account",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Planning - Lawful development (CLEUD)": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Gather evidence of use (photos, records, aerial images, witnesses)",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Gather evidence of use (photos, records, aerial images, witnesses)",
+    "files": [
+     "__photo__",
+     "evidence",
+     "aerial"
+    ],
+    "email": "",
+    "action": "Prepare and get the statutory declaration signed",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "Prepare and get the statutory declaration signed",
+    "files": [
+     "statutory declaration"
+    ],
+    "email": "",
+    "action": "Write the CLEUD report",
+    "wait": "wait:client"
+   },
+   {
+    "order": 6,
+    "stage": "Write the CLEUD report",
+    "files": [
+     "cleud",
+     "report"
+    ],
+    "email": "",
+    "action": "Submit the application and pay the fee",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Submit the application and pay the fee",
+    "files": [
+     "application",
+     "receipt"
+    ],
+    "email": "council: acknowledgement",
+    "action": "Wait for decision",
+    "wait": "build"
+   },
+   {
+    "order": 8,
+    "stage": "Wait for decision",
+    "files": [],
+    "email": "",
+    "action": "Receive decision and advise client",
+    "wait": "wait:council"
+   },
+   {
+    "order": 9,
+    "stage": "Receive decision and advise client",
+    "files": [
+     "decision",
+     "certificate"
+    ],
+    "email": "council: decision",
+    "action": "Raise fee account",
+    "wait": "build"
+   },
+   {
+    "order": 10,
+    "stage": "Raise fee account",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Planning - Discharge of conditions": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Review conditions and list what each needs",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Review conditions and list what each needs",
+    "files": [
+     "conditions"
+    ],
+    "email": "",
+    "action": "Prepare details / reports for each condition",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "Prepare details / reports for each condition",
+    "files": [
+     "discharge",
+     "details"
+    ],
+    "email": "",
+    "action": "Submit the discharge application",
+    "wait": "build"
+   },
+   {
+    "order": 6,
+    "stage": "Submit the discharge application",
+    "files": [
+     "application"
+    ],
+    "email": "council: acknowledgement",
+    "action": "Receive decision and advise client",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Receive decision and advise client",
+    "files": [
+     "decision"
+    ],
+    "email": "council: decision",
+    "action": "Raise fee account",
+    "wait": "build"
+   },
+   {
+    "order": 8,
+    "stage": "Raise fee account",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Planning - Appeal / enforcement": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Review the refusal / enforcement notice and appeal deadline",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Review the refusal / enforcement notice and appeal deadline",
+    "files": [
+     "refusal",
+     "enforcement",
+     "notice"
+    ],
+    "email": "council",
+    "action": "Advise client on appeal or resubmission",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "Advise client on appeal or resubmission",
+    "files": [
+     "advice",
+     "letter"
+    ],
+    "email": "",
+    "action": "Write and lodge the appeal statement",
+    "wait": "build"
+   },
+   {
+    "order": 6,
+    "stage": "Write and lodge the appeal statement",
+    "files": [
+     "appeal",
+     "statement of case"
+    ],
+    "email": "PINS: start letter",
+    "action": "Attend site visit / answer the Inspector",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Attend site visit / answer the Inspector",
+    "files": [],
+    "email": "PINS",
+    "action": "Receive appeal decision and advise client",
+    "wait": "wait:PINS"
+   },
+   {
+    "order": 8,
+    "stage": "Receive appeal decision and advise client",
+    "files": [
+     "appeal decision",
+     "decision"
+    ],
+    "email": "PINS: decision",
+    "action": "Raise fee account",
+    "wait": "build"
+   },
+   {
+    "order": 9,
+    "stage": "Raise fee account",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Utilities & compensation - Gas, electric, water, telecoms": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Read the utility's letter and plans; advise client in writing",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Read the utility's letter and plans; advise client in writing",
+    "files": [
+     "letter",
+     "notice",
+     "advice"
+    ],
+    "email": "utility: approach",
+    "action": "Check and negotiate the offer / easement terms",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "Check and negotiate the offer / easement terms",
+    "files": [
+     "easement",
+     "wayleave",
+     "heads of terms",
+     "hot"
+    ],
+    "email": "utility: offer",
+    "action": "Record condition of the land before works",
+    "wait": "build"
+   },
+   {
+    "order": 6,
+    "stage": "Record condition of the land before works",
+    "files": [
+     "photographic record",
+     "schedule of condition",
+     "__photo__"
+    ],
+    "email": "",
+    "action": "Monitor works; log damage and issues",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Monitor works; log damage and issues",
+    "files": [],
+    "email": "utility: works",
+    "action": "Inspect reinstatement after works",
+    "wait": "wait:utility"
+   },
+   {
+    "order": 8,
+    "stage": "Inspect reinstatement after works",
+    "files": [
+     "reinstatement"
+    ],
+    "email": "",
+    "action": "Calculate crop loss and disturbance",
+    "wait": "build"
+   },
+   {
+    "order": 9,
+    "stage": "Calculate crop loss and disturbance",
+    "files": [
+     "crop loss",
+     "damage",
+     "calculation"
+    ],
+    "email": "",
+    "action": "Write and submit the statement of claim and fee account",
+    "wait": "build"
+   },
+   {
+    "order": 10,
+    "stage": "Write and submit the statement of claim and fee account",
+    "files": [
+     "statement of claim",
+     "claim form"
+    ],
+    "email": "",
+    "action": "Chase settlement",
+    "wait": "build"
+   },
+   {
+    "order": 11,
+    "stage": "Chase settlement",
+    "files": [],
+    "email": "utility: settlement",
+    "action": "Confirm payment to client and close",
+    "wait": "wait:utility"
+   },
+   {
+    "order": 12,
+    "stage": "Confirm payment to client and close",
+    "files": [
+     "remittance",
+     "settlement",
+     "paid"
+    ],
+    "email": "utility: payment",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Utilities & compensation - Offshore wind / transmission": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Advise client on the notice / consultation",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Advise client on the notice / consultation",
+    "files": [
+     "letter",
+     "client letter",
+     "notice"
+    ],
+    "email": "developer",
+    "action": "Write the consultation response",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "Write the consultation response",
+    "files": [
+     "consultation response"
+    ],
+    "email": "",
+    "action": "Negotiate and sign heads of terms",
+    "wait": "build"
+   },
+   {
+    "order": 6,
+    "stage": "Negotiate and sign heads of terms",
+    "files": [
+     "hot",
+     "heads of terms"
+    ],
+    "email": "agents: HoTs",
+    "action": "Agree and sign the access licence (non-intrusive / intrusive surveys)",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Agree and sign the access licence (non-intrusive / intrusive surveys)",
+    "files": [
+     "licence",
+     "lic_"
+    ],
+    "email": "agents: licence",
+    "action": "Record condition and attend surveys",
+    "wait": "wait:client"
+   },
+   {
+    "order": 8,
+    "stage": "Record condition and attend surveys",
+    "files": [
+     "photographic record",
+     "__photo__"
+    ],
+    "email": "",
+    "action": "Keep timesheet and claim fees from the developer",
+    "wait": "build"
+   },
+   {
+    "order": 9,
+    "stage": "Keep timesheet and claim fees from the developer",
+    "files": [
+     "timesheet",
+     "diary of costings"
+    ],
+    "email": "",
+    "action": "Review option / deed of grant redlines with solicitors",
+    "wait": "build"
+   },
+   {
+    "order": 10,
+    "stage": "Review option / deed of grant redlines with solicitors",
+    "files": [
+     "option",
+     "deed of grant",
+     "redline"
+    ],
+    "email": "solicitor",
+    "action": "Submit compensation claim",
+    "wait": "build"
+   },
+   {
+    "order": 11,
+    "stage": "Submit compensation claim",
+    "files": [
+     "compensation",
+     "claim"
+    ],
+    "email": "",
+    "action": "Raise fee account to developer",
+    "wait": "build"
+   },
+   {
+    "order": 12,
+    "stage": "Raise fee account to developer",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Development / promotion": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Appraise development potential",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Appraise development potential",
+    "files": [
+     "appraisal",
+     "development options"
+    ],
+    "email": "",
+    "action": "Submit to call for sites / local plan",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "Submit to call for sites / local plan",
+    "files": [
+     "call for sites",
+     "submission"
+    ],
+    "email": "council",
+    "action": "Negotiate option or promotion agreement",
+    "wait": "build"
+   },
+   {
+    "order": 6,
+    "stage": "Negotiate option or promotion agreement",
+    "files": [
+     "option",
+     "promotion",
+     "agreement"
+    ],
+    "email": "solicitor",
+    "action": "Monitor local plan progress; update client",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Monitor local plan progress; update client",
+    "files": [],
+    "email": "council",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Valuation": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Send and get signed conditions of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Send and get signed conditions of engagement",
+    "files": [
+     "conditions of engagement"
+    ],
+    "email": "client: signed",
+    "action": "Download title and plan from Land Registry",
+    "wait": "wait:client"
+   },
+   {
+    "order": 5,
+    "stage": "Download title and plan from Land Registry",
+    "files": [
+     "official copy",
+     "title plan"
+    ],
+    "email": "",
+    "action": "Inspect: measure and photograph",
+    "wait": "build"
+   },
+   {
+    "order": 6,
+    "stage": "Inspect: measure and photograph",
+    "files": [
+     "__photo__",
+     "floor area",
+     "site notes"
+    ],
+    "email": "",
+    "action": "Research comparables and do the workings",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Research comparables and do the workings",
+    "files": [
+     "comparables",
+     "workings",
+     "residual"
+    ],
+    "email": "",
+    "action": "Write the draft report",
+    "wait": "build"
+   },
+   {
+    "order": 8,
+    "stage": "Write the draft report",
+    "files": [
+     "valuation report.docx",
+     "draft"
+    ],
+    "email": "",
+    "action": "Luke reviews and signs off (RICS)",
+    "wait": "build"
+   },
+   {
+    "order": 9,
+    "stage": "Luke reviews and signs off (RICS)",
+    "files": [],
+    "email": "",
+    "action": "Issue the report",
+    "wait": "review"
+   },
+   {
+    "order": 10,
+    "stage": "Issue the report",
+    "files": [
+     "valuation report.pdf",
+     "valuation.pdf"
+    ],
+    "email": "out: report",
+    "action": "Raise fee account",
+    "wait": "build"
+   },
+   {
+    "order": 11,
+    "stage": "Raise fee account",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Agency - sale / letting": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Do the marketing appraisal and advise on price",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Do the marketing appraisal and advise on price",
+    "files": [
+     "marketing appraisal",
+     "market appraisal"
+    ],
+    "email": "",
+    "action": "Get the agency agreement signed",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "Get the agency agreement signed",
+    "files": [
+     "agency agreement"
+    ],
+    "email": "client: signed",
+    "action": "Get title, plans and lotting plan",
+    "wait": "wait:client"
+   },
+   {
+    "order": 6,
+    "stage": "Get title, plans and lotting plan",
+    "files": [
+     "official copy",
+     "sale plan",
+     "lotting"
+    ],
+    "email": "",
+    "action": "Photograph / drone the property",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Photograph / drone the property",
+    "files": [
+     "__photo__"
+    ],
+    "email": "",
+    "action": "Write the particulars",
+    "wait": "build"
+   },
+   {
+    "order": 8,
+    "stage": "Write the particulars",
+    "files": [
+     "particulars",
+     "brochure"
+    ],
+    "email": "",
+    "action": "Launch marketing (Rightmove, boards, mailing list)",
+    "wait": "build"
+   },
+   {
+    "order": 9,
+    "stage": "Launch marketing (Rightmove, boards, mailing list)",
+    "files": [
+     "rightmove"
+    ],
+    "email": "",
+    "action": "Hold viewings and report feedback",
+    "wait": "build"
+   },
+   {
+    "order": 10,
+    "stage": "Hold viewings and report feedback",
+    "files": [],
+    "email": "buyer",
+    "action": "Put offers to client",
+    "wait": "wait:buyer"
+   },
+   {
+    "order": 11,
+    "stage": "Put offers to client",
+    "files": [
+     "offer"
+    ],
+    "email": "buyer: offer",
+    "action": "Issue memorandum of sale and instruct solicitors",
+    "wait": "build"
+   },
+   {
+    "order": 12,
+    "stage": "Issue memorandum of sale and instruct solicitors",
+    "files": [
+     "memorandum of sale"
+    ],
+    "email": "",
+    "action": "Chase solicitors to exchange and completion",
+    "wait": "build"
+   },
+   {
+    "order": 13,
+    "stage": "Chase solicitors to exchange and completion",
+    "files": [],
+    "email": "solicitor",
+    "action": "Raise fee account on completion",
+    "wait": "wait:solicitor"
+   },
+   {
+    "order": 14,
+    "stage": "Raise fee account on completion",
+    "files": [
+     "fee account"
+    ],
+    "email": "solicitor: completion",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Landlord & tenant": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Take instructions on terms",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Take instructions on terms",
+    "files": [
+     "heads of terms",
+     "terms"
+    ],
+    "email": "",
+    "action": "Draft the agreement (FBT, AST, licence, lease)",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "Draft the agreement (FBT, AST, licence, lease)",
+    "files": [
+     "tenancy",
+     "fbt",
+     "ast",
+     "licence",
+     "lease",
+     "grazing"
+    ],
+    "email": "",
+    "action": "Send for signature",
+    "wait": "build"
+   },
+   {
+    "order": 6,
+    "stage": "Send for signature",
+    "files": [],
+    "email": "out: agreement",
+    "action": "File the signed agreement",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "File the signed agreement",
+    "files": [
+     "signed"
+    ],
+    "email": "client: signed",
+    "action": "Do the inventory / schedule of condition",
+    "wait": "wait:client"
+   },
+   {
+    "order": 8,
+    "stage": "Do the inventory / schedule of condition",
+    "files": [
+     "inventory",
+     "schedule of condition"
+    ],
+    "email": "",
+    "action": "Protect deposit and serve notices",
+    "wait": "build"
+   },
+   {
+    "order": 9,
+    "stage": "Protect deposit and serve notices",
+    "files": [
+     "deposit",
+     "notice"
+    ],
+    "email": "",
+    "action": "Diary rent review and expiry",
+    "wait": "build"
+   },
+   {
+    "order": 10,
+    "stage": "Diary rent review and expiry",
+    "files": [],
+    "email": "",
+    "action": "Raise fee account",
+    "wait": "build"
+   },
+   {
+    "order": 11,
+    "stage": "Raise fee account",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Boundaries & Land Registry plans": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Download title and title plan",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Download title and title plan",
+    "files": [
+     "official copy",
+     "title plan"
+    ],
+    "email": "",
+    "action": "Measure on site",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "Measure on site",
+    "files": [
+     "__photo__",
+     "measure"
+    ],
+    "email": "",
+    "action": "Draw the Land Registry compliant / boundary plan",
+    "wait": "build"
+   },
+   {
+    "order": 6,
+    "stage": "Draw the Land Registry compliant / boundary plan",
+    "files": [
+     "land registry plan",
+     "boundary plan"
+    ],
+    "email": "",
+    "action": "Issue plan to client / solicitor",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Issue plan to client / solicitor",
+    "files": [],
+    "email": "out: plan",
+    "action": "Raise fee account",
+    "wait": "build"
+   },
+   {
+    "order": 8,
+    "stage": "Raise fee account",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Rates & council tax": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Check the VOA entry and evidence",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Check the VOA entry and evidence",
+    "files": [
+     "check",
+     "voa"
+    ],
+    "email": "",
+    "action": "Submit check / challenge",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "Submit check / challenge",
+    "files": [
+     "challenge"
+    ],
+    "email": "VOA: acknowledgement",
+    "action": "Wait for VOA decision",
+    "wait": "build"
+   },
+   {
+    "order": 6,
+    "stage": "Wait for VOA decision",
+    "files": [],
+    "email": "",
+    "action": "Advise client on decision",
+    "wait": "wait:VOA"
+   },
+   {
+    "order": 7,
+    "stage": "Advise client on decision",
+    "files": [
+     "decision"
+    ],
+    "email": "VOA: decision",
+    "action": "Raise fee account",
+    "wait": "build"
+   },
+   {
+    "order": 8,
+    "stage": "Raise fee account",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ],
+  "Expert witness": [
+   {
+    "order": 0,
+    "stage": "Log enquiry and call / email the client back",
+    "files": [],
+    "email": "client: first contact",
+    "action": "Send fee proposal and terms of engagement",
+    "wait": "build"
+   },
+   {
+    "order": 1,
+    "stage": "Send fee proposal and terms of engagement",
+    "files": [
+     "terms",
+     "conditions of engagement",
+     "fee proposal",
+     "tob"
+    ],
+    "email": "out: terms",
+    "action": "Chase signed terms",
+    "wait": "build"
+   },
+   {
+    "order": 2,
+    "stage": "Chase signed terms",
+    "files": [
+     "signed tob",
+     "signed terms",
+     "signed conditions"
+    ],
+    "email": "client: signed",
+    "action": "Issue C-ref and create job folder",
+    "wait": "wait:client"
+   },
+   {
+    "order": 3,
+    "stage": "Issue C-ref and create job folder",
+    "files": [],
+    "email": "",
+    "action": "Agree instructions and terms",
+    "wait": "build"
+   },
+   {
+    "order": 4,
+    "stage": "Agree instructions and terms",
+    "files": [
+     "instruction",
+     "terms"
+    ],
+    "email": "",
+    "action": "Review documents and inspect",
+    "wait": "build"
+   },
+   {
+    "order": 5,
+    "stage": "Review documents and inspect",
+    "files": [
+     "__photo__",
+     "bundle"
+    ],
+    "email": "",
+    "action": "Write draft report",
+    "wait": "build"
+   },
+   {
+    "order": 6,
+    "stage": "Write draft report",
+    "files": [
+     "draft"
+    ],
+    "email": "",
+    "action": "Luke reviews and signs",
+    "wait": "build"
+   },
+   {
+    "order": 7,
+    "stage": "Luke reviews and signs",
+    "files": [],
+    "email": "",
+    "action": "Issue report",
+    "wait": "review"
+   },
+   {
+    "order": 8,
+    "stage": "Issue report",
+    "files": [
+     "report.pdf"
+    ],
+    "email": "",
+    "action": "Attend hearing if required",
+    "wait": "build"
+   },
+   {
+    "order": 9,
+    "stage": "Attend hearing if required",
+    "files": [],
+    "email": "court",
+    "action": "Raise fee account",
+    "wait": "wait:court"
+   },
+   {
+    "order": 10,
+    "stage": "Raise fee account",
+    "files": [
+     "fee account"
+    ],
+    "email": "",
+    "action": "Close the job",
+    "wait": "build"
+   }
+  ]
+ }
+}

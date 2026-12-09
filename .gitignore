@@ -1,0 +1,19 @@
+# Secrets and client data never go to GitHub. Client data lives in SharePoint (see state_sync.py).
+settings.env
+SETTINGS_TO_ADD.txt
+clients.csv
+output/
+register/data/
+old/
+state.zip
+tests/test_cases.py
+__pycache__/
+*.pyc
+config/ref_aliases.csv
+settings_for_github.txt
+token_check.txt
+token_out.txt
+token_only.txt
+# Cloudflare wrangler: local cache (holds the account id) and local secrets
+.wrangler/
+.dev.vars

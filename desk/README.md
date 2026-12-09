@@ -1,0 +1,133 @@
+# Job board (desk)
+
+The page the team works from each day: today's top tasks, ranked, each explained for someone new to the firm.
+People claim tasks, add notes, mark them done, snooze or pin them. Part of agent 1 (Data and Registrar).
+
+## Run it now (demo data)
+
+    python -m http.server 8097 --directory desk/public
+
+Open http://localhost:8097. It reads `demo-board.json` (made-up clients) and keeps claims, notes and ticks
+in that browser only. "You are" switches between the demo team.
+
+## What is built, and what is not
+
+Built: the page (`index.html`, `board.css`, `board.js`), brand logo, Carlito fonts (OFL, `fonts/OFL.txt`) and
+icons copied from Phosphor Icons 2.1.1 (`icons.js`, MIT, `icons-LICENSE.txt`). Colours, font and spacing follow
+the website's design system (`design-system/banks-chartered-surveyors/MASTER.md` in the website repo).
+
+## What each task's brief holds
+
+The brief is written for someone with no surveying background, so every step names the exact place to click.
+
+| field | what it is |
+|---|---|
+| `why` | why it matters today, in money and time |
+| `about_task` | one or two paragraphs: what this task is, what happens because of it |
+| `you_need` | what to have open or ready before starting |
+| `steps` | a list. Each step is plain text, or `{do, why, clicks, check}`: what to do, why, every click in order (program, folder, file, button, box and what to type), and how you know it worked |
+| `done_looks_like` | the finished state |
+| `words` | `{term, meaning}` for every term used. The page underlines each term in the brief, and tapping it shows the meaning |
+| `client`, `job`, `links`, `email`, `ask` | context panels |
+
+Anything the writer is unsure of is marked `[check]`, which the page shows as a highlighted "check".
+The demo briefs show the depth wanted; folder names in them are examples.
+
+Also built, not deployed: the desk Worker (`worker/`, below). Deploying it needs Maxwell's OK.
+
+Not built yet (each needs Maxwell's OK, see the plan):
+- the SharePoint List "Job board" and the app registration (one List only, no mail permissions);
+- `register/briefs.py`, which writes the click-by-click briefs. `shared/board_list.py` in emailsync writes the
+  day's board each morning.
+
+## The contract the Worker must keep
+
+The page runs live when `<meta name="board-api" content="/api">` is set. In git the meta tag is empty, so a copy
+opened on your own computer shows the demo. The Worker fills in `/api` when it serves the page. `?api=/api` also
+runs it live, but only on localhost and only while the meta tag is empty (never on the live site).
+
+`GET {api}/board` returns the shape of `demo-board.json`, without `"demo": true`, plus `"me"`: the signed-in
+person's name from their Microsoft sign-in. Each task has a stable `id` (job ref | task kind | source), so claims,
+notes, snoozes and pins carry over between mornings. The page polls every 30 seconds.
+
+`POST {api}/tasks/{id}` with JSON `{"action": ..., "by": name, ...}`:
+
+| action | extra fields | effect |
+|---|---|---|
+| claim / unclaim | | sets or clears `claimed_by` |
+| note | `text` | appends to `notes` |
+| done | `what` | sets `done` {by, at, what}; the next run writes it to the Timeline |
+| undone | | clears `done` |
+| snooze | `until` (YYYY-MM-DD) | hides the task until that date |
+| pin / unpin | | lifts the task to the top |
+| restore | the fields the last change touched, as they were; `expect`: those fields as they are now | undo of the last change |
+
+The Worker must take `by` from the sign-in, not from the request body.
+
+## The desk Worker (`worker/`)
+
+One Cloudflare Worker serves the page and its API at https://board.banks-surveyors.co.uk.
+It reads and writes the SharePoint List "Job board" through Microsoft Graph. It has no packages.
+
+### Sign-in
+
+People sign in with their Microsoft 365 account. The sign-in is built into the Worker, so there is no
+Cloudflare Access (Access needs a payment card).
+
+- Every address except the sign-in pages needs a sign-in. Without one, a page goes to Microsoft's sign-in
+  and comes back. The API answers 401, and the page then goes to sign in by itself.
+- `/auth/login` sends you to Microsoft (OpenID Connect, code flow with PKCE, our tenant only).
+  `/auth/callback` checks Microsoft's answer: the signature, our app, our tenant, the one-time codes, the times.
+- Your Microsoft sign-in name (UPN, the same as your email here) must be in the `STAFF` list. If not, you see "This board is for Banks staff only."
+- A sign-in lasts 12 hours, in a signed cookie the browser cannot read from scripts.
+  The Worker checks `STAFF` on every request, so taking someone off the list locks them out at once.
+- `/auth/logout` signs you out and shows `/signed-out`, with a link to sign in again.
+- Who did what (claims, notes, done) always comes from the sign-in, never from the page.
+
+In Entra (App registrations, the app, Authentication), add this Web redirect URI:
+
+    https://board.banks-surveyors.co.uk/auth/callback
+
+The same app registration signs people in and reads the List. It holds `Lists.SelectedOperations.Selected` on
+the one List only, and no mail permissions. So it cannot look the site up by its path: `SITE_ID` and `LIST_ID`
+are plain settings.
+
+### What it does
+
+| request | what happens |
+|---|---|
+| `GET /api/board` | reads the `_board` header item for the day, then every task with that `BoardDate`, in `Rank` order. Before the first morning run it answers 503 "The board has not been built yet." |
+| `POST /api/tasks/{id}` | the actions in the table above. It reads the task with its eTag and saves with `If-Match`. If someone else saved the task at the same moment, it reads again and retries, up to 3 times |
+| anything else | the page's files from `public/`. `/` and `/index.html` are switched to live mode |
+
+Checks on every change: JSON only (so another site cannot post a form), same-site only, at most 16 KB.
+A note is up to 2,000 characters; "what happened" up to 500. A snooze date cannot be in the past.
+Undo (`restore`) puts back only the fields it is sent (claim, pin, snooze, done), and is refused (409) if any field in
+`expect` has changed since; it never rewrites the notes.
+The Worker never writes the `Task` column; only the morning run does.
+Errors reach the page as a plain sentence. What Microsoft said goes to the Worker's log, never to the page.
+
+### Settings
+
+In `worker/wrangler.toml` (not secret): `SITE_ID`, `LIST_ID`. `workers_dev = false` and `preview_urls = false`,
+so the custom domain is the only way in.
+
+Secrets, set with `wrangler secret put <NAME>` from `desk/worker` (never in git):
+
+| secret | what it is |
+|---|---|
+| `TENANT_ID` | the Microsoft 365 tenant id (the GUID) |
+| `CLIENT_ID` | the app registration's id |
+| `CLIENT_SECRET` | the app registration's secret |
+| `STAFF` | JSON `{"sign-in name": "Name"}` (the UPN, the same as the email here) for everyone who may use the board. Names match the morning run's team |
+| `SESSION_KEY` | at least 32 random characters, to sign the sign-in cookies. Changing it signs everyone out |
+
+To make a `SESSION_KEY`: `openssl rand -base64 32`, or in PowerShell
+`[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`.
+
+### Test it
+
+    node desk/worker/test.mjs
+
+No network and no packages: it fakes Microsoft's sign-in, the SharePoint List and the page's files.
+It prints PASS or FAIL for each check and ends with ALL PASS.

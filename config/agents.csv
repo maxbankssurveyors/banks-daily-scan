@@ -1,0 +1,12 @@
+agent,character,send_mode,schedule,listens_for,posts,what_it_does
+data,Bell-ringer,live,daily 06:00,master.change,job.opened;waiting_on.council;decision.received;billing_point.reached;agent.run,"Daily register, job cards and the Registrar (the only writer to the master spreadsheet)"
+chaser,Courier,from auto_chase,daily 07:00,,chase.sent;agent.run,"Chases third parties on business follow-ups (fixed wording, third parties only)"
+onboarding,Gatekeeper,off,on event,enquiry.received;approval.given,job.opened;approval.needed;master.change;agent.run,"Call transcripts to new client and job, terms of business drafts, reminders until signed"
+planning,Architect,off,on event,brief.ready;approval.given,pack.drafted;approval.needed;master.change;agent.run,"Site check, rules, planning statement, design and access statement, drawings, checklist"
+valuation,Assessor,off,on event,valuation.requested;approval.given,report.drafted;approval.needed;agent.run,"Red Book report drafts with comparables and site constraints"
+property,Matchmaker,off,weekly,listing.added;buyer.added,match.suggested;agent.run,"Matches buyers' requirements to sellers, listings and off-market land"
+invoice,Minter,off,on event,billing_point.reached;approval.given,invoice.drafted;approval.needed;agent.run,"Drafts Xero invoices at billing points (drafts only, never sends)"
+marketing,Herald,off,weekly,job.completed;round.opening;listing.added;approval.given,post.drafted;approval.needed;agent.run,"Social posts, newsletter and case study drafts for approval"
+research,Scout,off,weekly,,call_for_sites.opened;opportunity.found;agent.run,"Calls for sites and local plan news matched against clients' land"
+grant,Steward,off,on event,round.opening,round.opening;agent.run,"Grant Hub: rounds, checks, applications and claims"
+finance,Treasurer,off,weekly Monday 07:00,invoice.paid;invoice.drafted,brief.sent;agent.run,"Weekly brief to Luke: billed against target, aged debt, unbilled work"

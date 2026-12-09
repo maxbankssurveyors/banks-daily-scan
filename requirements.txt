@@ -1,0 +1,5 @@
+msal==1.39.0
+requests==2.34.2
+openpyxl==3.1.5
+pypdf==7.1.1
+reportlab==5.1.2

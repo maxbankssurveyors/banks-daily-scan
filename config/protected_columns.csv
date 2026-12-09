@@ -1,0 +1,33 @@
+tab,column,owner
+Clients,"Other names (business, property, trading name, nickname)",human
+Clients,Role / contacts for this client,human
+Clients,Notes,human
+Jobs,Fee / value £,human
+Jobs,Deadline,human
+Jobs,Owner,human
+Jobs,Notes,human
+Jobs,Verified stage,claude
+Jobs,Waiting on (who + why),claude
+Jobs,Next action (specific),claude
+Jobs,Action owner,claude
+Jobs,Corrections / contradictions,claude
+Jobs,Plain-English summary,claude
+Jobs,Confidence,claude
+Jobs,Needs human check,claude
+Jobs,Last deep check,claude
+Timeline,One-line summary,claude
+Exceptions,Decision / done?,human
+Rules,Done when: file name contains,human
+Rules,Done when: email,human
+Rules,Then next task,human
+Rules,Who acts,human
+Rules,Typical days,human
+Rules,Notes,human
+Email findings to check,Accept? (Y/N),human
+Unmatched correspondents,Who is this? (client ref / role),human
+Email links to check,Correct job ref,human
+Jobs,Fee estimate £,agent:data
+Jobs,Fee basis,agent:data
+Calls to check,Correct job ref,human
+Calls to check,Correct client ref,human
+Calls to check,Number belongs to,human

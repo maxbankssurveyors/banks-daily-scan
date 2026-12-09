@@ -1,0 +1,49 @@
+name: Checks
+
+# Runs on every change outside main (and on pull requests): no data, no network, no secrets.
+# Every Python file must compile and every self-test must pass before a change is merged into the daily run.
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    # The repository is public, so its run logs are too: every step runs through ci_quiet.py, which keeps the
+    # output in output/ci_logs (saved to SharePoint with the state) and shows only "done" or "failed".
+    defaults:
+      run:
+        shell: python3 ci_quiet.py {0}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python packages
+        run: pip install -r requirements.txt
+
+      - name: Every Python file compiles
+        run: python -m compileall -q daily_scan.py mail_layer.py readers.py state_sync.py register cards shared setup tests
+
+      - name: Self-tests
+        run: |
+          python tests/test_cards.py
+          python tests/test_run_report.py
+          python tests/test_fixes.py
+          python tests/test_evidence_upload.py
+          python tests/test_invoices.py
+          python tests/test_agents_foundation.py
+          python tests/test_priority.py
+          python tests/test_fees.py
+          python tests/test_xero.py
+          python tests/test_board_list.py
+          python tests/test_briefs.py
+          python tests/test_board_timeline.py

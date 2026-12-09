@@ -1,0 +1,86 @@
+name: Job board only (rebuild today's board)
+
+# By hand only ("Run workflow" on the Actions tab). Rebuilds today's Job board from the live master, with Claude
+# writing each card, without running the scan or the Job cards (about 5-10 min). Claims, notes, pins and snoozes
+# are kept. Never on Saturday or Sunday. It reads the master; it never changes it.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: daily-run          # never at the same time as the daily run
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  board:
+    runs-on: ubuntu-latest
+    # The repository is public, so its run logs are too: every step runs through ci_quiet.py, which keeps the
+    # output in output/ci_logs (saved to SharePoint with the state) and shows only "done" or "failed".
+    defaults:
+      run:
+        shell: python3 ci_quiet.py {0}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python packages
+        run: pip install -r requirements.txt
+
+      - name: Install Claude Code (writes the board's cards on the firm's Claude plan)
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Settings from the SETTINGS_ENV, CLAUDE_CODE_OAUTH_TOKEN and XERO_ENV secrets
+        env:
+          SETTINGS_ENV: ${{ secrets.SETTINGS_ENV }}
+          CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          XERO_ENV: ${{ secrets.XERO_ENV }}
+        run: |
+          if [ -z "$SETTINGS_ENV" ]; then echo "The SETTINGS_ENV secret is missing"; exit 1; fi
+          printf '%s\n' "$SETTINGS_ENV" > settings.env
+          if [ -n "$CLAUDE_TOKEN" ]; then
+            CLEAN="$(printf '%s' "$CLAUDE_TOKEN" | tr -d '[:space:]')"
+            echo "::add-mask::$CLEAN"
+            printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$CLEAN" >> settings.env
+          fi
+          if [ -n "$XERO_ENV" ]; then
+            printf '%s\n' "$XERO_ENV" | tr -d '\r' | grep -E '^XERO_(CLIENT_ID|TENANT_ID|REFRESH_TOKEN)=' > xero.env || true
+            RT="$(grep '^XERO_REFRESH_TOKEN=' xero.env | cut -d= -f2-)"
+            if [ -n "$RT" ]; then echo "::add-mask::$RT"; fi
+            cat xero.env >> settings.env; rm -f xero.env
+          fi
+
+      # The state holds the newest Xero token and the board's Timeline file; it is saved again at the end.
+      - name: Restore the state from SharePoint
+        run: python state_sync.py pull
+
+      - name: Copy the live master (read only)
+        run: python -m register.fetch_master output/register/board_master.xlsx
+
+      - name: Read Xero invoices (read only)
+        continue-on-error: true
+        run: python -m shared.xero fetch
+
+      - name: Rebuild today's Job board
+        id: board
+        run: |
+          rc=0
+          python -m register.tasks --master output/register/board_master.xlsx --out output/register/board_copy.xlsx --top 0 --publish --force || rc=$?
+          rm -f output/register/board_master.xlsx output/register/board_copy.xlsx
+          exit $rc
+
+      # Saves the rotated Xero token. RUN_OK=false: this run never marks the day's daily run as done.
+      - name: Save the state to SharePoint
+        if: ${{ !cancelled() }}
+        env:
+          RUN_OK: "false"
+        run: python state_sync.py push
+
+      - name: Remove settings
+        if: always()
+        run: rm -f settings.env

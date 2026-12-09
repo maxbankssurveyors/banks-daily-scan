@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Job board · Banks Chartered Surveyors</title>
+  <meta name="theme-color" content="#170E45">
+  <meta name="color-scheme" content="light">
+  <meta name="board-api" content="">   <!-- empty: demo data. The desk Worker fills in /api when it serves the page -->
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/carlito-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/carlito-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="board.css">
+</head>
+<body>
+  <a class="skip" href="#cards">Skip to today's tasks</a>
+
+  <div class="band">
+    <header class="top">
+      <div class="top-in">
+        <a class="brand" href="./"><img src="logo.svg" alt="Banks Chartered Surveyors" width="118" height="50"></a>
+        <span class="top-name">Job board</span>
+        <span class="demo" id="demo" hidden>Demo data</span>
+        <label class="me">
+          <span class="sr">Who you are</span>
+          <span class="me-avatar" id="me-avatar" aria-hidden="true"></span>
+          <select id="me"></select>
+        </label>
+      </div>
+    </header>
+
+    <section class="hello" aria-labelledby="hello">
+      <div class="hello-text">
+        <p class="hello-date" id="hello-date"></p>
+        <h1 id="hello"></h1>
+        <p class="hello-sum" id="hello-sum"></p>
+      </div>
+      <figure class="ring" id="ring" aria-labelledby="ring-label">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="ring-track" cx="60" cy="60" r="52"/>
+          <circle class="ring-claimed" cx="60" cy="60" r="52" pathLength="100"/>
+          <circle class="ring-done" cx="60" cy="60" r="52" pathLength="100"/>
+        </svg>
+        <figcaption id="ring-label"><strong id="ring-n"></strong><span id="ring-of"></span></figcaption>
+      </figure>
+    </section>
+  </div>
+
+  <main class="page">
+    <p class="stale" id="stale" role="status" hidden></p>
+
+    <nav class="filters" aria-label="Show">
+      <div class="pills" role="tablist" id="tabs">
+        <button role="tab" data-f="all" aria-selected="true">All</button>
+        <button role="tab" data-f="open">Not claimed</button>
+        <button role="tab" data-f="mine">Mine</button>
+        <button role="tab" data-f="done">Done</button>
+      </div>
+      <label class="search">
+        <span data-icon="search"></span>
+        <span class="sr">Search</span>
+        <input id="q" type="search" placeholder="Search clients, jobs, tasks" autocomplete="off">
+        <kbd aria-hidden="true">/</kbd>
+      </label>
+    </nav>
+
+    <ol class="cards" id="cards"></ol>
+    <h2 class="done-head" id="done-head" hidden>Done today</h2>
+    <ol class="cards cards-done" id="cards-done"></ol>
+    <p class="empty" id="empty" hidden></p>
+    <button class="link-btn" id="snoozed-toggle" type="button" hidden></button>
+  </main>
+
+  <dialog class="sheet" id="sheet" aria-labelledby="s-title">
+    <div class="sheet-in">
+      <header class="s-head">
+        <div class="s-tags"><span class="tag" id="s-tag"></span><span class="s-ref" id="s-ref"></span></div>
+        <button class="icon-btn" id="s-close" type="button" aria-label="Close"><span data-icon="close"></span></button>
+        <h2 id="s-title"></h2>
+        <p class="s-facts" id="s-facts"></p>
+      </header>
+      <div class="s-body">
+        <div class="s-main">
+          <section class="s-why"><h3>Why it matters today</h3><p id="s-why"></p></section>
+          <section id="s-about-wrap"><h3>What this task is</h3><div class="prose" id="s-about"></div></section>
+          <section id="s-need-wrap"><h3>Before you start</h3><ul class="need" id="s-need"></ul></section>
+          <section><h3>How to do it, step by step</h3><ol class="steps" id="s-steps"></ol></section>
+          <section class="s-goal"><h3>What done looks like</h3><p id="s-goal"></p></section>
+          <section><h3>Notes</h3>
+            <ul class="notes" id="s-notes"></ul>
+            <form class="note-form" id="s-note-form">
+              <label class="sr" for="s-note">Add a note</label>
+              <textarea id="s-note" rows="1" placeholder="Add a note for the team"></textarea>
+              <button type="submit" class="btn">Add note</button>
+            </form>
+          </section>
+        </div>
+        <aside class="s-side">
+          <section class="panel"><h3>The client</h3><p class="c-name" id="s-client"></p><p class="dim" id="s-client-about"></p><ul class="dim small" id="s-jobs"></ul></section>
+          <section class="panel"><h3>The job</h3><p id="s-job"></p></section>
+          <section class="panel" id="s-words-panel"><h3>Words you'll meet</h3><dl class="words" id="s-words"></dl></section>
+          <section class="panel"><h3>Where things are</h3><div class="links" id="s-links"></div><div class="mail" id="s-mail"></div></section>
+          <section class="panel"><h3>If you're stuck</h3><p id="s-ask"></p></section>
+        </aside>
+      </div>
+      <footer class="s-actions">
+        <p class="s-done-line" id="s-done-line" hidden></p>
+        <form class="done-form" id="s-done-form" hidden>
+          <label for="s-done-what">What happened?</label>
+          <input id="s-done-what" type="text" required placeholder="For example: fee account sent by email">
+          <button type="submit" class="btn btn-go">Save and mark done</button>
+          <button type="button" class="btn btn-quiet" id="s-done-cancel">Cancel</button>
+        </form>
+        <div class="s-buttons" id="s-buttons">
+          <button type="button" class="btn btn-primary" id="s-claim"></button>
+          <button type="button" class="btn" id="s-done"></button>
+          <div class="menu-wrap">
+            <button type="button" class="btn" id="s-snooze" aria-haspopup="menu" aria-expanded="false">Snooze</button>
+            <div class="menu" id="s-snooze-menu" role="menu" hidden>
+              <button role="menuitem" type="button" data-d="1">Until tomorrow</button>
+              <button role="menuitem" type="button" data-d="mon">Until Monday</button>
+              <label class="menu-pick">Until <input type="date" id="s-snooze-date"></label>
+            </div>
+          </div>
+          <button type="button" class="btn" id="s-pin" aria-pressed="false"></button>
+        </div>
+      </footer>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden>
+    <span id="toast-text"></span>
+    <button id="toast-undo" type="button">Undo</button>
+  </div>
+
+  <script src="board.js" type="module"></script>
+</body>
+</html>

@@ -1,0 +1,129 @@
+"""test_scan_incremental.py - the scan reads only what changed and does no needless work (no data, no network):
+python tests/test_scan_incremental.py
+- postcode and curated-note matching still work with the text upper-cased once
+- one process() pass with a callback gives the same tables as the old two passes
+- role_of gives the same roles with its patterns built once
+- only client folders ("C12 - ...") count as changed client files; the pipeline's own files do not
+- attachments over 15 MB or gone from the mailbox get a cache marker, unless Microsoft gave up
+- OCR returns "" without the tools; the OCR catch-up picks unreadable PDFs once, up to its batch size
+- an evidence pack that differs only in its "generated" date is not rewritten
+- no chase date from an outbound email more than 60 days old
+"""
+import sys, io, copy, json, datetime as dt
+from pathlib import Path
+R = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(R))
+import mail_layer as ML
+import readers
+
+def check(ok, name):
+    print(("PASS " if ok else "FAIL ") + name)
+    if not ok: raise SystemExit(1)
+
+TODAY = dt.date(2026, 12, 8)
+OWN = "banks-surveyors.co.uk"
+def msg(mid, frm, to, subject, body, sent, conv=None, **kw):
+    m = dict(id=mid, conversation_id=conv or mid, mailbox="luke@" + OWN, folder="Inbox", sent=sent, received=sent, frm=frm, frm_name="",
+             to=to, cc=[], subject=subject, body=body, is_draft=False, is_read=True, has_attachments=False, attachments=[], importance="normal",
+             categories=[], flag="")
+    m.update(kw); return m
+
+jobs = {
+    "C1-1": dict(client="C1", service="Planning", stage="", status="Active", files=[dict(path="C1 - A/C1-1/x.pdf", name="Decision 07/2026/00794/FUL.pdf", modified="2026-11-01")],
+                 words=set(), known_refs=[]),
+    "C2-1": dict(client="C2", service="Planning", stage="", status="Active", files=[], words=set(), known_refs=[]),
+    "C3-1": dict(client="C3", service="Planning", stage="", status="Active", files=[], words=set(), known_refs=[]),
+}
+clients = {"C1": dict(emails={"ann@farm.co.uk"}, postcode="PR3 1AB"), "C2": dict(emails=set(), postcode="LA2 9XY"), "C3": dict(emails={"old@client.com"}, postcode="")}
+config = dict(own_domain=OWN, aliases=[], keywords=[("planning", "validated")], roles=[("*.gov.uk", "council"), ("*solicitors*", "solicitor"), ("farm.co.uk", "client co")],
+              cadence={"default": 14, "council": 21}, deep_check_per_run=15, rules={})
+messages = {
+    "m1": msg("m1", "ann@farm.co.uk", ["luke@" + OWN], "Your application", "Validated today.", "2026-12-01T09:00:00Z"),
+    "m2": msg("m2", "bob@gmail.com", ["luke@" + OWN], "Field at la2 9xy", "Please call about the land at LA2 9XY.", "2026-12-02T09:00:00Z"),
+    "m3": msg("m3", "luke@" + OWN, ["luke@" + OWN], "Week ahead", "Chase council on 07/2026/00794/FUL this week\nnothing here", "2026-12-03T09:00:00Z"),
+    "m4": msg("m4", "luke@" + OWN, ["old@client.com"], "C3-1 report", "Report attached.", "2024-05-01T09:00:00Z"),
+    "m5": msg("m5", "luke@" + OWN, ["planning@fylde.gov.uk"], "C1-1 extension", "Can we extend?", "2026-12-05T09:00:00Z"),
+}
+
+# 1 upper-casing once: postcode link and curated note by reference still work
+res = ML.process(copy.deepcopy(messages), jobs, clients, config, TODAY)
+check(res["links"]["m2"][0] == "C2-1" and res["links"]["m2"][2].startswith("4 postcode"), "a postcode in the text still links the email to its client's only job")
+check(any(c["job_ref"] == "C1-1" and "07/2026/00794/FUL" in c["line"] for c in res["curated"]), "a week-ahead line quoting a known reference is still a curated note")
+
+# 2 one pass with a callback == old two passes
+seen = {}
+def cb(r0):
+    seen.update(r0); return {"C1-1": {"new email in"}}
+one = ML.process(copy.deepcopy(messages), jobs, clients, config, TODAY, prev_queue=[], run_changes=cb)
+first = ML.process(copy.deepcopy(messages), jobs, clients, config, TODAY)
+two = ML.process(copy.deepcopy(messages), jobs, clients, config, TODAY, prev_queue=[], run_changes={"C1-1": {"new email in"}})
+check(seen["links"] == first["links"] and seen["fields"] == first["fields"], "the callback sees the same links and flags the first pass gave")
+check(json.dumps(one, default=str, sort_keys=True) == json.dumps(two, default=str, sort_keys=True), "one pass gives the same tables, queue and packs as two")
+
+# 3 role_of with cached patterns
+def old_role(addr, roles, client_emails, own):
+    import re
+    a = (addr or "").lower(); dom = a.split("@")[-1]
+    if dom == own: return "internal"
+    if a in client_emails: return "client"
+    for pat, role in roles:
+        p = pat.lower().strip(); rx = "^" + re.escape(p).replace(r"\*", ".*") + "$"
+        if re.match(rx, dom) or (p.startswith("*") and p.endswith("*") and p.strip("*") in dom): return role
+    if dom in ML.FREEMAIL: return "client?"
+    return "other"
+roles = config["roles"] + [("*", "any"), ("Enwl.co.uk ", "electricity (ENWL)")]
+addrs = ["a@fylde.gov.uk", "b@smithsolicitors.co.uk", "c@farm.co.uk", "d@gmail.com", "e@" + OWN, "ann@farm.co.uk", "f@enwl.co.uk", "", None, "g@x.org"]
+check(all(ML.role_of(a, r, {"ann@farm.co.uk"}, OWN) == old_role(a, r, {"ann@farm.co.uk"}, OWN) for a in addrs for r in (config["roles"], roles, [])),
+      "role_of gives the same role for every address as before")
+
+# 4 only client folders count as changed client files
+check(readers.is_client_path("C12 - Smith/C12-1 - Planning/plan.pdf") and readers.is_client_path("C7/letter.docx"), "files in client folders count")
+check(not readers.is_client_path("Banks Client Records List/BANKS CLIENT MASTER SPREADSHEET/Evidence packs/C12-1.json"), "evidence packs are not client files")
+check(not readers.is_client_path("Banks Client Records List/BANKS CLIENT MASTER SPREADSHEET/Banks Client Register - (MASTER SPREADSHEET).xlsx"), "the master register is not a client file")
+check(not readers.is_client_path("Clients archive/x.pdf") and not readers.is_client_path("") and not readers.is_client_path("state.zip"), "other top-level files and folders are not client files")
+
+# 5 markers for attachments never read
+cache = {"att:m9/done.pdf": "text"}
+mk = readers.attachment_markers("m9", ["big.pdf", "photo.jpg", "done.pdf", "read.docx", "Plan.PDF"], {"read.docx"}, cache)
+check(mk == ["att:m9/big.pdf", "att:m9/Plan.PDF"], "an attachment over 15 MB or gone gets an att: marker in the usual key format")
+check(readers.attachment_markers("m9", ["big.pdf"], set(), cache, listing_ok=False) == [], "no marker when Microsoft gave up: tried again next run")
+check(readers.attachment_markers("m404", ["a.pdf", "b.xlsx"], set(), {}) == ["att:m404/a.pdf", "att:m404/b.xlsx"], "a message that now 404s gets markers for all its readable attachments")
+
+# 6 OCR: silent without tools, used when it finds more text, catch-up batch picked once
+from pypdf import PdfWriter
+w = PdfWriter(); w.add_blank_page(200, 200); buf = io.BytesIO(); w.write(buf); blank = buf.getvalue()
+real_which = readers.shutil.which
+readers.shutil.which = lambda name: None
+check(readers.ocr_available() is False and readers.ocr_pdf(blank) == "", "OCR returns \"\" when pdftoppm / tesseract are missing")
+check(readers.text_from_bytes("scan.pdf", blank) == "", "a scanned PDF without OCR tools still reads as \"\"")
+check(readers.text_from_bytes("broken.pdf", b"not a pdf") == "", "a broken PDF still reads as \"\"")
+readers.shutil.which = real_which
+real_ocr = readers.ocr_pdf; calls = []
+readers.ocr_pdf = lambda b, maxpages=8: calls.append(maxpages) or "Agreement Number: 1234567 for land at Grange Farm, Hutton"
+check(readers.text_from_bytes("scan.pdf", blank, maxpages=3).startswith("Agreement Number") and calls == [3], "a PDF with no text is read with OCR, same page limit")
+readers.ocr_pdf = real_ocr
+links = {"a1": ("C1-1", "C1", "1 job ref", "high"), "a2": ("C1-1", "C1", "1 job ref", "high"), "a3": ("", "", "unmatched", "none"), "a4": ("C2-1", "C2", "x", "low")}
+store = {"a1": dict(attachments=["s1.pdf", "s2.PDF", "w.docx", "ok.pdf"]), "a2": dict(attachments=["s3.pdf", "s4.pdf"]), "a3": dict(attachments=["u.pdf"]), "a4": dict(attachments=["l.pdf"])}
+cache = {"att:a1/s1.pdf": "", "att:a1/s2.PDF": "", "att:a1/w.docx": "", "att:a1/ok.pdf": "text", "att:a2/s3.pdf": "", "att:a2/s4.pdf": "", "ocr:att:a2/s4.pdf": "2026-12-08",
+         "att:a3/u.pdf": "", "att:a4/l.pdf": ""}
+got = readers.ocr_retry_candidates(store, links, cache, 10)
+check(got == [("a1", "C1-1", {"s1.pdf", "s2.PDF"}), ("a2", "C1-1", {"s3.pdf"})], "catch-up picks cached-empty PDFs on job emails, skipping ones already tried")
+check(sum(len(n) for _, _, n in readers.ocr_retry_candidates(store, links, cache, 2)) == 2, "catch-up stops at its batch size")
+check(readers.ocr_retry_candidates(store, links, cache, 0) == [], "a batch size of 0 turns the catch-up off")
+for _mid, _j, _names in got:   # the run marks each one tried ("ocr:" key): the next run finds nothing left, so it stops for good
+    for _n in _names: cache[f"ocr:att:{_mid}/{_n}"] = "2026-12-09"
+check(readers.ocr_retry_candidates(store, links, cache, 150) == [], "once every old scan has been tried, the catch-up does nothing")
+
+# 7 evidence pack: the date alone does not rewrite it
+pack = dict(job_ref="C1-1", generated="2026-12-07", reason="new email in", messages=[dict(date="2026-12-01", subject="x")])
+old_text = json.dumps(pack, indent=1, default=str)
+check(ML.pack_json(dict(pack, generated="2026-12-08"), old_text) is None, "a pack that differs only in its date is left as it is")
+check(ML.pack_json(dict(pack, generated="2026-12-08", reason="flag raised"), old_text) is not None, "a pack whose content changed is rewritten")
+check(json.loads(ML.pack_json(pack, None))["generated"] == "2026-12-07" and ML.pack_json(pack, "not json") is not None, "a new pack, or a broken old file, is written")
+check(ML.pack_json(dict(pack, d=dt.date(2026, 1, 2)), json.dumps(dict(pack, d="2026-01-02"), indent=1)) is None, "dates in a pack compare as written (default=str)")
+
+# 8 chase dates only from recent outbound emails
+f = res["fields"]
+check(f["C3-1"]["last_outbound"].startswith("2024-05-01") and f["C3-1"]["next_chase_due"] == "", "no chase date from a 2024 email")
+check(f["C1-1"]["next_chase_due"] == "2026-12-26", "a recent email to the council still sets a chase date (+21 days)")
+print("ALL PASS")

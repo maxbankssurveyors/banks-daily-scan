@@ -1,0 +1,54 @@
+category,phrase
+planning,validated
+planning,acknowledgement
+planning,invalid
+planning,recommended for approval
+planning,approved
+planning,granted
+planning,refused
+planning,decision notice
+planning,extension of time
+planning,site notice
+planning,consultation
+planning,appeal
+planning,enforcement
+planning,condition
+planning,discharge
+planning,BNG
+planning,biodiversity net gain
+legal,Section 26
+legal,s26
+legal,s25
+legal,notice to quit
+legal,Form 4A
+legal,without prejudice
+legal,subject to contract
+legal,heads of terms
+legal,offer
+legal,expires
+legal,completion
+legal,exchange
+money,remittance
+money,paid
+money,payment made
+money,overdue
+money,invoice
+money,fee undertaking
+money,re-issue the invoice
+utilities,wayleave
+utilities,easement
+utilities,crop loss
+utilities,claim
+utilities,not owned by
+utilities,National Grid
+utilities,final reminder
+utilities,recovery invoice
+utilities,extension request
+utilities,unsuccessful
+internal,URGENT
+internal,Needs Luke
+internal,[CONFIRM
+internal,[gap
+internal,delete before sending
+internal,please sort
+internal,chase

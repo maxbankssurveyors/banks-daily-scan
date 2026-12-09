@@ -1,0 +1,35 @@
+domain_pattern,role
+hyndburnbc.gov.uk,council (Hyndburn)
+wyre.gov.uk,council (Wyre)
+bolton.gov.uk,council (Bolton)
+southribble.gov.uk,council (South Ribble)
+lancaster.gov.uk,council (Lancaster)
+ribblevalley.gov.uk,council (Ribble Valley)
+pendle.gov.uk,council (Pendle)
+fylde.gov.uk,council (Fylde)
+rpa.gov.uk,RPA
+defra.gov.uk,RPA
+*.gov.wales,RPW
+*.gov.uk,council
+enwl.co.uk,electricity (ENWL)
+northernpowergrid.com,electricity (NPg)
+nationalgas.com,gas
+nationalgrid.com,transmission
+openreach.co.uk,telecoms
+bt.com,telecoms
+avisonyoung.com,agent/surveyor
+fishergerman.co.uk,agent/surveyor
+sta-surveyors.co.uk,agent/surveyor
+johnforrester.co.uk,agent/surveyor
+bellingram.co.uk,agent/surveyor
+dalcourmaclaren.com,agent/surveyor
+harrison-drury.com,solicitor
+napthens.co.uk,solicitor
+wtwsolicitors.co.uk,solicitor
+wslaw.co.uk,solicitor
+*solicitors*,solicitor
+fieldologyworks.co.uk,ecologist
+*ecology*,ecologist
+floodflow.co.uk,drainage consultant
+s4-energy.com,developer
+ab-inbev.com,developer/utility user

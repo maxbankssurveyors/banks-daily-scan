@@ -1,0 +1,505 @@
+// Banks job board: today's ranked tasks, explained for someone new, claimed and ticked off by the team.
+// Two modes:
+//   demo (default): reads demo-board.json, keeps claims, notes, pins, snoozes and ticks in this browser only.
+//   live: <meta name="board-api"> (or ?api=/api, on this computer only). GET {api}/board, POST {api}/tasks/{id}
+//         {action, ...}. The desk Worker (desk/worker) answers both from the SharePoint "Job board" List.
+
+import { icon } from "./icons.js";
+
+const $ = (s, el = document) => el.querySelector(s);
+// The Worker sets the meta tag when it serves the page, and then ?api= is ignored. Otherwise ?api= is only for
+// trying the page against a Worker on this computer.
+const LOCAL = ["localhost", "127.0.0.1", "[::1]", ""].includes(location.hostname);
+const API = $('meta[name="board-api"]')?.content || (LOCAL && new URLSearchParams(location.search).get("api")) || "";
+const POLL_MS = 30_000;
+const KIND = { reply: "Reply", chase: "Chase", bill: "Bill", check: "Check", review: "Check a draft", draft: "Write", setup: "Set up", admin: "Admin" };
+
+const state = { board: null, me: "", filter: "all", q: "", open: null, showSnoozed: false, undo: null };
+const els = new Map();   // task id -> card <li>, reused so focus survives a refresh
+
+// ---------------- data ----------------
+const store = API ? liveStore() : demoStore();
+
+function demoStore() {
+  const key = (b) => `banks-board-demo-${b.date}`;
+  return {
+    async load() {
+      const b = await (await fetch("demo-board.json", { cache: "no-store" })).json();
+      const saved = JSON.parse(localStorage.getItem(key(b)) || "{}");
+      for (const t of b.tasks) Object.assign(t, saved[t.id] || {});
+      b.me = localStorage.getItem("banks-board-me") || b.team[0]?.name || "";
+      return b;
+    },
+    async act(t) {
+      const all = JSON.parse(localStorage.getItem(key(state.board)) || "{}");
+      all[t.id] = { claimed_by: t.claimed_by, notes: t.notes, pinned: t.pinned, snoozed_until: t.snoozed_until, done: t.done };
+      localStorage.setItem(key(state.board), JSON.stringify(all));
+    },
+  };
+}
+
+function liveStore() {
+  // signed out (the 12-hour sign-in ran out): go through Microsoft sign-in and come back here
+  const signIn = (r) => {
+    if (r.status !== 401) return;
+    location.href = "/auth/login?next=" + encodeURIComponent(location.pathname + location.search);
+    throw new Error("Signing you in again.");
+  };
+  return {
+    async load() {
+      const r = await fetch(`${API}/board`, { credentials: "include", cache: "no-store" });
+      signIn(r);
+      if (!r.ok) throw new Error(`The board could not be loaded (${r.status}).`);
+      return r.json();
+    },
+    async act(t, action, extra = {}) {
+      const r = await fetch(`${API}/tasks/${encodeURIComponent(t.id)}`, {
+        method: "POST", credentials: "include", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action, ...extra }),
+      });
+      signIn(r);
+      const body = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(body?.error || `That change was not saved (${r.status}). Try again.`);
+      return body;   // the task's state as saved, with the Worker's own names and times
+    },
+  };
+}
+
+// ---------------- helpers ----------------
+const today = () => new Date().toISOString().slice(0, 10);
+const day0 = () => (state.board.demo ? state.board.date : today());   // "today" for snoozes: the demo keeps its own day
+const d = (s) => new Date(`${s}T12:00:00`);
+const dayName = (s) => d(s).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+const shortDay = (s) => d(s).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+const money = (n) => "£" + Math.round(n).toLocaleString("en-GB");
+const hours = (h) => (h < 1 ? `about ${Math.round(h * 60 / 5) * 5 || 5} min` : `about ${+h.toFixed(1)} h`);
+const initials = (n) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+const timeOf = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+function workingDaysUntil(s) {
+  let n = 0; const end = d(s); const x = d(state.board.date);
+  while (x < end) { x.setDate(x.getDate() + 1); if (x.getDay() % 6) n++; }
+  return n;
+}
+function addDays(s, n) { const x = d(s); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); }
+function nextMonday(s) { const x = d(s); x.setDate(x.getDate() + ((8 - x.getDay()) % 7 || 7)); return x.toISOString().slice(0, 10); }
+
+// Text with "[check]" marks (the agent was unsure, so the reader checks before relying on it)
+// and the task's jargon, which can be tapped or hovered for a plain-English meaning.
+let terms = [];   // [{term, meaning}] for the task open in the sheet, longest first
+function rich(el, text) {
+  el.replaceChildren();
+  const seen = new Set();
+  for (const part of String(text || "").split(/(\[check\])/)) {
+    if (part === "[check]") { const m = document.createElement("mark"); m.className = "check"; m.textContent = "check"; m.title = "The board was not sure of this. Check before relying on it."; el.append(m); }
+    else if (part) withTerms(el, part, seen);
+  }
+  return el;
+}
+function withTerms(el, text, seen) {
+  if (!terms.length) return el.append(text);
+  const esc = terms.map((w) => w.term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const re = new RegExp(`\\b(${esc.join("|")})\\b`, "gi");
+  let at = 0;
+  for (const m of text.matchAll(re)) {
+    const w = terms.find((x) => x.term.toLowerCase() === m[0].toLowerCase());
+    if (!w || seen.has(w.term)) continue;   // explain each word once per paragraph
+    seen.add(w.term);
+    el.append(text.slice(at, m.index));
+    const t = document.createElement("dfn"); t.className = "term"; t.tabIndex = 0;
+    const tip = document.createElement("span"); tip.className = "tip"; tip.setAttribute("role", "tooltip"); tip.textContent = w.meaning;
+    t.append(m[0], tip); el.append(t);
+    at = m.index + m[0].length;
+  }
+  el.append(text.slice(at));
+}
+const isSnoozed = (t) => t.snoozed_until && t.snoozed_until > day0() && !t.done;
+// Only https links are made clickable (job folders, emails); anything else is shown as plain text.
+const safeHref = (h) => { try { const u = new URL(h); return u.protocol === "https:" ? u.href : null; } catch { return null; } };
+
+
+// ---------------- small pieces ----------------
+const svg = icon;
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const task = (id) => state.board?.tasks.find((x) => x.id === id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+function fact(icon, text, cls) { const s = el("span", cls); s.innerHTML = svg(icon); s.append(text); return s; }
+function dueFact(t) {
+  if (!t.due) return null;
+  const w = workingDaysUntil(t.due);
+  return fact("due", w <= 0 ? `Overdue since ${shortDay(t.due)}` : `Due ${shortDay(t.due)}`, w <= 0 ? "late" : w <= 5 ? "soon" : "");
+}
+function greeting() { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; }
+function avatar(name) { const a = el("span", "avatar" + (name === state.me ? " me" : ""), initials(name)); a.setAttribute("aria-hidden", "true"); return a; }
+
+// ---------------- the list ----------------
+function order() {
+  const ts = state.board.tasks.slice();
+  if (!API) {   // demo: number the tasks by score. Live: the morning run's Rank, from the Worker, is the order
+    ts.sort((a, b) => b.score - a.score);
+    ts.forEach((t, i) => (t.rank = i + 1));
+  }
+  const rank = (t) => t.rank ?? Infinity;   // the morning order is fixed; pinning only lifts a task to the top
+  return ts.sort((a, b) => (!!a.done - !!b.done) || (b.pinned - a.pinned) || (rank(a) - rank(b) || 0));
+}
+
+function visible(t) {
+  if (isSnoozed(t) && !state.showSnoozed) return false;
+  if (state.filter === "open" && (t.claimed_by || t.done)) return false;
+  if (state.filter === "mine" && t.claimed_by !== state.me) return false;
+  if (state.filter === "done" && !t.done) return false;
+  if (state.q) {
+    const hay = [t.title, t.job_ref, t.client?.name, t.job, KIND[t.kind]].join(" ").toLowerCase();
+    if (!state.q.toLowerCase().split(/\s+/).every((w) => hay.includes(w))) return false;
+  }
+  return true;
+}
+
+let firstPaint = true;
+function render() {
+  const b = state.board, ts = order(), live = ts.filter((t) => !isSnoozed(t));
+  const teamH = b.team.reduce((s, p) => s + p.hours, 0);
+  const workH = live.reduce((s, t) => s + t.effort_h, 0);
+  const done = live.filter((t) => t.done).length;
+  const claimed = live.filter((t) => t.claimed_by && !t.done).length;
+  const mine = live.filter((t) => t.claimed_by === state.me && !t.done).length;
+
+  // hello and the ring
+  $("#hello-date").textContent = dayName(b.date);
+  $("#hello").textContent = `${greeting()}, ${state.me}.`;
+  $("#hello-sum").textContent = `${live.length} tasks on today's board, ${hours(workH)} of work, and the team has ${+teamH.toFixed(1)} hours. `
+    + (done === live.length && live.length ? "Everything is done." : mine ? `You have ${mine} claimed.` : "Claim one to get started.");
+  const pct = (n) => (live.length ? (n / live.length) * 100 : 0);
+  $(".ring-done").style.strokeDasharray = `${pct(done)} 100`;
+  $(".ring-claimed").style.strokeDasharray = `${pct(done + claimed)} 100`;
+  $("#ring-n").textContent = done;
+  $("#ring-of").textContent = `of ${live.length} done`;
+  $("#ring").title = `${done} done, ${claimed} claimed, ${live.length - done - claimed} not claimed yet`;
+  $("#me-avatar").textContent = initials(state.me || "?");
+
+  const stale = !b.demo && b.date !== today();
+  $("#stale").hidden = !stale;
+  if (stale) $("#stale").textContent = `This board was not refreshed this morning. It shows ${dayName(b.date)}'s list. Claims and notes still save.`;
+
+  const n = { all: live.length, open: live.filter((t) => !t.claimed_by && !t.done).length, mine: live.filter((t) => t.claimed_by === state.me).length, done };
+  for (const btn of $("#tabs").children) {
+    btn.replaceChildren(btn.dataset.label ||= btn.textContent.trim());
+    btn.append(el("span", "n", n[btn.dataset.f]));
+  }
+
+  // cards, moved only when their place changes (so focus and typing survive), then animated from where they were
+  const openL = $("#cards"), doneL = $("#cards-done"), before = new Map();
+  for (const [id, li] of els) if (li.isConnected) before.set(id, li.getBoundingClientRect().top);
+  const shown = ts.filter(visible), idx = new Map([[openL, 0], [doneL, 0]]);
+  shown.forEach((t, i) => {
+    const li = update(t), list = t.done ? doneL : openL, k = idx.get(list);
+    if (list.children[k] !== li) list.insertBefore(li, list.children[k] || null);
+    idx.set(list, k + 1);
+    if (firstPaint) li.style.setProperty("--i", i);
+  });
+  for (const [id, li] of els) if (!shown.some((t) => t.id === id)) li.remove();
+  $("#done-head").hidden = !doneL.children.length;
+
+  if (firstPaint) {
+    firstPaint = false;
+    if (!reduced()) { openL.classList.add("intro"); doneL.classList.add("intro"); setTimeout(() => { openL.classList.remove("intro"); doneL.classList.remove("intro"); }, 1400); }
+  } else if (!reduced()) {
+    for (const t of shown) {
+      const li = els.get(t.id), was = before.get(t.id);
+      if (was == null) { li.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" }); continue; }
+      const dy = was - li.getBoundingClientRect().top;
+      if (Math.abs(dy) > 1) li.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 360, easing: "cubic-bezier(.2,.8,.2,1)" });
+    }
+  }
+
+  const empty = $("#empty"), openShown = shown.filter((t) => !t.done).length;
+  const allDone = shown.length && !openShown && state.filter === "all" && !state.q;
+  empty.hidden = shown.length > 0 && !allDone;
+  empty.textContent = allDone ? "Everything on today's board is done. Nice work, team."
+    : state.q ? `Nothing on today's board matches "${state.q}".`
+    : state.filter === "mine" ? "You haven't claimed anything yet. Choose Claim on a task to take it."
+    : state.filter === "done" ? "Nothing is done yet today."
+    : state.filter === "open" ? "Every task on today's board has been claimed." : "There is nothing on today's board.";
+  const sn = ts.filter(isSnoozed).length, tog = $("#snoozed-toggle");
+  tog.hidden = !sn;
+  tog.textContent = state.showSnoozed ? "Hide snoozed tasks" : `Show ${sn} snoozed ${sn === 1 ? "task" : "tasks"}`;
+
+  if (state.open) { const t = task(state.open); t ? fillSheet(t) : closeSheet(); }
+}
+
+function build(t) {
+  const id = t.id, T = () => task(id) || t;   // the live board is reloaded every 30 s, so always look the task up again
+  const li = el("li", "card"); li.dataset.id = id;
+  const open = el("button", "card-open"); open.type = "button"; open.setAttribute("aria-haspopup", "dialog");
+  open.append(el("span", "card-top"), el("span", "card-title"), el("span", "card-foot"));
+  const who = el("div", "card-who");
+  const pin = el("button", "pin"); pin.type = "button"; pin.innerHTML = svg("star");
+  li.append(open, who, pin);
+  open.onclick = () => openSheet(id);
+  pin.onclick = () => act(T(), T().pinned ? "unpin" : "pin");
+  return li;
+}
+
+function update(t) {
+  let li = els.get(t.id);
+  if (!li) { li = build(t); els.set(t.id, li); }
+  const mine = t.claimed_by === state.me;
+  li.className = "card" + (t.pinned && !t.done ? " is-pinned" : "") + (t.done ? " is-done" : mine ? " is-mine" : "");
+
+  const top = $(".card-top", li); top.replaceChildren();
+  if (t.done) { const m = el("span", "done-mark"); m.innerHTML = svg("tick"); top.append(m); }
+  top.append(el("span", `tag t-${t.kind}`, KIND[t.kind] || t.kind));
+  if (t.rank != null) top.append(el("span", "rank", `#${t.rank}`));
+  if (t.value?.amount) {
+    const m = el("span", "money", money(t.value.amount));
+    m.append(el("small", null, t.value.estimated ? "estimate" : t.kind === "bill" ? "to bill" : "fee"));
+    m.title = t.value.basis ? `Where this figure comes from: ${t.value.basis}` : "";
+    top.append(m);
+  }
+  $(".card-title", li).textContent = t.title;
+  const foot = $(".card-foot", li); foot.replaceChildren(fact("client", t.client.name));
+  if (t.done) foot.append(fact("tick", `Done by ${t.done.by === state.me ? "you" : t.done.by} at ${timeOf(t.done.at)}`));
+  else { foot.append(fact("ref", t.job_ref)); const due = dueFact(t); if (due) foot.append(due); foot.append(fact("time", hours(t.effort_h))); }
+
+  const who = $(".card-who", li); who.replaceChildren();
+  if (!t.done && t.claimed_by) who.append(avatar(t.claimed_by), mine ? "You" : t.claimed_by);
+  else if (!t.done) {
+    const c = el("button", "claim-quick", "Claim"); c.type = "button";
+    c.setAttribute("aria-label", `Claim: ${t.title}`);
+    c.onclick = () => act(task(t.id) || t, "claim");
+    who.append(c);
+  }
+  const pin = $(".pin", li);
+  pin.hidden = !!t.done;
+  pin.innerHTML = svg(t.pinned ? "starFill" : "star");
+  pin.setAttribute("aria-pressed", !!t.pinned);
+  pin.setAttribute("aria-label", t.pinned ? `Unpin: ${t.title}` : `Pin to the top: ${t.title}`);
+  pin.title = t.pinned ? "Unpin" : "Pin to the top";
+  return li;
+}
+
+// ---------------- the sheet: one task, explained in full ----------------
+const sheet = $("#sheet");
+let closeTimer;
+const hashId = () => { const m = location.hash.match(/^#task=(.+)$/); return m ? decodeURIComponent(m[1]) : null; };
+
+function openSheet(id, push = true) {
+  const t = task(id); if (!t) return;
+  const was = state.open; state.open = id;
+  if (was !== id) { $("#s-done-form").hidden = true; $("#s-buttons").hidden = false; $("#s-snooze-menu").hidden = true; $("#s-note").value = ""; sheet.dataset.notes = ""; }
+  fillSheet(t);
+  clearTimeout(closeTimer); sheet.classList.remove("closing");   // reopened (Back, then Forward) while it was still closing
+  if (!sheet.open) sheet.showModal();
+  $(".s-body", sheet).scrollTop = 0;
+  const h = `#task=${encodeURIComponent(id)}`;
+  if (push && location.hash !== h) history.pushState({ task: id }, "", h);
+}
+
+function closeSheet(fromHistory = false) {
+  if (!sheet.open || sheet.classList.contains("closing")) { state.open = null; return; }
+  const id = state.open; state.open = null;
+  $("#s-snooze-menu").hidden = true;
+  const finish = () => { sheet.classList.remove("closing"); sheet.close(); els.get(id)?.querySelector(".card-open")?.focus({ preventScroll: true }); };
+  if (reduced()) finish(); else { sheet.classList.add("closing"); closeTimer = setTimeout(finish, 180); }
+  if (!fromHistory) {
+    if (history.state?.task) history.back();
+    else if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  }
+}
+
+function fillSheet(t) {
+  const mine = t.claimed_by === state.me;
+  const tag = $("#s-tag"); tag.className = `tag t-${t.kind}`; tag.textContent = KIND[t.kind] || t.kind;
+  $("#s-ref").textContent = t.rank != null ? `${t.job_ref}, number ${t.rank} on today's board` : t.job_ref;
+  $("#s-title").textContent = typeof t.detail === "string" && t.detail.trim() ? t.detail : t.title;   // the full line when the card title was cut short
+  const f = $("#s-facts"); f.replaceChildren(fact("client", t.client.name));
+  if (t.value?.amount) {
+    const v = fact("coin", `${money(t.value.amount)} ${t.kind === "bill" ? "to bill" : "of fees on this job"}${t.value.estimated ? " (estimate)" : ""}`);
+    if (t.value.basis) v.title = `Where this figure comes from: ${t.value.basis}`;
+    f.append(v);
+  }
+  const due = dueFact(t); if (due) f.append(due);
+  f.append(fact("time", hours(t.effort_h)));
+
+  terms = (t.words || []).slice().sort((a, b) => b.term.length - a.term.length);
+  rich($("#s-why"), t.why);
+  const about = [].concat(t.about_task || []);
+  $("#s-about-wrap").hidden = !about.length;
+  $("#s-about").replaceChildren(...about.map((p) => rich(el("p"), p)));
+  const need = t.you_need || [];
+  $("#s-need-wrap").hidden = !need.length;
+  $("#s-need").replaceChildren(...need.map((n) => { const li = el("li"); li.innerHTML = svg("need"); li.append(rich(el("span"), n)); return li; }));
+  $("#s-steps").replaceChildren(...t.steps.map(stepItem));
+  rich($("#s-goal"), t.done_looks_like);
+
+  // notes: a new one rises in, the rest stay still
+  const had = sheet.dataset.notes === "" ? t.notes.length : +sheet.dataset.notes;
+  $("#s-notes").replaceChildren(...t.notes.map((n, i) => {
+    const x = el("li", i >= had ? "new" : null);
+    const head = el("span", "who", n.by === state.me ? "You" : n.by);
+    const tm = el("time", null, timeOf(n.at)); tm.dateTime = n.at; head.append(tm);
+    x.append(avatar(n.by), head, el("span", null, n.text));
+    return x;
+  }));
+  sheet.dataset.notes = t.notes.length;
+
+  $("#s-client").textContent = t.client.name;
+  $("#s-client-about").textContent = [t.client.about, t.client.since ? `A client since ${t.client.since}.` : ""].filter(Boolean).join(" ");
+  const jobs = t.client.other_jobs || [];
+  $("#s-jobs").replaceChildren(...jobs.map((j) => el("li", null, j)));
+  $("#s-jobs").hidden = !jobs.length;
+  rich($("#s-job"), t.job);
+  $("#s-words-panel").hidden = !t.words?.length;
+  $("#s-words").replaceChildren(...(t.words || []).flatMap((w) => [el("dt", null, w.term), el("dd", null, w.meaning)]));
+  $("#s-links").replaceChildren(...(t.links || []).map((l) => {
+    const href = safeHref(l.href), a = el(href ? "a" : "span");
+    if (href) { a.href = href; a.target = "_blank"; a.rel = "noopener"; }
+    a.innerHTML = svg(l.kind === "card" ? "card" : l.kind === "mail" ? "mail" : "folder"); a.append(l.label); return a;
+  }));
+  const mail = $("#s-mail"); mail.replaceChildren(); mail.hidden = !t.email;
+  if (t.email) {
+    const head = el("p"); head.append(el("strong", null, `Latest email from ${t.email.from}`), ` on ${shortDay(t.email.date)}.`);
+    mail.append(head, el("p", null, t.email.summary));
+    const href = safeHref(t.email.href);
+    if (t.email.owner === state.me && href) { const a = el("a", null, "Open the email"); a.href = href; a.target = "_blank"; a.rel = "noopener"; mail.append(a); }
+    else mail.append(el("p", null, `It is in ${t.email.owner}'s mailbox, so only ${t.email.owner} can open it.`));
+  }
+  const ask = t.ask || "Luke";
+  $("#s-ask").textContent = ask === state.me ? "This is one of your jobs. If something is unclear, add a note so the team can help."
+    : `Ask ${ask}. Add a note here too, so the team can see the question and the answer.`;
+
+  // the action bar
+  const dl = $("#s-done-line"); dl.hidden = !t.done;
+  if (t.done) dl.textContent = `Done by ${t.done.by === state.me ? "you" : t.done.by} at ${timeOf(t.done.at)}: ${t.done.what}`;
+  const claim = $("#s-claim");
+  claim.hidden = !!t.done;
+  claim.textContent = mine ? "Unclaim" : t.claimed_by ? `Take over from ${t.claimed_by}` : "Claim this task";
+  claim.classList.toggle("is-mine", mine);
+  $("#s-done").textContent = t.done ? "Not done after all" : "Mark done";
+  $("#s-done").classList.toggle("btn-go", !t.done && mine);
+  $(".menu-wrap", sheet).hidden = !!t.done;
+  const pin = $("#s-pin"); pin.hidden = !!t.done;
+  pin.setAttribute("aria-pressed", !!t.pinned);
+  pin.textContent = t.pinned ? "Pinned to the top" : "Pin to the top";
+}
+
+// A step is either plain text, or {do, why, clicks: [...], check}: what to do, why it matters,
+// every click in order, and how you can tell it worked.
+function stepItem(s) {
+  const li = el("li");
+  if (typeof s === "string") return rich(li, s);
+  li.append(rich(el("p", "step-do"), s.do));
+  if (s.why) { const p = el("p", "step-why"); p.innerHTML = svg("why"); p.append(rich(el("span"), s.why)); li.append(p); }
+  if (s.clicks?.length) li.append(el("ol", "clicks")), li.lastChild.replaceChildren(...s.clicks.map((c) => rich(el("li"), c)));
+  if (s.check) { const p = el("p", "step-ok"); p.innerHTML = svg("ok"); p.append(rich(el("span"), s.check)); li.append(p); }
+  return li;
+}
+for (const s of document.querySelectorAll("[data-icon]")) s.outerHTML = icon(s.dataset.icon);
+
+const cur = () => task(state.open);
+$("#s-close").onclick = () => closeSheet();
+sheet.addEventListener("cancel", (e) => { e.preventDefault(); if (!$("#s-snooze-menu").hidden) { $("#s-snooze-menu").hidden = true; $("#s-snooze").setAttribute("aria-expanded", false); return; } closeSheet(); });
+sheet.addEventListener("click", (e) => {
+  if (e.target === sheet) return closeSheet();   // the dimmed backdrop
+  if (!e.target.closest(".menu-wrap")) { $("#s-snooze-menu").hidden = true; $("#s-snooze").setAttribute("aria-expanded", false); }
+});
+$("#s-claim").onclick = () => { const t = cur(); act(t, t.claimed_by === state.me ? "unclaim" : "claim"); };
+const showDoneForm = (on) => { $("#s-done-form").hidden = !on; $("#s-buttons").hidden = on; };
+$("#s-done").onclick = () => { const t = cur(); if (t.done) return act(t, "undone"); showDoneForm(true); $("#s-done-what").focus(); };
+$("#s-done-cancel").onclick = () => { showDoneForm(false); $("#s-done").focus(); };
+$("#s-done-form").onsubmit = (e) => {
+  e.preventDefault(); const what = $("#s-done-what").value.trim(); if (!what) return;
+  $("#s-done-what").value = ""; showDoneForm(false); act(cur(), "done", { what });
+};
+$("#s-snooze").onclick = () => { const m = $("#s-snooze-menu"); m.hidden = !m.hidden; $("#s-snooze").setAttribute("aria-expanded", !m.hidden); if (!m.hidden) m.querySelector("button").focus(); };
+for (const b of $("#s-snooze-menu").querySelectorAll("button")) b.onclick = () => {
+  $("#s-snooze-menu").hidden = true;
+  act(cur(), "snooze", { until: b.dataset.d === "mon" ? nextMonday(day0()) : addDays(day0(), 1) });
+};
+$("#s-snooze-date").onchange = (e) => { if (e.target.value) { $("#s-snooze-menu").hidden = true; act(cur(), "snooze", { until: e.target.value }); e.target.value = ""; } };
+$("#s-pin").onclick = () => { const t = cur(); act(t, t.pinned ? "unpin" : "pin"); };
+$("#s-note-form").onsubmit = (e) => { e.preventDefault(); const text = $("#s-note").value.trim(); if (!text) return; $("#s-note").value = ""; act(cur(), "note", { text }); };
+$("#s-note").onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("#s-note-form").requestSubmit(); };
+addEventListener("popstate", () => { const id = hashId(); id ? openSheet(id, false) : closeSheet(true); });
+
+// ---------------- actions ----------------
+const WORDS = { claim: "Claimed", unclaim: "Unclaimed", done: "Marked done", undone: "Marked not done", snooze: "Snoozed", pin: "Pinned to the top", unpin: "Unpinned", note: "Note added" };
+
+const UNDOABLE = ["claimed_by", "pinned", "snoozed_until", "done"];   // notes are never undone
+
+async function act(t, action, extra = {}) {
+  if (!t) return;
+  const prev = structuredClone({ claimed_by: t.claimed_by, notes: t.notes, pinned: t.pinned, snoozed_until: t.snoozed_until, done: t.done });
+  const now = new Date().toISOString();
+  if (action === "claim") t.claimed_by = state.me;
+  if (action === "unclaim") t.claimed_by = null;
+  if (action === "pin") t.pinned = true;
+  if (action === "unpin") t.pinned = false;
+  if (action === "note") t.notes = [...t.notes, { by: state.me, at: now, text: extra.text }];
+  if (action === "done") { t.done = { by: state.me, at: now, what: extra.what }; t.claimed_by ||= state.me; }
+  if (action === "undone") t.done = null;
+  if (action === "snooze") t.snoozed_until = extra.until;
+  if ((action === "done" || action === "snooze") && state.open === t.id) closeSheet();
+  const changed = UNDOABLE.filter((k) => JSON.stringify(prev[k] ?? null) !== JSON.stringify(t[k] ?? null));
+  render();
+  let saved;
+  try { saved = await store.act(t, action, { ...extra, by: state.me }); }
+  catch (err) { Object.assign(t, prev); render(); return toast(err.message); }
+  for (const k of changed) if (saved && k in saved) t[k] = saved[k];   // live: what the Worker saved, its times too
+  // Undo puts back only what this action changed, and only if nobody has changed those fields since.
+  const back = Object.fromEntries(changed.map((k) => [k, prev[k] ?? null]));
+  const expect = structuredClone(Object.fromEntries(changed.map((k) => [k, t[k] ?? null])));
+  const label = action === "snooze" ? `Snoozed until ${shortDay(extra.until)}` : WORDS[action];
+  toast(`${label}: ${t.title}`, action === "note" || !changed.length ? null : async () => {
+    Object.assign(t, back); render();
+    try { await store.act(t, "restore", { ...back, expect }); }
+    catch (err) { Object.assign(t, expect); render(); toast(err.message); }
+  });
+}
+
+let toastTimer;
+function toast(text, undo) {
+  const t = $("#toast"); $("#toast-text").textContent = text;
+  state.undo = undo || null; $("#toast-undo").hidden = !undo;
+  t.hidden = false; t.style.animation = "none"; t.offsetHeight; t.style.animation = "";
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 5000);
+}
+
+// ---------------- wiring ----------------
+async function load() {
+  try { state.board = await store.load(); }
+  catch (err) { $("#empty").hidden = false; $("#empty").textContent = err.message; return; }
+  state.me ||= state.board.me;
+  $("#demo").hidden = !state.board.demo;
+  const me = $("#me");
+  if (!me.options.length) {
+    me.append(...state.board.team.map((p) => new Option(p.name, p.name)));
+    me.disabled = !state.board.demo;   // live: who you are comes from your Microsoft sign-in
+  }
+  me.value = state.me;
+  render();
+}
+
+$("#me").onchange = (e) => {
+  state.me = e.target.value; localStorage.setItem("banks-board-me", state.me);
+  els.clear(); $("#cards").replaceChildren(); $("#cards-done").replaceChildren(); render();
+};
+$("#tabs").onclick = (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  state.filter = b.dataset.f;
+  for (const x of $("#tabs").children) x.setAttribute("aria-selected", x === b);
+  render();
+};
+$("#q").oninput = (e) => { state.q = e.target.value.trim(); render(); };
+$("#snoozed-toggle").onclick = () => { state.showSnoozed = !state.showSnoozed; render(); };
+$("#toast-undo").onclick = () => { $("#toast").hidden = true; state.undo?.(); };
+document.addEventListener("keydown", (e) => {
+  if (sheet.open) return;
+  if (e.target.matches("input, textarea, select")) { if (e.key === "Escape") e.target.blur(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const opens = [...document.querySelectorAll(".card-open")], i = opens.indexOf(document.activeElement);
+  if (e.key === "j") { e.preventDefault(); opens[Math.min(i + 1, opens.length - 1)]?.focus(); }
+  if (e.key === "k") { e.preventDefault(); opens[Math.max(i - 1, 0)]?.focus(); }
+  if (e.key === "/") { e.preventDefault(); $("#q").focus(); }
+});
+if (API) setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
+load().then(() => { const id = hashId(); if (id) openSheet(id, false); });

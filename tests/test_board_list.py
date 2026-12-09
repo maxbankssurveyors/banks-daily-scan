@@ -1,0 +1,231 @@
+"""Job board List checks against a fake SharePoint List: carry-over of claims, notes, pins and snoozes, the 7-day
+done rule, one board a day, and the Timeline rows. No network, made-up tasks.
+Run from the emailsync folder: python tests/test_board_list.py"""
+import sys, json, datetime as dt
+from pathlib import Path
+HERE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HERE))
+from shared import board_list as BL
+
+ok = True
+def check(name, cond):
+    global ok
+    print(("PASS " if cond else "FAIL ") + name); ok &= bool(cond)
+
+class Resp:
+    def __init__(self, body, code=200, headers=None): self._b, self.status_code, self.headers = body, code, headers or {}
+    def json(self): return self._b
+    def raise_for_status(self):
+        if self.status_code >= 400: raise RuntimeError(self.status_code)
+
+class FakeList:
+    """Just enough of Graph's list items API: paged read, create, update fields."""
+    def __init__(self): self.items, self.next, self.calls = {}, 1, []
+    def get(self, url, headers=None, params=None, timeout=None):
+        self.calls.append(("GET", url))
+        vals = [{"id": i, "eTag": f'"{i},1"', "fields": dict(f)} for i, f in self.items.items()]
+        if url.endswith("/items"):           # first page: one item, then a nextLink to the rest
+            return Resp({"value": vals[:1], "@odata.nextLink": "NEXT"} if len(vals) > 1 else {"value": vals})
+        return Resp({"value": vals[1:]})
+    def post(self, url, headers=None, json=None, timeout=None):
+        self.calls.append(("POST", url))
+        if any(f.get("TaskId") == json["fields"]["TaskId"] for f in self.items.values()):
+            return Resp({"error": "unique"}, 409)       # TaskId is a unique column, as in the real List
+        i = str(self.next); self.next += 1
+        self.items[i] = dict(json["fields"]); return Resp({"id": i})
+    def patch(self, url, headers=None, json=None, timeout=None):
+        self.calls.append(("PATCH", url)); i = url.split("/items/")[1].split("/")[0]
+        self.items[i].update(json); return Resp(json)
+    def by_task(self): return {f["TaskId"]: f for f in self.items.values()}
+
+def task(i, score, effort=0.25, kind="respond"):
+    return {"id": f"C9{i:02d}-1|{kind}|court", "job": f"C9{i:02d}-1", "task": f"Reply to the client on C9{i:02d}-1", "kind": kind,
+            "score": score, "effort": effort, "why": "waiting", "value": 1200, "estimated": True, "fee_basis": "median job",
+            "client": "Test Farm", "service": "Valuation", "due": dt.date(2027, 1, 20) if i == 1 else None}
+
+today = dt.date(2027, 1, 11)
+team = [{"name": "Ann", "hours": 2.0}]
+tasks = [task(i, 1000 - i) for i in range(1, 13)]           # 12 x 0.25 h = 3 h, more than the 2 h the team has
+fake = FakeList(); lst = BL.JobBoardList(lambda: "tok", "S", "L", fake)
+board = BL.publish(lst, tasks, today, team, log=lambda s: None)
+items = fake.by_task()
+check("board fills to the team's hours", len(board) == 8 and sum(t["effort"] for t in board) == 2.0)
+check("header written last, with the team", list(fake.items.values())[-1]["TaskId"] == BL.META
+      and json.loads(items[BL.META]["Task"])["team"] == team and items[BL.META]["BoardDate"] == "2027-01-11")
+page = json.loads(items[tasks[0]["id"]]["Task"])
+check("page shape: kind tag, value with its basis, due date", page["kind"] == "reply" and page["value"] == {"amount": 1200, "estimated": True, "basis": "median job"}
+      and page["due"] == "2027-01-20" and page["steps"] == [] and items[tasks[0]["id"]]["Rank"] == 1)
+pg = json.loads(BL.page_task(dict(tasks[0], person="Ann", detail="Open the portal and check it shows everything we sent")))
+check("page carries the suggested person and the card's whole line; why unchanged", pg["person"] == "Ann"
+      and pg["detail"].startswith("Open the portal") and pg["why"] == tasks[0]["why"] and page["person"] == "" and page["detail"] == "")
+check("only the run's own columns are written", not any(k in f for f in fake.items.values() for k in BL.STATE))
+
+n = len(fake.calls)
+check("one board a day: a second run writes nothing", BL.publish(lst, tasks, today, team, log=lambda s: None) is None
+      and all(c[0] == "GET" for c in fake.calls[n:]))
+
+# people use the page during the day (the Worker writes these columns)
+def set_state(tid, **f):
+    fake.items[next(i for i, x in fake.items.items() if x["TaskId"] == tid)].update(f)
+t = [x["id"] for x in tasks]
+set_state(t[0], Done=json.dumps({"by": "Ann", "at": "2027-01-11T10:00:00Z", "what": "rang them"}))
+set_state(t[1], SnoozedUntil="2027-01-13")
+set_state(t[2], ClaimedBy="Ann", Notes=json.dumps([{"by": "Ann", "at": "2027-01-11T09:30:00Z", "text": "left a message"}]))
+fake.items[str(fake.next)] = {"TaskId": tasks[11]["id"], "Pinned": True}; fake.next += 1   # a pinned task from an older board
+
+tomorrow = dt.date(2027, 1, 12)
+board2 = BL.publish(lst, tasks, tomorrow, team, log=lambda s: None)
+ids2 = [x["id"] for x in board2]
+items = fake.by_task()
+check("done today: off tomorrow's board", t[0] not in ids2)
+check("snoozed: off the board until its date", t[1] not in ids2)
+check("pinned goes first, even with a low score", ids2[0] == tasks[11]["id"] and items[tasks[11]["id"]]["Rank"] == 1)
+check("claims and notes carry over to the next day", t[2] in ids2 and items[t[2]]["ClaimedBy"] == "Ann" and "left a message" in items[t[2]]["Notes"])
+check("tasks not picked keep their old board date", items[t[1]]["BoardDate"] == "2027-01-11" and items[t[2]]["BoardDate"] == "2027-01-12")
+
+later = dt.date(2027, 1, 19)
+board3 = BL.publish(lst, tasks, later, team, log=lambda s: None)
+items = fake.by_task()
+notes = json.loads(items[t[0]]["Notes"])
+check("done 8 days ago but still open: back, with a note to check", t[0] in [x["id"] for x in board3] and items[t[0]]["Done"] == ""
+      and "Marked done on 2027-01-11 by Ann, but the master still shows it open: check." == notes[-1]["text"])
+check("snooze over: back on the board", t[1] in [x["id"] for x in board3])
+
+rows = BL.timeline_rows(fake.by_task(), "2027-01-11T00:00:00Z")
+check("done ticks and notes go to the Timeline; the board's own notes do not",
+      ("C901-1", "2027-01-11", "Board: done by Ann: rang them") not in rows      # cleared on the 19th, so no longer done
+      and ("C903-1", "2027-01-11", "Note by Ann: left a message") in rows and not any("Marked done" in r[2] for r in rows))
+check("team from the staff list: only people in that day", [p["name"] for p in BL.team_today(dt.date(2026, 12, 10), HERE / "config")] == ["Jessica", "Luke", "Josh"])
+big = dict(tasks[0])
+check("an over-long brief keeps the card", len(BL.page_task(big, {"steps": ["x" * 70000]})) < BL.TASK_JSON_MAX)
+
+# --- Graph busy: asked again, waiting as Retry-After says
+class Flaky(FakeList):
+    '''Answers 429 to the first read and 503 to the first create. One create goes through but its answer is lost
+    (504), so the retried create meets the unique TaskId (409) and must find the item and update it.'''
+    def __init__(self, lose):
+        super().__init__(); self.gets, self.posts, self.lose = 0, 0, lose
+    def get(self, url, **kw):
+        self.gets += 1
+        if self.gets == 1: self.calls.append(("GET", url)); return Resp({}, 429, {"Retry-After": "3"})
+        return super().get(url, **kw)
+    def post(self, url, **kw):
+        self.posts += 1
+        if self.posts == 1: self.calls.append(("POST", url)); return Resp({}, 503)
+        r = super().post(url, **kw)
+        if r.status_code == 200 and kw["json"]["fields"]["TaskId"] == self.lose: self.lose = None; return Resp({}, 504)
+        return r
+waits = []
+fl = Flaky(tasks[1]["id"]); lst2 = BL.JobBoardList(lambda: "tok", "S", "L", fl, sleep=waits.append)
+b = BL.publish(lst2, tasks[:2], today, team, log=lambda s: None)
+by = fl.by_task()
+check("Graph 429: waits as Retry-After says, then reads", waits[0] == 3.0)
+check("Graph 503 on a create: asked again after a short wait, item made once", 0 < waits[1] <= 60 and
+      sum(1 for f in fl.items.values() if f["TaskId"] == tasks[0]["id"]) == 1 and by[tasks[0]["id"]]["Rank"] == 1)
+check("a create that went through before a gateway timeout is found and updated, not doubled (409)",
+      sum(1 for f in fl.items.values() if f["TaskId"] == tasks[1]["id"]) == 1 and by[tasks[1]["id"]]["Rank"] == 2
+      and by[BL.META]["BoardDate"] == "2027-01-11")
+class Down(FakeList):
+    def get(self, url, **kw): self.calls.append(("GET", url)); return Resp({}, 503)
+dn, w2 = Down(), []
+try: BL.JobBoardList(lambda: "tok", "S", "L", dn, sleep=w2.append).read(); gave_up = False
+except RuntimeError: gave_up = True
+check("Graph down: 5 tries in all, then the step fails", gave_up and len(dn.calls) == BL.TRIES and len(w2) == BL.TRIES - 1)
+
+# --- one item per task id
+f3 = FakeList(); lst3 = BL.JobBoardList(lambda: "tok", "S", "L", f3)
+dup = dict(tasks[0], score=5.0, task="the same task, lower score")
+b = BL.publish(lst3, [dup] + tasks[:3], today, team, log=lambda s: None)
+check("a task id twice: one card, the better score, no 409", [t["id"] for t in b].count(tasks[0]["id"]) == 1
+      and sum(1 for f in f3.items.values() if f["TaskId"] == tasks[0]["id"]) == 1 and b[0]["score"] == tasks[0]["score"])
+ex = {}
+lst3.write(ex, "C999-1|admin|next", {"Rank": 1}); lst3.write(ex, "C999-1|admin|next", {"Rank": 2})
+check("a second write for a new id updates the item made by the first", [c[0] for c in f3.calls[-2:]] == ["POST", "PATCH"]
+      and f3.by_task()["C999-1|admin|next"]["Rank"] == 2)
+
+# --- weekends, pins and claims
+f4 = FakeList(); lst4 = BL.JobBoardList(lambda: "tok", "S", "L", f4)
+fri, sat = dt.date(2027, 1, 15), dt.date(2027, 1, 16)
+BL.publish(lst4, tasks, fri, team, log=lambda s: None)
+n4, said = len(f4.calls), []
+check("no one in today: nothing written, Friday's board stays up",
+      BL.publish(lst4, tasks, dt.date(2027, 1, 18), [], log=said.append) is None   # a weekday with no one in and all(c[0] == "GET" for c in f4.calls[n4:])
+      and f4.by_task()[BL.META]["BoardDate"] == "2027-01-15" and "no one in today" in said[-1])
+check("the board the List shows now (for the All tasks copy)", BL.on_board(lst4.last_read) == {t["id"] for t in tasks[:8]}
+      and BL.on_board({}) is None)
+big_pins = [dict(task(20 + i, 10 + i, effort=1.0), id=f"C92{i}-1|build|next") for i in range(3)]   # 3 h of pins, 2 h in
+ex5 = {t["id"]: {"Pinned": True} for t in big_pins}
+b5, _ = BL.pick(big_pins + tasks, ex5, today, 2.0)
+check("pins count their hours and stop at the team's hours, best first", [t["id"] for t in b5] == [big_pins[2]["id"], big_pins[1]["id"]])
+huge = dict(task(30, 50, effort=4.0), id="C930-1|build|next")
+b6, _ = BL.pick([huge, big_pins[0]] + tasks, {huge["id"]: {"Pinned": True}, big_pins[0]["id"]: {"Pinned": True}}, today, 2.0)
+check("pins alone over the hours: at least the top pin goes on", [t["id"] for t in b6] == [huge["id"]])
+ex7 = {tasks[11]["id"]: {"ClaimedBy": "Ann"}, tasks[10]["id"]: {"ClaimedBy": "Ben", "Done": json.dumps({"by": "Ben", "at": "2027-01-10T09:00:00Z"})},
+       tasks[9]["id"]: {"ClaimedBy": "Ann", "SnoozedUntil": "2027-01-20"}, big_pins[0]["id"]: {"Pinned": True}}
+b7, _ = BL.pick([big_pins[0]] + tasks, ex7, today, 2.0)
+ids7 = [t["id"] for t in b7]
+check("a claimed open task carries over after the pins, even with a low score", ids7[:2] == [big_pins[0]["id"], tasks[11]["id"]])
+check("claimed but done or snoozed: off the board", tasks[10]["id"] not in ids7 and tasks[9]["id"] not in ids7)
+check("pins and claims count in the hours", abs(sum(t["effort"] for t in b7) - 2.0) < 1e-6 and len(b7) == 5)
+
+# --- a done mark that can't be read never stops the board
+f8 = FakeList(); lst8 = BL.JobBoardList(lambda: "tok", "S", "L", f8)
+for i, d in enumerate(['"yes"', "not json", json.dumps({"by": "Ann", "at": "someday"}), json.dumps([1, 2])]):
+    f8.items[str(f8.next)] = {"TaskId": tasks[i]["id"], "Done": d, "Notes": json.dumps({"not": "a list"})}; f8.next += 1
+b8 = BL.publish(lst8, tasks, today, team, log=lambda s: None)
+by8 = f8.by_task()
+check("a done mark that isn't a dict, or has a bad date: cleared with a check note, board still built",
+      b8 is not None and all(by8[tasks[i]["id"]]["Done"] == "" and "check" in json.loads(by8[tasks[i]["id"]]["Notes"])[-1]["text"]
+                             for i in (0, 2, 3)) and tasks[0]["id"] in [t["id"] for t in b8])
+check("unreadable JSON in Done counts as not done",
+      by8[tasks[1]["id"]]["Done"] == "not json" and tasks[1]["id"] in [t["id"] for t in b8])
+
+# --- briefs: written once the board is picked, never on a run that writes nothing, never at the board's cost
+f9 = FakeList(); lst9 = BL.JobBoardList(lambda: "tok", "S", "L", f9); seen9 = []
+def briefs9(board):
+    seen9.append([t["id"] for t in board]); return {board[0]["id"]: {"steps": ["Open the job folder"], "id": "ignored"}}
+b9 = BL.publish(lst9, tasks, today, team, log=lambda s: None, brief_fn=briefs9)
+check("brief_fn called once, with the picked board; its brief is on the card",
+      seen9 == [[t["id"] for t in b9]] and json.loads(f9.by_task()[b9[0]["id"]]["Task"])["steps"] == ["Open the job folder"]
+      and json.loads(f9.by_task()[b9[0]["id"]]["Task"])["id"] == b9[0]["id"])
+check("second run the same day: no briefs written", BL.publish(lst9, tasks, today, team, log=lambda s: None, brief_fn=briefs9) is None
+      and len(seen9) == 1)
+check("no one in today: no briefs written", BL.publish(lst9, tasks, dt.date(2027, 1, 16), [], log=lambda s: None, brief_fn=briefs9) is None
+      and len(seen9) == 1)
+def broken(board): raise RuntimeError("Claude not signed in")
+f10 = FakeList(); said10 = []
+b10 = BL.publish(BL.JobBoardList(lambda: "tok", "S", "L", f10), tasks, today, team, log=said10.append, brief_fn=broken)
+check("brief writer fails: the board still goes up, without briefs", b10 and f10.by_task()[BL.META]["BoardDate"] == "2027-01-11"
+      and json.loads(f10.by_task()[b10[0]["id"]]["Task"])["steps"] == [] and any("briefs not written" in s for s in said10))
+
+fake_r = FakeList(); lst_r = BL.JobBoardList(lambda: "tok", "S", "L", fake_r)
+BL.publish(lst_r, tasks, today, [{"name": "Ann", "hours": 3.0}], log=lambda s: None)
+smaller = BL.publish(lst_r, tasks, today, [{"name": "Ann", "hours": 1.0}], force=True, log=lambda s: None)
+on_page = [k for k, f in fake_r.by_task().items() if k != BL.META and f.get("BoardDate") == today.isoformat()]
+check("a same-day rebuild with fewer hours takes the extra cards off", sorted(on_page) == sorted(t["id"] for t in smaller) and len(on_page) == 4)
+
+sat = dt.date(2027, 1, 16); n_sat = len(fake_r.calls)
+check("no board on a Saturday, even forced and with hours", BL.publish(lst_r, tasks, sat, [{"name": "Ann", "hours": 7.5}], force=True, log=lambda s: None) is None
+      and all(c[0] == "GET" for c in fake_r.calls[n_sat:]))
+
+# who does each card, never past their hours (Maxwell, 7 Dec 2026)
+_team = [{"name": "Jessica", "hours": 1.0, "role": "admin"}, {"name": "Luke", "hours": 0.5, "role": "surveying"},
+         {"name": "Josh", "hours": 1.0, "role": "surveying"}]
+_mk = lambda i, kind, eff, **kw: dict({"id": f"A{i}", "kind": kind, "effort": eff, "score": 100 - i, "cod": 1, "person": ""}, **kw)
+_board = [_mk(1, "admin", 0.5), _mk(2, "chase", 0.5), _mk(3, "bill", 0.5), _mk(4, "respond", 0.25, person="Luke"),
+          _mk(5, "build", 4.0), _mk(6, "review", 0.5)]
+_out, _left = BL.assign(_board, _team)
+_who = {t["id"]: t["person"] for t in _out}
+_used = {n: sum(float(t["effort"]) for t in _out if t["person"] == n) for n in ("Jessica", "Luke", "Josh")}
+check("admin to Jessica until her hours are used, then to a surveyor", _who.get("A1") == "Jessica" and _who.get("A2") == "Jessica"
+      and _who.get("A3") in ("Josh", "Luke"))
+check("a card naming Luke goes to Luke", _who.get("A4") == "Luke")
+check("a card bigger than anyone's hours left comes off", "A5" not in _who)
+check("no one is given more than their hours", all(_used[m["name"]] <= m["hours"] + 1e-9 for m in _team))
+check("a claimed card stays with its claimer", BL.assign([_mk(9, "admin", 0.25, claimed_by="Josh")], _team)[0][0]["person"] == "Josh")
+_more = [_mk(20 + i, "chase", 0.25) for i in range(10)]
+_full, _ = BL.assign([], _team, _more)
+check("free hours fill from the next tasks", abs(sum(float(t["effort"]) for t in _full) - 2.5) < 1e-9)
+
+print("ALL PASS" if ok else "SOME FAILED")
+sys.exit(0 if ok else 1)

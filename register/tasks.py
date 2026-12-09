@@ -1,0 +1,663 @@
+"""
+tasks.py - every open task on every Active job, ranked by shared/priority.py, and today's Job board.
+
+Where tasks come from (the master spreadsheet is the truth):
+- "Waiting on / whose court": us -> a reply owed (respond); them -> a chase once the chase cadence has passed.
+  The title names the person or body when the Jobs columns know it ("Ball in court (thread)", "Last inbound",
+  the card's "Waiting on (who + why)"), else "the client" / "the other side".
+- The job's next task, from the first of these that has one (source in the task id):
+  1. "staff": "Override: next action" on the Job cards tab;
+  2. "card": the job card's "Next action (specific)", first line, when "Last deep check" is within 14 days
+     and Confidence is not low ("1. Luke: Do this. (by 8 Dec 2026)" -> task "Do this", person Luke, due 8 Dec);
+  3. "next": the Rules chain's "Next action": raise a fee account (bill), write or draw something (build), send or
+     submit (admin), and so on. A step that only sets up the job ref or folder is skipped for a job already on the
+     master with a ref, and "Chase signed terms" is skipped when "Stages reached" shows it or a later step:
+     the chain's following step is used instead.
+- A Deadline, or a date in "Internal deadline", adds urgency to the job's next action.
+- Stale items become short check tasks instead of emergencies: a reply owed for more than 30 days,
+  a deadline passed more than 14 days ago, or a bill for a job Xero already shows as invoiced.
+- The client's last 3 years of billing counts once per client: on that client's highest-ranked reply.
+
+Invoices are read from the master's Invoices tab and, when given, from a Xero export (CSV). The master's tab
+is built from invoice files in the job folders and stops when the firm moved to Xero (May 2026).
+
+Dry-run on a copy of the master:
+    python -m register.tasks --master output/register/live.xlsx --out <copy.xlsx> [--xero invoices.csv] [--today 2026-12-07]
+"""
+import argparse
+import collections
+import csv
+import datetime as dt
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from shared import priority as P          # noqa: E402
+from register import fees as FEES         # noqa: E402
+
+CFG = ROOT / "config"
+JOBREF = re.compile(r"\bC?\s?(\d{1,3})\s?-\s?(\d{1,3})\b", re.I)
+ISO = re.compile(r"(\d{4}-\d{2}-\d{2})")
+VAT = 1.2
+TAB = "All tasks"
+COLS = ["Task id", "Job ref", "Client", "Task", "Kind", "Due", "Score £/h", "Cost of delay £/day", "Effort h",
+        "Why", "Source", "Status", "On today's board", "Person"]
+WIDTHS = [30, 9, 26, 60, 9, 11, 10, 12, 8, 90, 14, 10, 10, 10]
+TITLE_MAX = 72                     # a title stays short; a longer card line is kept whole in the task's "detail"
+CARD_FRESH_DAYS = 14               # a job card leads the next task when it was checked this recently
+
+
+def ref(s):
+    m = JOBREF.search(str(s or ""))
+    return f"C{int(m.group(1))}-{int(m.group(2))}" if m else None
+
+def day(v):
+    if isinstance(v, dt.datetime): return v.date()
+    if isinstance(v, dt.date): return v
+    m = ISO.search(str(v or ""))
+    try: return dt.date.fromisoformat(m.group(1)) if m else None
+    except ValueError: return None
+
+def num(v):
+    try: return float(v)
+    except (TypeError, ValueError): return FEES.money(v)
+
+
+# ---------------------------------------------------------------- reading
+def rows(wb, tab):
+    if tab not in wb.sheetnames: return []
+    it = wb[tab].iter_rows(values_only=True)
+    head = [str(h).strip() if h is not None else "" for h in next(it, [])]
+    return [dict(zip(head, r)) for r in it if any(v not in (None, "") for v in r)]
+
+def read_xero(path):
+    """Xero sales invoices export -> list of {job, date, net, total, number, status, due}."""
+    out = []
+    if not path or not Path(path).exists(): return out
+    with open(path, encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            out.append({"job": ref(r.get("reference")), "date": day(r.get("invoice_date")),
+                        "net": num(r.get("amount_net")) or 0.0, "total": num(r.get("amount_total")) or 0.0,
+                        "number": r.get("invoice_number"), "status": r.get("status"),
+                        "due": num(r.get("amount_due")) or 0.0})
+    return out
+
+def invoiced(master_invoices, xero):
+    """-> ({job: £ ex VAT billed}, {client ref: [(date, £ ex VAT)]}, {job: [xero invoices]}).
+    A Xero invoice that is also on the master (same job and total) is counted once."""
+    by_job, by_client, xj = collections.defaultdict(float), collections.defaultdict(list), collections.defaultdict(list)
+    seen = set()
+    for i in master_invoices:
+        j, tot = ref(i.get("Job ref")), num(i.get("Total £ (inc VAT)"))
+        if not j or not tot: continue
+        by_job[j] += tot / VAT
+        by_client[j.split("-")[0]].append((day(i.get("Date")), tot / VAT))
+        seen.add((j, round(tot)))
+    for x in xero:
+        if not x["job"]: continue
+        xj[x["job"]].append(x)
+        if (x["job"], round(x["total"])) in seen: continue
+        by_job[x["job"]] += x["net"]
+        by_client[x["job"].split("-")[0]].append((x["date"], x["net"]))
+    return by_job, by_client, xj
+
+def job_starts(timeline):
+    out = {}
+    for t in timeline:
+        j, d = ref(t.get("Job ref")), day(t.get("Date"))
+        if j and d and (j not in out or d < out[j]): out[j] = d
+    return out
+
+def cadences(cfg_dir=CFG):
+    with open(Path(cfg_dir) / "chase_cadence.csv", encoding="utf-8") as f:
+        return {r["role"].strip().lower(): float(r["days"]) for r in csv.DictReader(f)}
+
+def team_hours(today, cfg_dir=CFG):
+    key = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"][today.weekday()]
+    with open(Path(cfg_dir) / "staff.csv", encoding="utf-8") as f:
+        return sum(num(r.get(key)) or 0.0 for r in csv.DictReader(f))
+
+
+# ---------------------------------------------------------------- task kinds
+NEXT_KINDS = [
+    ("none", r"^(wait|await|monitor|receive decision|nothing)"),
+    ("bill", r"raise fee account|raise (the )?invoice|send (the )?invoice"),
+    ("chase", r"^chase"),
+    ("review", r"^(review|check)"),
+    ("build", r"\b(write|draft|draw|prepare|complete|do the|progress the work|inspect|measure|mark items|issue the report|produce)\b"),
+]
+
+def next_kind(text):
+    t = str(text or "").strip().lower()
+    if not t or t in ("-", "—"): return None
+    for kind, pat in NEXT_KINDS:
+        if re.search(pat, t): return kind
+    return "admin"
+
+def court(text):
+    """'us (reply owed to client)' -> ('us', 'client'); 'them (council)' -> ('them', 'council')."""
+    t = str(text or "").strip().lower()
+    m = re.match(r"(us|them)\b(?:\s*\((?:reply owed to )?([^)]*)\))?", t)
+    if m: return m.group(1), (m.group(2) or "other").strip().rstrip("?").strip() or "other"
+    if t in ("client", "others", "council", "rpa"): return "them", t
+    return None, None
+
+PARTY = {"client": "the client", "other": "the other side", "others": "the other side", "council": "the council",
+         "solicitor": "the solicitor", "rpa": "the RPA", "rpw": "the RPW", "utility": "the utility company",
+         "utility / developer": "the utility company or developer", "internal": "the team", "agent/surveyor": "the agent"}
+
+def party_name(p):
+    p = str(p or "").strip().rstrip("?").lower()
+    return PARTY.get(p, f"the {p}" if p else "the other side")
+
+def short(s, n=TITLE_MAX):
+    """One line, at most n characters: cut at the last clause (a comma, "and", "then", "so") that leaves at least
+    40 characters, else at a word, and marked with "…"."""
+    s = re.sub(r"\s+", " ", str(s or "")).strip()
+    if len(s) <= n: return s
+    head = s[:n - 1]
+    cuts = [m.start() for m in re.finditer(r",\s| and | then | so | – | - |; ", head) if m.start() >= 40]
+    cut = head[:cuts[-1]] if cuts else head.rsplit(" ", 1)[0]
+    return cut.rstrip(",;:-– ") + "…"
+
+def staff_names(cfg_dir=CFG):
+    try:
+        with open(Path(cfg_dir) / "staff.csv", encoding="utf-8") as f:
+            return {str(r.get("name") or "").strip().lower() for r in csv.DictReader(f)} - {""}
+    except OSError:
+        return set()
+
+
+# ---------------------------------------------------------------- who does it: by kind of work (Maxwell, 7 Dec 2026)
+# "Luke or Josh can do the surveying work, Jessica is the admin work." The role column of config/staff.csv says
+# who is which. Bills, admin, chases and checks are admin; replies, drafts, reviews and enquiries are surveying.
+ADMIN_KINDS = {"bill", "admin", "chase", "check"}
+
+def staff_roles(cfg_dir=CFG):
+    """{"admin": ["Jessica"], "surveying": ["Luke", "Josh"]} from config/staff.csv (names in file order)."""
+    out = {}
+    try:
+        with open(Path(cfg_dir) / "staff.csv", encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                name, role = str(r.get("name") or "").strip(), str(r.get("role") or "").strip().lower()
+                if name and role: out.setdefault(role, []).append(name)
+    except OSError:
+        pass
+    return out
+
+def who_does(kind, suggested, roles):
+    """The person (or "Luke or Josh") who should pick the task up. A name the card suggests is kept only when that
+    person does this kind of work; otherwise the role decides. Blank when the staff list has no roles."""
+    names = roles.get("admin" if kind in ADMIN_KINDS else "surveying") or []
+    first = str(suggested or "").strip().split(" ")[0].lower()
+    pick = next((n for n in names if n.lower() == first), None)
+    return pick or " or ".join(names)
+
+
+# ---------------------------------------------------------------- who: the person or body on the other side
+NOT_A_PERSON = re.compile(r"@|via monday|no-?reply|automated|notification|mailer|^(us|them|not known|unknown|none)$", re.I)
+
+def _role(role):
+    """'council (Ribble Valley)' -> ('council', 'Ribble Valley'); 'client?' -> ('client', '')."""
+    s = str(role or "").strip()
+    m = re.match(r"^(.*?)\s*\(([^)]*)\)\s*$", s)
+    base, place = (m.group(1), m.group(2).strip()) if m else (s, "")
+    return base.strip().rstrip("?").strip().lower(), place
+
+def _person(s, staff):
+    """A person's name fit for a title, or None (an email address, a system, or one of our own staff)."""
+    s = re.sub(r"\s+", " ", str(s or "")).strip().strip('"')
+    if not s or NOT_A_PERSON.search(s): return None
+    m = re.match(r"^([^,]+),\s*([^,]+)$", s)                 # "Tucker, Jane" -> "Jane Tucker"
+    if m: s = f"{m.group(2).strip()} {m.group(1).strip()}"
+    if s.split()[0].lower() in staff: return None
+    return s if len(s) <= 40 else None
+
+def _org(base, place):
+    if base == "council" and place: return place if re.search(r"council$", place, re.I) else f"{place} Council"
+    if base in ("rpa", "rpw"): return "the " + base.upper()
+    return None
+
+def _thread(text):
+    """'us (reply owed to council (Ribble Valley): Jane Tucker)' -> ('us', 'council (Ribble Valley)', 'Jane Tucker')."""
+    m = re.match(r"^\s*(us|them)\s*\((?:reply owed to )?(.*)\)\s*$", str(text or ""), re.I | re.S)
+    if not m: return None, "", ""
+    role, _, contact = m.group(2).partition(": ")
+    return m.group(1).lower(), role, contact
+
+CARD_PARTY = {"CLIENT": lambda b: b == "client", "COUNCIL": lambda b: b in ("council", "rpa", "rpw"),
+              "THIRD PARTY": lambda b: b not in ("client", "internal")}
+
+def _card_who(text, base):
+    """The card's "Waiting on (who + why)": 'COUNCIL – Ribble Valley Council: ...' -> 'Ribble Valley Council',
+    when its kind of party agrees with the court's. 'US' and 'UNCLEAR' name no one."""
+    m = re.match(r"^\s*([A-Z][A-Z ]*?)\s*[–-]\s*(.+?)(?::\s|$)", str(text or ""))
+    if not m or not CARD_PARTY.get(m.group(1).strip(), lambda b: False)(base): return None
+    who = re.sub(r"\s*\([^)]*\)", "", m.group(2).split(",")[0]).strip()
+    if not who or NOT_A_PERSON.search(who) or len(who) > 40 or who.lower().startswith(("not known", "ask ")): return None
+    return "the" + who[3:] if who.startswith("The ") else who
+
+def _label(person, org, base):
+    if person and org and org.lower().replace("the ", "") not in person.lower(): return f"{person} at {org}"
+    if person: return f"{person} (client)" if base == "client" else person
+    return org
+
+def who_for(job, side, party, staff, card_ok=False):
+    """Names for the other side of a reply or chase, best first, ending with the plain fallback ("the client",
+    "the other side"). From the Jobs columns "Ball in court (thread)", "Last inbound (date | from | role)" and, when
+    the card is fresh, the card's "Waiting on (who + why)" (first choice for a chase: it is the checked view of who
+    we wait on). A name is used only when its role agrees with the court's party."""
+    base = _role(party)[0]
+    person = org = None
+    tside, trole, contact = _thread(job.get("Ball in court (thread)"))
+    tb, place = _role(trole)
+    if tside == side and tb == base:
+        person, org = _person(contact, staff), _org(tb, place)
+    parts = [x.strip() for x in str(job.get("Last inbound (date | from | role)") or "").split("|")]
+    if len(parts) == 3 and _role(parts[2])[0] == base:
+        person = person or _person(parts[1], staff)
+        org = org or _org(*_role(parts[2]))
+    card = _card_who(job.get("Waiting on (who + why)"), base) if card_ok else None
+    card = _label(card, None, base) if card else None
+    names = ([card] if side == "them" and card else []) + [_label(person, org, base), person and _label(person, None, base), org, card,
+                                                         party_name(base)]
+    out = []
+    for n in names:
+        if n and n not in out: out.append(n)
+    return out
+
+def titled(make, names, n=TITLE_MAX):
+    """The first title, from the best name down, that fits in n characters."""
+    for nm in names:
+        if len(make(nm)) <= n: return make(nm)
+    return short(make(names[-1]), n)
+
+
+# ---------------------------------------------------------------- the job card's next action
+DUE_BY = re.compile(r"\s*\((?:by|do by|due)\s+([^)]+)\)\s*\.?\s*$", re.I)
+
+def date_words(s):
+    """'8 Dec 2026', '8 December 2026' or '2026-12-08' -> a date, else None."""
+    s = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", str(s or "").strip().rstrip("."))
+    for f in ("%d %b %Y", "%d %B %Y", "%Y-%m-%d", "%d/%m/%Y"):
+        try: return dt.datetime.strptime(s, f).date()
+        except ValueError: pass
+    return None
+
+def card_action(text):
+    """'1. Luke: Open the application. (by 8 Dec 2026)' -> ('Open the application', 'Luke', date(2026, 12, 8)),
+    from the first line. No name or no date -> None for it."""
+    line = next((l for l in str(text or "").splitlines() if l.strip()), "").strip()
+    line = re.sub(r"^(?:\d+\s*[.)]|[-•*])\s*", "", line)
+    due, m = None, DUE_BY.search(line)
+    if m: due, line = date_words(m.group(1)), line[:m.start()]
+    person, m = None, re.match(r"^([A-Z][\w'’.-]*(?:\s+(?:and\s+)?[A-Z][\w'’.-]*){0,2}):\s+(.+)$", line)
+    if m: person, line = m.group(1), m.group(2)
+    return line.strip().rstrip(".").strip(), person, due
+
+CARD_KINDS = [
+    ("none", r"^(wait|await|monitor|nothing|no action)\b"),
+    ("bill", r"^(raise|send|issue|prepare|draft)\b.*\b(fee account|invoice)"),
+    ("respond", r"^(reply|respond|email|e-mail|answer|write back)\b"),
+    ("chase", r"^(chase|follow up|remind)\b"),
+    ("build", r"^(draft|write|prepare|rewrite|draw|produce)\b"),
+    ("check", r"^check\b"),
+    ("review", r"^review\b"),
+]
+
+def card_kind(text):
+    """The kind of a card or staff action, from its first verb; anything else is admin."""
+    t = str(text or "").strip().lower()
+    if not t or t in ("-", "—"): return None
+    for kind, pat in CARD_KINDS:
+        if re.search(pat, t): return kind
+    return "admin"
+
+def card_fresh(job, today, days=CARD_FRESH_DAYS):
+    """The job card can lead the next task: checked within `days` of today and its Confidence is not low."""
+    d = day(job.get("Last deep check"))
+    if not d or (today - d).days > days: return False
+    return str(job.get("Confidence") or "").strip().lower() != "low"
+
+
+# ---------------------------------------------------------------- the Rules chain
+SETUP_STEP = re.compile(r"\bissue (a |the )?c-?ref\b|\b(create|set up|make) (the |a )?job folder\b", re.I)
+SIGNED_TERMS = re.compile(r"\bchase (the )?signed terms\b", re.I)
+
+def rules_chain(wb):
+    """{(service, step lower): (task no., following step)} from the Rules tab."""
+    out = {}
+    for r in rows(wb, "Rules"):
+        sv, step = str(r.get("Service (standard)") or "").strip(), str(r.get("Task (do this)") or "").strip()
+        if sv and step: out[(sv, step.lower())] = (num(r.get("Task no.")), str(r.get("Then next task") or "").strip())
+    return out
+
+def reached(job):
+    """Steps in "Stages reached (timeline)": 'A (2026-04-01) > B (2026-05-08)' -> ['a', 'b']."""
+    txt = str(job.get("Stages reached (timeline)") or "")
+    return [re.sub(r"\s*\(\d{4}-\d{2}-\d{2}\)\s*$", "", x).strip().lower() for x in txt.split(">") if x.strip()]
+
+def chain_step(step, service, chain, done):
+    """The Rules chain's next action, moved on past steps already done: one that only sets up the job ref or folder
+    (the job is on the master with a ref), and "Chase signed terms" once Stages reached (`done`) shows it or a later
+    step. -> the step to do, or None if the chain has nothing after it."""
+    seen = set()
+    while step and step.lower() not in seen:
+        seen.add(step.lower())
+        no = (chain.get((service, step.lower())) or (None,))[0]
+        later = step.lower() in done or (no is not None and any(
+            (chain.get((service, d)) or (None,))[0] is not None and chain[(service, d)][0] >= no for d in done))
+        if not (SETUP_STEP.search(step) or (SIGNED_TERMS.search(step) and later)): return step
+        step = (chain.get((service, step.lower())) or (None, None))[1]
+    return None
+
+def cadence_for(party, cad):
+    p = party.lower()
+    for k in (p, p.split(" ")[0], "agent/surveyor" if "agent" in p else "", "default"):
+        if k and k in cad: return cad[k]
+    return 14.0
+
+def due_from(job, service, today, policy):
+    """-> (due date, loss, label, stale?) from Deadline, else the dated part of Internal deadline."""
+    d = day(job.get("Deadline"))
+    if d: label, loss = "the agreed deadline", policy["loss_client_date"]
+    else:
+        txt = str(job.get("Internal deadline") or "")
+        if not txt or "backlog if no progress" in txt.lower(): return None
+        m = re.search(r"(deadline|target)(?: was)? (\d{4}-\d{2}-\d{2})", txt, re.I)
+        if not m: return None
+        d = day(m.group(2))
+        if "not evidenced" in txt.lower(): return d, 0, "the submission deadline", True
+        if m.group(1).lower() == "target": label, loss = "our internal target", policy["loss_internal"]
+        elif "submission" in txt.lower() and service.startswith("Grants"): label, loss = "the grant submission deadline", policy["loss_grant_round"]
+        else: label, loss = "the deadline", policy["loss_client_date"]
+    stale = (today - d).days > policy["stale_deadline_days"]
+    return d, loss, label, stale
+
+
+# ---------------------------------------------------------------- building tasks
+def _d(d): return f"{d.day} {d:%b %Y}" if d else "an unknown date"
+
+def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
+    """-> (tasks, fee estimates {job: (£, basis)}). Each task has id, job, client, task, kind, due, score,
+    cod, effort, why, source, person (the card's suggested person, or blank) and, when the title is cut, detail."""
+    pol = policy or P.policy_from_rules(rule_policy_rows(wb))
+    jobs, inv, tl, facts = rows(wb, "Jobs"), rows(wb, "Invoices"), rows(wb, "Timeline"), rows(wb, "Facts")
+    starts = job_starts(tl)
+    est = FEES.fee_columns(jobs, facts, starts, FEES.load_table(cfg_dir))
+    billed, by_client, xj = invoiced(inv, xero or [])
+    since = today - dt.timedelta(days=3 * 365)
+    client_value = {c: sum(v for d, v in xs if d and d >= since) for c, xs in by_client.items()}
+    cad, out = cadences(cfg_dir), []
+    staff, chain, roles = staff_names(cfg_dir), rules_chain(wb), staff_roles(cfg_dir)
+    cards = {ref(c.get("Job ref")): c for c in rows(wb, "Job cards")}
+
+    for j in jobs:
+        if str(j.get("Job status") or "").strip() != "Active": continue
+        jr = ref(j.get("Job ref"))
+        if not jr: continue
+        service = str(j.get("Service (standard)") or "").strip()
+        typed = FEES.money(j.get("Fee / value £"))
+        fee = typed if typed else (est.get(j.get("Job ref")) or (None,))[0] or 0.0
+        unbilled = max(fee - billed.get(jr, 0.0), 0.0)
+        base = {"job": jr, "client_ref": jr.split("-")[0], "client": j.get("Client (folder)") or "",
+                "service": service, "estimated": not typed, "fee": fee}
+        waited = num(j.get("Days since activity")) or 0.0
+        who, party = court(j.get("Waiting on / whose court"))
+        fresh = card_fresh(j, today)
+
+        # where the next task comes from: staff override, then a fresh job card, then the Rules chain
+        override = str((cards.get(jr) or {}).get("Override: next action") or "").strip()
+        person = cdue = None
+        if override:
+            src, (nxt, person, cdue) = "staff", card_action(override)
+            nk = card_kind(nxt)
+        elif fresh and str(j.get("Next action (specific)") or "").strip():
+            src, (nxt, person, cdue) = "card", card_action(j.get("Next action (specific)"))
+            nk = card_kind(nxt)
+        else:
+            src, nxt = "next", str(j.get("Next action") or "").strip()
+            if nxt: nxt = chain_step(nxt, service, chain, reached(j)) or ""
+            nk = next_kind(nxt)
+        extra = {"person": person or ""}
+        if len(nxt) > TITLE_MAX: extra["detail"] = nxt
+
+        def add(kind, text, source, **kw):
+            t = dict(base, kind=kind, task=text, source=source, id=f"{jr}|{kind}|{source}")
+            t.update(kw)
+            t.setdefault("value", unbilled)
+            t["person"] = who_does(kind, t.get("person"), roles)
+            t["effort"] = float(t.get("effort") or pol["effort"].get(kind, 0.25))
+            out.append(t)
+            return t
+
+        # 1. whose court
+        names = who_for(j, who, party, staff, fresh) if who else []
+        if who == "us":
+            if waited > pol["wait_cap_days"]:
+                add("check", titled(lambda n: f"Check a reply to {n} is still owed ({int(waited)} days)", names), "court",
+                    value=max(unbilled, fee), waited=waited, party=party,
+                    reason=f"No activity for {int(waited)} days, so this may be out of date")
+            else:
+                add("respond", titled(lambda n: f"Reply to {n}", names), "court", waited=waited, party=party)
+        elif who == "them":
+            c = cadence_for(party, cad)
+            if waited > c:
+                add("chase", titled(lambda n: f"Chase {n}: no reply in {int(waited)} days", names), "court",
+                    waited=waited, cadence=c, party=party)
+
+        # 2. the next task, with any due date: the job's deadline first, else the card's "(by ...)" date
+        dl = due_from(j, service, today, pol)
+        due_kw = {}
+        if dl and not dl[3]: due_kw = dict(due=dl[0], loss=dl[1], due_label=dl[2])
+        elif cdue: due_kw = dict(due=cdue, loss=pol.get("loss_card_target", pol["loss_internal"]), due_label="our target date")
+        if src == "next" and nk == "chase" and who == "them": nk = None   # the court chase above is the same task
+        if nk == "bill":
+            xs = sorted(xj.get(jr, []), key=lambda x: x["date"] or dt.date.min)
+            if xs:
+                x = xs[-1]
+                add("check", f"Check if Xero invoice {x['number']} already covers this fee", src, value=fee,
+                    reason=f"Xero has {x['number']} of {_d(x['date'])} for £{x['total']:,.2f}", **extra)
+            elif unbilled > 0:
+                add("bill", short(nxt) or "Raise fee account", src, **extra)
+            else:
+                add("check", "Check a fee account is still due", src, value=fee,
+                    reason="The fee on the master is already billed", **extra)
+        elif nk in ("respond", "chase") and src != "next":
+            # the card's own words for the reply or chase the court found: one task, not two
+            kw = {}
+            for t in [t for t in out if t["job"] == jr and t["source"] == "court"
+                      and (t["kind"] == nk or (nk == "respond" and t["kind"] == "check"))]:
+                out.remove(t)
+                kw.update({k: t[k] for k in ("waited", "party", "cadence") if k in t})
+            if nk == "chase": kw.setdefault("waited", waited); kw.setdefault("cadence", cadence_for(party or "client", cad))
+            else: kw.setdefault("waited", waited if who == "us" else 0)
+            kw.setdefault("party", party or "")
+            add(nk, short(nxt), src, **kw, **due_kw, **extra)
+        elif nk in ("build", "admin", "review", "chase", "check"):
+            kw = {"waited": waited, "cadence": cadence_for("client", cad)} if nk == "chase" else {}
+            add(nk, short(nxt), src, **kw, **due_kw, **extra)
+        elif dl and not dl[3]:
+            add("admin", f"Check the job is on track for {dl[2]} ({_d(dl[0])})", "deadline",
+                due=dl[0], loss=dl[1], due_label=dl[2])
+        if dl and dl[3]:
+            add("check", f"Confirm or update {dl[2]}: {_d(dl[0])} has passed", "deadline", value=fee,
+                reason=f"The date passed {(today - dl[0]).days} days ago")
+
+        # 3. no service: the fee estimate and the Rules chain need one
+        if not service:
+            add("check", "Set the service for this job (Service column on Jobs)", "service", value=fee,
+                reason="The fee estimate and the next steps need it")
+
+    # client value counts once: on the client's best reply-to-client task
+    for t in out: t["score"], t["why"] = P.priority(t, pol, today); t["cod"] = P.cost_of_delay(t, pol, today)[0]
+    best = {}
+    for t in out:
+        if t["kind"] == "respond" and t.get("party") == "client" and client_value.get(t["client_ref"]):
+            trial = dict(t, client_value=client_value[t["client_ref"]])
+            s = P.priority(trial, pol, today)[0]
+            if s > best.get(t["client_ref"], (None, -1))[1]: best[t["client_ref"]] = (t, s)
+    for c, (t, _) in best.items():
+        t["client_value"] = client_value[c]
+        t["score"], t["why"] = P.priority(t, pol, today); t["cod"] = P.cost_of_delay(t, pol, today)[0]
+    out.sort(key=lambda t: (-t["score"], t["id"]))
+    seen = set()                     # a job ref on two Active rows of the master: its best task of each id only
+    out = [t for t in out if not (t["id"] in seen or seen.add(t["id"]))]
+    return out, est
+
+def rule_policy_rows(wb):
+    """Rows of a 'Policy' / 'Value' table on the Rules tab, if one has been added. None yet."""
+    return [r for r in rows(wb, "Rules") if r.get("Policy") not in (None, "")]
+
+
+# ---------------------------------------------------------------- writing (to the open workbook; the caller saves)
+def write_all_tasks(wb, tasks, board_ids):
+    from openpyxl.styles import Alignment, Font, PatternFill
+    if TAB in wb.sheetnames: del wb[TAB]
+    ws = wb.create_sheet(TAB, index=wb.sheetnames.index("Jobs") + 1 if "Jobs" in wb.sheetnames else None)
+    grey, hf, hfill = PatternFill("solid", fgColor="EDEDED"), Font(name="Arial", bold=True, color="FFFFFF"), PatternFill("solid", fgColor="1F3864")
+    f = Font(name="Arial", size=10)
+    ws.append(COLS)
+    for i, c in enumerate(ws[1], 1):
+        c.font, c.fill = hf, hfill
+        ws.column_dimensions[c.column_letter].width = WIDTHS[i - 1]
+    for t in tasks:
+        ws.append([t["id"], t["job"], t["client"], t["task"], t["kind"], t.get("due"), round(t["score"]), round(t["cod"], 2),
+                   t["effort"], t["why"], t["source"], "open", "yes" if t["id"] in board_ids else "", t.get("person") or ""])
+    for row in ws.iter_rows(min_row=2):
+        for c in row: c.font, c.fill = f, grey
+        row[5].number_format = "dd/mm/yyyy"; row[6].number_format = "£#,##0"; row[7].number_format = "£#,##0.00"
+        row[9].alignment = Alignment(wrap_text=False)
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
+    return ws
+
+def write_fee_columns(wb, est):
+    """Fill the grey "Fee estimate £" and "Fee basis" columns on Jobs, after "Fee / value £". Rows with a typed
+    fee, or not Active, are left blank. Never touches a human column."""
+    from openpyxl.styles import Font, PatternFill
+    ws = wb["Jobs"]
+    head = [str(c.value).strip() if c.value is not None else "" for c in ws[1]]
+    if "Fee estimate £" not in head:
+        at = head.index("Fee / value £") + 2
+        ws.insert_cols(at, 2)
+        ws.cell(1, at, "Fee estimate £"); ws.cell(1, at + 1, "Fee basis")
+        for c in (ws.cell(1, at), ws.cell(1, at + 1)):
+            c.font, c.fill = Font(name="Arial", bold=True, color="FFFFFF"), PatternFill("solid", fgColor="1F3864")
+        ws.column_dimensions[ws.cell(1, at).column_letter].width = 12
+        ws.column_dimensions[ws.cell(1, at + 1).column_letter].width = 60
+        head = [str(c.value).strip() if c.value is not None else "" for c in ws[1]]
+    ce, cb, cr = head.index("Fee estimate £") + 1, head.index("Fee basis") + 1, head.index("Job ref") + 1
+    grey, f = PatternFill("solid", fgColor="EDEDED"), Font(name="Arial", size=10)
+    for r in range(2, ws.max_row + 1):
+        e = est.get(ws.cell(r, cr).value)
+        a, b = ws.cell(r, ce, e[0] if e else None), ws.cell(r, cb, e[1] if e else None)
+        for c in (a, b): c.fill, c.font = grey, f
+        a.number_format = "£#,##0"
+
+
+XERO_COPY = ROOT / "output" / "xero_invoices.csv"     # output/ is kept in the SharePoint state, never in git
+
+def xero_rows(export=None, settings_path=None, log=print, fetch=None, today=None):
+    """Invoices from an export if one is given; else today's copy (the daily run reads Xero in its own step,
+    `python -m shared.xero fetch`, before the state is saved); else read live (read only); else the last copy.
+    Returns [] when there is no Xero at all: the board is then built from the master alone.
+    How old a copy is comes from the time saved beside it (output/xero_fetched.txt), not the file's date: the
+    state's unzip re-dates every file. `today` is a UTC date (default today in UTC)."""
+    if export: return read_xero(export)
+    from shared import xero as X
+    today = today or dt.datetime.now(dt.timezone.utc).date()
+    read_at = X.fetched_at(XERO_COPY) if XERO_COPY.exists() else None
+    if read_at and read_at.date() == today:
+        log(f"Xero: using today's invoices (read {read_at:%H:%M} UTC)")
+        return read_xero(XERO_COPY)
+    try:
+        rows = (fetch or X.fetch)(X.settings(settings_path or ROOT / "settings.env"))
+        if rows is not None:
+            X.save_csv(rows, XERO_COPY)
+            log(f"Xero: {len(rows)} invoices read (read only)")
+            return rows
+        log("Xero: not set up (no XERO_CLIENT_ID in settings); invoices from the master only")
+    except Exception as e:
+        log(f"Xero: could not read invoices ({e})")
+    if XERO_COPY.exists():
+        read_at = X.fetched_at(XERO_COPY)
+        if read_at: log(f"Xero: using the last copy read, {(today - read_at.date()).days} days old (read {read_at:%Y-%m-%d %H:%M} UTC)")
+        else: log("Xero: using the last copy read; when it was read is not known")
+        return read_xero(XERO_COPY)
+    return []
+
+
+def publish_board(tasks, today, settings_path, force=False, wb=None):
+    """Write today's board to the 'Job board' List. -> the tasks on the page: today's new board, or, when nothing
+    was written (today's is already up, or no one is in today), the board the List shows now. None if there is no
+    List or it has never had a board."""
+    import msal
+    from shared import board_list as BL
+    cfg = {}
+    for line in Path(settings_path).read_text(encoding="utf-8", errors="replace").splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            k, v = line.split("=", 1); cfg[k.strip()] = v.strip()
+    board_ids = CFG / "board_list.env"            # the List's ids are not secret, so they live in config
+    if board_ids.exists():
+        for line in board_ids.read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1); cfg.setdefault(k.strip(), v.strip())
+    if not (cfg.get("BOARD_SITE_ID") and cfg.get("BOARD_LIST_ID")):
+        print("Job board: no List set up yet (BOARD_SITE_ID, BOARD_LIST_ID); board not published"); return None
+    app = msal.ConfidentialClientApplication(cfg["CLIENT_ID"], authority=f"https://login.microsoftonline.com/{cfg['TENANT_ID']}",
+                                             client_credential=cfg["CLIENT_SECRET"])
+    token = lambda: app.acquire_token_for_client(scopes=["https://graph.microsoft.com/.default"])["access_token"]  # msal caches it
+    lst = BL.JobBoardList(token, cfg["BOARD_SITE_ID"], cfg["BOARD_LIST_ID"])
+    from register import board_timeline
+    board_timeline.record(lst)                  # the team's done ticks and notes for the Timeline; never stops the board
+    def brief_fn(board):                        # the brief behind each card; only called for a board being written
+        from register import briefs as BR       # here, so a problem loading it only costs the briefs, never the board
+        return BR.write_briefs(board, wb, cap=BL.MAX_CARDS, workers=6)
+    board =BL.publish(lst, tasks, today, BL.team_today(today, CFG), force=force,
+                       brief_fn=brief_fn if wb is not None else None)
+    if board is not None: return board
+    shown = BL.on_board(lst.last_read)
+    return None if shown is None else [t for t in tasks if t["id"] in shown]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
+    ap.add_argument("--master", required=True)
+    ap.add_argument("--out", required=True, help="where to save the copy (never the live master; not saved with --publish)")
+    ap.add_argument("--xero", help="Xero sales invoices export (CSV). Without it, Xero is read live if settings.env has XERO_CLIENT_ID")
+    ap.add_argument("--settings", default=str(ROOT / "settings.env"))
+    ap.add_argument("--today", help="YYYY-MM-DD (default: today)")
+    ap.add_argument("--top", type=int, default=20)
+    ap.add_argument("--publish", action="store_true",
+                    help="also write today's board to the SharePoint 'Job board' List (needs BOARD_SITE_ID and BOARD_LIST_ID)")
+    ap.add_argument("--force", action="store_true", help="with --publish: rebuild today's board even if it is already up")
+    a = ap.parse_args(argv)
+    if Path(a.out).resolve() == Path(a.master).resolve(): sys.exit("--out must be a copy, not the master itself")
+    import openpyxl
+    today = dt.date.fromisoformat(a.today) if a.today else dt.date.today()
+    # --publish (the daily run): the board goes to the SharePoint List and the copy is deleted straight after, so the
+    # master is opened read only and no copy is saved. Without --publish the copy gets the All tasks tab and fee columns.
+    wb = openpyxl.load_workbook(a.master, read_only=a.publish)
+    tasks, est = build_tasks(wb, today, xero_rows(a.xero, a.settings))
+    for t in tasks:
+        if t.get("estimated") and t["job"] in est: t["fee_basis"] = est[t["job"]][1]
+    hours = team_hours(today)
+    board = publish_board(tasks, today, a.settings, a.force, wb=wb) if a.publish else None
+    if board is None: board = P.pick_board(tasks, hours)
+    if not a.publish:
+        write_all_tasks(wb, tasks, {t["id"] for t in board})
+        write_fee_columns(wb, est)
+        wb.save(a.out)
+    kinds = collections.Counter(t["kind"] for t in tasks)
+    print(f"{len(tasks)} tasks ({', '.join(f'{k} {n}' for k, n in kinds.most_common())}); "
+          f"{len(est)} fee estimates; board {len(board)} tasks, {sum(t['effort'] for t in board):.1f} of {hours:g} team hours "
+          f"({', '.join(f'{k} {n}' for k, n in collections.Counter(t['kind'] for t in board).most_common())})")
+    for i, t in enumerate(tasks[:a.top], 1):
+        print(f"{i:>2}. £{t['score']:>6,.0f}/h  {t['job']:<8} {t['kind']:<7} {t['task'][:70]}\n      {t['why']}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,39 @@
+# The desk Worker: serves the Job board page and its API at board.banks-surveyors.co.uk.
+# People sign in with their Microsoft 365 account through the Worker itself (no Cloudflare Access).
+# It reads and writes the SharePoint List "Job board". Not deployed yet: deploying needs Maxwell's OK.
+#
+# Secrets (never in git). Set each one with `wrangler secret put <NAME>` from desk/worker:
+#   TENANT_ID      the Microsoft 365 tenant id (the GUID, not the domain name)
+#   CLIENT_ID      the app registration's id. The same app signs people in and reads the List
+#                  (Lists.SelectedOperations.Selected on the one List only, no mail permissions)
+#   CLIENT_SECRET  the app registration's secret
+#   STAFF          JSON {"email": "Name"}, one entry per person who may use the board, for example
+#                  {"someone@example.com": "Ann"}. The names must match the names in the morning run's team.
+#                  Staff emails must never be in git.
+#   SESSION_KEY    at least 32 random characters, used to sign the sign-in cookies.
+#                  Make one with `openssl rand -base64 32`, or in PowerShell:
+#                  [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+#                  Changing it signs everyone out.
+#
+# In Entra (App registrations > the app > Authentication), add the Web redirect URI
+#   https://board.banks-surveyors.co.uk/auth/callback
+
+name = "banks-job-board"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = false      # no workers.dev address: the only way in is the custom domain
+preview_urls = false     # no version preview URLs either
+routes = [
+  { pattern = "board.banks-surveyors.co.uk", custom_domain = true },
+]
+
+[assets]
+directory = "../public"
+binding = "ASSETS"
+run_worker_first = true   # every request, the page and its files too, passes the sign-in check in the Worker
+
+[vars]
+# The SharePoint site id (host,site-guid,web-guid) and the "Job board" List id, from setup/create_board_list.py.
+# They must be ids: the app can only reach the one List, so it cannot look the site up by its path.
+SITE_ID = "bankssurveyors.sharepoint.com,ec348c44-e4c6-40a0-866a-669b177568f8,9706c6b0-4904-4551-8c40-cd0296e68f7c"
+LIST_ID = "4973de74-2165-49e1-b672-889f185baf7b"

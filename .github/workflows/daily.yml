@@ -1,0 +1,163 @@
+name: Daily register and job cards
+
+# Runs every morning at 06:17 GMT on GitHub's servers: no office PC needed. The firm works in GMT all year,
+# and GitHub's clock is UTC (= GMT), so there is no summer-time trigger. 06:17, not 06:00: GitHub delays schedules
+# set on the hour the most (the 06:00 run started about an hour or more late in early December 2026). It must stay at 06:00 or later,
+# because state_sync.py "due" only runs from 06:00. The 07:30 trigger is a safety net if GitHub delays or drops
+# the first run, or it fails; "due" stops it straight away if today is already done.
+# "Run workflow" on the Actions tab runs it by hand.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+    - cron: "30 7 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Run even if today's run is already done"
+        type: boolean
+        default: false
+      ai_cards:
+        description: "Most AI cards this run (0 = every job that changed)"
+        type: number
+        default: 0
+
+concurrency:
+  group: daily-run
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    # The repository is public, so its run logs are too: every step runs through ci_quiet.py, which keeps the
+    # output in output/ci_logs (saved to SharePoint with the state) and shows only "done" or "failed".
+    defaults:
+      run:
+        shell: python3 ci_quiet.py {0}
+    # A normal run takes about 25 min. Scheduled runs stop at 120 min (the scan and a card for every changed job,
+    # plus up to 60 min waiting for the master to be closed in Excel), so a stuck run can't use hours of Actions
+    # minutes. Manual runs keep 330 min for big job-card catch-ups.
+    timeout-minutes: ${{ github.event_name == 'schedule' && 120 || 330 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python packages
+        run: pip install -r requirements.txt
+
+      # OCR for scanned PDFs (readers.py runs pdftoppm + tesseract). Optional: without them scans just stay unread.
+      - name: Install OCR packages
+        continue-on-error: true
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr poppler-utils
+
+      - name: Self-test (no data, no network)
+        run: python tests/test_cards.py && python tests/test_evidence_upload.py && python tests/test_invoices.py
+
+      - name: Install Claude Code (writes the job cards on the firm's Claude plan)
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Settings from the SETTINGS_ENV and CLAUDE_CODE_OAUTH_TOKEN secrets
+        env:
+          SETTINGS_ENV: ${{ secrets.SETTINGS_ENV }}
+          CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          XERO_ENV: ${{ secrets.XERO_ENV }}
+          AI_CARDS: ${{ inputs.ai_cards || 0 }}
+        run: |
+          if [ -z "$SETTINGS_ENV" ]; then echo "The SETTINGS_ENV secret is missing (Settings > Secrets and variables > Actions)"; exit 1; fi
+          printf '%s\n' "$SETTINGS_ENV" > settings.env
+          # How many job cards Claude writes this run (0 = every job whose evidence changed; scheduled runs use 0). A later line in settings.env wins.
+          printf 'cards_ai_per_run=%s\n' "$(printf '%s' "$AI_CARDS" | tr -cd '0-9')" >> settings.env
+          # The token has its own secret; spaces and line breaks picked up when copying it are removed.
+          # A later line wins, so this replaces any token inside SETTINGS_ENV.
+          if [ -n "$CLAUDE_TOKEN" ]; then
+            CLEAN="$(printf '%s' "$CLAUDE_TOKEN" | tr -d '[:space:]')"
+            echo "::add-mask::$CLEAN"   # never shown in the log, even after cleaning
+            printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$CLEAN" >> settings.env
+          fi
+          # Xero (read only) has its own secret: the three lines printed by "python -m shared.xero signin".
+          # Only the first run uses its refresh token; later runs use the newer token kept in the state.
+          if [ -n "$XERO_ENV" ]; then
+            printf '%s\n' "$XERO_ENV" | tr -d '\r' | grep -E '^XERO_(CLIENT_ID|TENANT_ID|REFRESH_TOKEN)=' > xero.env || true
+            RT="$(grep '^XERO_REFRESH_TOKEN=' xero.env | cut -d= -f2-)"
+            if [ -n "$RT" ]; then echo "::add-mask::$RT"; fi
+            cat xero.env >> settings.env; rm -f xero.env
+          fi
+
+      - name: Check Claude sign-in (fails fast if the token is wrong)
+        run: |
+          TOKEN="$(grep '^CLAUDE_CODE_OAUTH_TOKEN=' settings.env | tail -1 | cut -d= -f2-)"
+          if [ -z "$TOKEN" ]; then echo "No Claude token: add the CLAUDE_CODE_OAUTH_TOKEN secret"; exit 1; fi
+          mkdir -p /tmp/claude-check && cd /tmp/claude-check
+          OUT="$(printf 'Reply with just: ok' | CLAUDE_CODE_OAUTH_TOKEN="$TOKEN" claude -p --model sonnet --effort medium --tools "" --strict-mcp-config --setting-sources "" --no-session-persistence 2>&1 || true)"
+          echo "Claude replied: $(printf '%s' "$OUT" | head -c 300)"
+          if [ "$(printf '%s' "$OUT" | tr -d '[:space:][:punct:]' | tr '[:upper:]' '[:lower:]')" = "ok" ]; then echo "Claude sign-in OK"
+          else echo "Claude sign-in FAILED: replace the CLAUDE_CODE_OAUTH_TOKEN secret (run 'claude setup-token')"; exit 1; fi
+
+      # Before the 66 MB state download: a state saved by a good run today (name ends _ok.zip) means today is done,
+      # so the 07:30 safety net stops here. Exit 3 = done; anything else (an error too) carries on to the usual check.
+      - name: Already done today? (before the state download)
+        id: early
+        run: |
+          rc=0
+          if [ "${{ inputs.force }}" != "true" ]; then python state_sync.py early || rc=$?; fi
+          if [ "$rc" = "3" ]; then echo "go=no" >> "$GITHUB_OUTPUT"; else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Restore yesterday's state from SharePoint
+        if: steps.early.outputs.go == 'yes'
+        run: python state_sync.py pull
+
+      - name: Is today's run due?
+        id: due
+        if: steps.early.outputs.go == 'yes'
+        run: |
+          if [ "${{ inputs.force }}" = "true" ] || python state_sync.py due; then echo "go=yes" >> "$GITHUB_OUTPUT"; else echo "go=no" >> "$GITHUB_OUTPUT"; fi
+
+      # Read only. Before the daily run: a job is Complete only once Xero shows its invoices fully paid
+      # (shared/paid.py). A failure never blocks the scan; it then uses the last copy, and with no copy at all no
+      # job is Complete. It must run before the state is saved, because Xero swaps the refresh token on every use.
+      - name: Read Xero invoices (read only; never blocks the scan)
+        if: steps.due.outputs.go == 'yes'
+        continue-on-error: true
+        run: python -m shared.xero fetch
+
+      - name: Daily run (reads changes, updates the master register in place, job cards)
+        id: daily
+        if: steps.due.outputs.go == 'yes'
+        run: python register/run_all.py
+
+      # Today's board to the SharePoint "Job board" List, from the master this run built (run_all.py leaves a copy,
+      # board_master.xlsx, because it removes new.xlsx after a good upload; the copy is deleted here and is never
+      # saved in the state). One board a day: the 07:30 run leaves a board that is already up, so claims made after
+      # 06:00 are kept. Before the state is saved, in case it has to read Xero itself. Never blocks the scan.
+      - name: Job board (today's ranked tasks; never blocks the scan)
+        id: board
+        if: ${{ !cancelled() && steps.due.outputs.go == 'yes' && steps.daily.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          # "Run workflow" with force ticked also rebuilds today's board (claims, notes, pins and snoozes are kept)
+          BOARD_FORCE: ${{ inputs.force && '--force' || '' }}
+        run: |
+          rc=0
+          python -m register.tasks --master output/register/board_master.xlsx --out output/register/board_copy.xlsx --top 0 --publish $BOARD_FORCE || rc=$?
+          rm -f output/register/board_master.xlsx output/register/board_copy.xlsx
+          exit $rc
+
+      # Saved even after a failed step: the scan only moves its position forward after a good scan, so nothing is
+      # skipped. A failed run is not marked as done, so the 07:30 UTC safety-net trigger tries again.
+      # RUN_OK only decides whether today is marked done: the state (scan position, Xero token) is saved either way.
+      # A failed Job board step also leaves today not done, so the 07:30 run tries the board again (and finds a board
+      # already up if it got that far). A skipped board step (the scan failed) is covered by the scan's own outcome.
+      - name: Save state to SharePoint for tomorrow
+        if: ${{ !cancelled() && steps.due.outputs.go == 'yes' }}
+        env:
+          RUN_OK: ${{ steps.daily.outcome == 'success' && steps.board.outcome != 'failure' }}
+        run: python state_sync.py push
+
+      - name: Remove settings
+        if: always()
+        run: rm -f settings.env
