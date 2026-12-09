@@ -15,7 +15,10 @@ Writes: output/files_index.csv (updated), output/job_timeline.csv, output/jobs_p
 Usage:  python daily_scan.py            (incremental)
         python daily_scan.py --full     (re-walk everything, then continue as incremental)
 """
-import csv, json, re, sys, time, collections, datetime as dt
+import csv, json, re, sys, time, collections, threading, datetime as dt
+from concurrent.futures import ThreadPoolExecutor
+CACHE_LOCK = threading.Lock()   # documents, fee accounts and call notes are downloaded several at once
+READ_PARALLEL = 8               # at once per kind (Microsoft allows about 4 per mailbox; files in SharePoint take more)
 from pathlib import Path
 from urllib.parse import quote
 import msal, requests, base64
@@ -241,7 +244,7 @@ def run():
                 cache[f"{path}@{modified}"] = cache[k]; return cache[k]
         b = get(f"{G}/drives/{DRIVE}/root:/{quote(base + '/' + path)}:/content", raw=True)
         t = text_from_bytes(name, b) if b else ""
-        cache[f"{path}@{modified}"] = t; cw.write(json.dumps([f"{path}@{modified}", t]) + "\n"); cw.flush()
+        with CACHE_LOCK: cache[f"{path}@{modified}"] = t; cw.write(json.dumps([f"{path}@{modified}", t]) + "\n"); cw.flush()
         return t
     def load_csv(p, keyf):
         d = {}
@@ -296,11 +299,14 @@ def run():
     to_read = [p for p in sorted(changed_paths) if files.get(p) and files[p]["ref"] and files[p]["name"].lower().endswith(READ) and int(files[p].get("size") or 0) <= 15_000_000]
     log(f"  {len(to_read)} documents to read ({sum(1 for p in to_read if any(k in cache for k in (f'{p}@{files[p]['modified']}', p, 'grant:' + p)))} already cached)")
     n_read = 0; n_fail = 0; t0 = time.time()
+    def read_doc(p):   # several at once (the downloads are the slow part); the texts are used in order below
+        try: return p, doc_text(CLIENTS_PATH, p, files[p]["name"], files[p]["modified"]), None
+        except Exception as e: return p, None, e
+    with ThreadPoolExecutor(max_workers=READ_PARALLEL) as pool_: doc_res = {p: (t, e) for p, t, e in pool_.map(read_doc, to_read)}
     for p in to_read:
         r = files[p]
-        try:
-            t = doc_text(CLIENTS_PATH, p, r["name"], r["modified"])
-        except Exception as e:
+        t, e = doc_res[p]
+        if e is not None:
             n_fail += 1; log(f"  skipped {r['name']}: {str(e)[:80]}"); continue
         n_read += 1
         if n_read % 100 == 0:
@@ -322,14 +328,20 @@ def run():
             if op and jr and (jr not in backgrounds or r["modified"] >= backgrounds[jr]["date"]):
                 backgrounds[jr] = dict(job_ref=jr, date=r["modified"], source=r["name"], opening=op[:400])
     log(f"  {len(changed_fees)} fee accounts to read")
+    def read_fee(p_it):   # several at once, as for the documents above
+        p, it = p_it; key_ = f"fee:{p}@{(it.get('lastModifiedDateTime') or '')[:10]}"
+        if key_ in cache: return p, cache[key_], None
+        try:
+            b = get(f"{G}/drives/{DRIVE}/items/{it['id']}/content", raw=True) if "id" in it else None
+            t = text_from_bytes(it["name"], b) if b else ""
+            with CACHE_LOCK: cache[key_] = t; cw.write(json.dumps([key_, t]) + "\n"); cw.flush()
+            return p, t, None
+        except Exception as e: return p, None, e
+    with ThreadPoolExecutor(max_workers=READ_PARALLEL) as pool_: fee_res = {p: (t, e) for p, t, e in pool_.map(read_fee, sorted(changed_fees.items()))}
     for n, (p, it) in enumerate(sorted(changed_fees.items()), 1):
         try:
-            key_ = f"fee:{p}@{(it.get('lastModifiedDateTime') or '')[:10]}"
-            if key_ in cache: t = cache[key_]
-            else:
-                b = get(f"{G}/drives/{DRIVE}/items/{it['id']}/content", raw=True) if "id" in it else None
-                t = text_from_bytes(it["name"], b) if b else ""
-                cache[key_] = t; cw.write(json.dumps([key_, t]) + "\n"); cw.flush()
+            t, e = fee_res[p]
+            if e is not None: raise e
             inv = parse_invoice(t) if t else None
             if inv:
                 row = dict(file=p, modified=(it.get("lastModifiedDateTime") or "")[:10], **{k: ("" if v is None else v) for k, v in inv.items()})
@@ -487,9 +499,12 @@ def run():
                 if "folder" in it: walk_calls(it["id"])
                 elif it["name"].lower().endswith(".md"): found[it["id"]] = it
         if croot: walk_calls(croot["id"])
-        for iid, it in found.items():
-            if calls_seen.get(iid) == it.get("eTag") and (CA.CALL_PREFIX + iid in store or not CA.NAME_RX.match(it["name"])): continue
-            raw_ = get(f"{G}/drives/{DRIVE}/items/{iid}/content", raw=True)
+        need_ = [iid for iid, it in found.items() if not (calls_seen.get(iid) == it.get("eTag") and (CA.CALL_PREFIX + iid in store or not CA.NAME_RX.match(it["name"])))]
+        with ThreadPoolExecutor(max_workers=READ_PARALLEL) as pool_:   # new or changed notes, several at once
+            got_ = dict(zip(need_, pool_.map(lambda i: get(f"{G}/drives/{DRIVE}/items/{i}/content", raw=True), need_)))
+        for iid in need_:
+            it = found[iid]
+            raw_ = got_[iid]
             if raw_ is None: calls_ok = False; continue   # tried again next run
             m_ = CA.to_message(iid, it["name"], raw_.decode("utf-8", "replace"), OWN, OWN_PHONES)
             if m_: store[m_["id"]] = m_; fetched_now.add(m_["id"]); n_new += 1

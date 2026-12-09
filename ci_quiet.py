@@ -21,15 +21,17 @@ def main(script):
             for p in old.iterdir(): p.unlink(missing_ok=True)
             old.rmdir()
     log = d / f"{now:%H%M%S}-{step}.log"
+    t0 = dt.datetime.now(dt.timezone.utc)
     with open(log, "w", encoding="utf-8", errors="replace") as f:
         rc = subprocess.run(["bash", "-e", script], stdout=f, stderr=subprocess.STDOUT).returncode
+    secs = int((dt.datetime.now(dt.timezone.utc) - t0).total_seconds()); took = f"{secs // 60}m {secs % 60}s"
     if rc == 0:
-        print("done")
+        print(f"done ({took})")
     else:   # the last line says why (an error type or our own exit message); emails and long numbers are hidden
         last = next((l for l in reversed(log.read_text(encoding="utf-8", errors="replace").splitlines()) if l.strip()), "")
         last = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<email>", last)
         last = re.sub(r"\d[\d ]{4,}\d", "<number>", last)[:200]
-        print(f"failed (exit {rc}): {last}")
+        print(f"failed (exit {rc}, {took}): {last}")
         print(f"Full log (if the state was saved): SharePoint state, output/ci_logs/{now:%Y-%m-%d}/{log.name}")
     return rc
 
