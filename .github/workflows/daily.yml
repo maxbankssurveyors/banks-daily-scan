@@ -36,19 +36,20 @@ jobs:
     defaults:
       run:
         shell: python3 ci_quiet.py {0}
-    # A normal run takes about 25 min. Scheduled runs stop at 195 min (up to 75 min waiting for the call transcripts, the scan and a card for every changed job,
+    # A normal run takes about 25 min. Scheduled runs stop at 355 min, GitHub's most (waiting for the call transcripts, the scan and a card for every changed job,
     # plus up to 60 min waiting for the master to be closed in Excel), so a stuck run can't use hours of Actions
     # minutes. Manual runs keep 330 min for big job-card catch-ups.
-    timeout-minutes: ${{ github.event_name == 'schedule' && 195 || 330 }}
+    timeout-minutes: ${{ github.event_name == 'schedule' && 355 || 330 }}
     steps:
       - uses: actions/checkout@v4
 
       # Today's call transcripts (05:41, other repo) finish first, so this scan places this morning's new calls.
-      # At most 75 min; manual runs only wait if a transcripts run is going right now.
+      # The scan never starts before they are done (a 4-hour safety limit only, for a stuck run); manual runs only wait
+      # if a transcripts run is going right now.
       - name: Wait for today's call transcripts
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          WAIT_MAX: ${{ github.event_name == 'schedule' && '75' || '30' }}
+          WAIT_MAX: ${{ github.event_name == 'schedule' && '240' || '240' }}
         run: python wait_for_transcripts.py
 
       - uses: actions/setup-python@v5

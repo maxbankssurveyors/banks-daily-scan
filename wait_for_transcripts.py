@@ -1,11 +1,12 @@
 """Before the daily scan: wait for today's call transcripts run (repo banks-call-transcripts, 05:41) to finish,
-so the scan reads and places this morning's new transcripts. Only reads GitHub's public run list; never fails the
-scan: after WAIT_MAX minutes, or if GitHub cannot be reached, the scan goes ahead with what is there."""
+however long it takes, so the scan reads and places this morning's new transcripts. Only reads GitHub's public run
+list; never fails the scan. It goes ahead without them only if no transcripts run has started by 09:00, a run is
+still going after WAIT_MAX minutes (stuck), or GitHub cannot be reached."""
 import datetime as dt, json, os, sys, time, urllib.request
 
 REPO = os.environ.get("TRANSCRIPTS_REPO", "maxbankssurveyors/banks-call-transcripts")
-WAIT_MAX = int(os.environ.get("WAIT_MAX", "75"))   # minutes
-START_BY = 9    # a run not even started by 09:00 GMT is not coming: go ahead
+WAIT_MAX = int(os.environ.get("WAIT_MAX", "240"))   # minutes: a safety limit for a stuck run only
+START_BY = 9    # no transcripts run even started by 09:00 GMT (GitHub dropped it): go ahead
 
 
 def runs_today():
