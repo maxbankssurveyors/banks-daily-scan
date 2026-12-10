@@ -69,7 +69,9 @@ def card_folder(dg):
     """The one job folder the card belongs in, or (None, reason)."""
     fs = dg["facts"]["job_folders"]
     if len(fs) == 1: return fs[0], ""
-    if not fs: return None, "no job folder in SharePoint – card kept on the register only"
+    if not fs:   # files kept loose in the client folder: the Context File goes there, named for the job
+        cf = dg["facts"].get("client_folder") or ""
+        return (cf, "") if cf else (None, "no job or client folder in SharePoint – card kept on the register only")
     name = (dg["facts"]["job_name"] or "").lower()
     hit = [f for f in fs if f.split("/")[-1].lower().split(" - ", 1)[-1] in name]
     return (hit[0], "") if len(hit) == 1 else (None, "two folders use this job number (" + " | ".join(fs) + ") – card kept on the register only")

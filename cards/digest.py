@@ -48,6 +48,9 @@ def body_text(body, n):
     body = re.sub(r"\[https?://[^\]]+\]|https?://\S+", "", body)
     return clip(body, n)
 
+JOB_DIR = re.compile(r"^(C\d{1,3}) ?- ?(\d{1,3})\b", re.I)   # a job's own folder: "C22-1 - Wind farm", "C22 - 1 Grant"
+CARD_STATUSES = ("Active", "To invoice", "Awaiting payment", "Payment not confirmed")
+
 def by_job(rs, key="job_ref"):
     g = collections.defaultdict(list)
     for r in rs:
@@ -69,7 +72,21 @@ class Sources:
         if not cards: _, cards = read_sheet(wb_new, "Job cards")
         self.cards = {norm_ref(str(r.get("Job ref") or "")): r for r in cards}
         self.progress = {r["job_ref"]: r for r in rows("jobs_progress.csv")}
-        self.files = by_job(rows("files_index.csv"))
+        fi = rows("files_index.csv")
+        self.files = by_job(fi)
+        # each client's own folder (the first part of its files' paths, most used first): where a job's Context File
+        # goes when the client keeps its files loose, with no folder for each job (66 live jobs, 10 Dec 2026)
+        dirs = collections.defaultdict(collections.Counter)
+        # every job that has its own folder ("C22 - Name/C22-1 - ...") in SharePoint gets a Context File, whatever its status
+        self.folder_refs = set()
+        for f in fi:
+            parts = (f.get("path") or "").split("/")
+            cr = (f.get("ref") or "").strip() or (norm_ref(f.get("job_ref") or "").split("-")[0] if f.get("job_ref") else "")
+            if cr and len(parts) >= 2 and parts[0].upper().startswith(cr.upper()): dirs[cr][parts[0]] += 1
+            if len(parts) >= 3:
+                m = JOB_DIR.match(parts[1])
+                if m: self.folder_refs.add(f"{m.group(1).upper()}-{int(m.group(2))}")
+        self.client_dirs = {c: n.most_common(1)[0][0] for c, n in dirs.items()}
         self.msgs = by_job(rows("messages_index.csv"))
         # phone calls the scan tied to a client but not to one job (calls.py): shown on each of that client's cards
         # as client context, marked so, never as the job's own evidence
@@ -177,10 +194,12 @@ class Sources:
         self.load_attachment_texts([a["key"] for ref in refs for a in self.job_attachments(ref)])
 
     def card_candidates(self):
-        """Live jobs that get a card every morning: Job status "Active" on the master register's Jobs tab.
-        The master is the source of truth for what is live, not monday's Stage (Maxwell, 3 Dec 2026).
-        A job that stops being Active keeps its last card on the Job cards tab; it is just no longer refreshed."""
-        return sorted(ref for ref, rs in self.jobs.items() if ref and any(str(x.get("Job status") or "") == "Active" for x in rs))
+        """Jobs that get a Context File: every job that is Active or still owed money on the master register's Jobs tab
+        (the master is the source of truth for what is live, not monday's Stage: Maxwell, 3 Dec 2026), plus every job
+        with its own folder in SharePoint, whatever its status (Maxwell, 10 Dec 2026). A file is only rewritten when the
+        job's evidence changes, so a dormant job costs one AI call and then comes from the cache."""
+        live = {ref for ref, rs in self.jobs.items() if ref and any(str(x.get("Job status") or "") in CARD_STATUSES for x in rs)}
+        return sorted(live | self.folder_refs)
 
     def priority(self, ref):
         try: return float(self.jobs[ref][0].get("Priority score") or 0)
@@ -213,6 +232,7 @@ def build(src, ref, today):
     mcols = mi.get("column_values") or {}
     files = [f for f in src.files.get(ref, []) if not CARD_FILE_RE.match(f.get("name") or "")]
     folders = sorted({"/".join(f["path"].split("/")[:2]) for f in files if f["path"].count("/") >= 2})
+    client_folder = src.client_dirs.get(cref) or str(cl.get("Folder name (SharePoint)") or "").strip()
     refs_seen = collections.OrderedDict()
     own_inv = {str(i.get("invoice_no") or "").upper().replace("INV-", "").lstrip("0") for i in src.invoices.get(ref, [])}
     for r in sorted(src.refs.get(ref, []), key=lambda r: r.get("date") or ""):
@@ -241,7 +261,7 @@ def build(src, ref, today):
         "client_type": str(cl.get("Client type (guess)") or ""), "client_enterprise": str(cl.get("Enterprise (from files)") or ""),
         "client_land": str(cl.get("Land area (from files)") or ""), "client_tenure": str(cl.get("Tenure (from files)") or ""),
         "client_total_invoiced": cl.get("Total invoiced £") or "", "client_last_invoice": str(cl.get("Last invoice") or ""),
-        "job_folders": folders, "duplicate_folders": src.dupes.get(ref, ""),
+        "job_folders": folders, "client_folder": client_folder, "duplicate_folders": src.dupes.get(ref, ""),
         "references": [f"{t}: {v}" for (t, v) in refs_seen][:12],
         "related_jobs": [f"{k} – {str((src.jobs[k][0]).get('Instruction name') or '')} – {str(src.jobs[k][0].get('Service (standard)') or '')} – "
                          f"{str(src.jobs[k][0].get('Job status') or '')} – started {str(d(src.jobs[k][0].get('Created')) or 'not known')}"
