@@ -81,6 +81,9 @@ jobs:
           printf '%s\n' "$SETTINGS_ENV" > settings.env
           # How many job cards Claude writes this run (0 = every job whose evidence changed; scheduled runs use 0). A later line in settings.env wins.
           printf 'cards_ai_per_run=%s\n' "$(printf '%s' "$AI_CARDS" | tr -cd '0-9')" >> settings.env
+          # The daily run saves the master and the Context Files to SharePoint (as the old private repo did). The
+          # settings.env pasted into the secret is a PC copy with WRITE_TO_SHAREPOINT=no, so 9-10 Dec 2026 ran dry.
+          printf 'WRITE_TO_SHAREPOINT=yes\nWRITE_CARDS_TO_SHAREPOINT=yes\n' >> settings.env
           # The token has its own secret; spaces and line breaks picked up when copying it are removed.
           # A later line wins, so this replaces any token inside SETTINGS_ENV.
           if [ -n "$CLAUDE_TOKEN" ]; then
