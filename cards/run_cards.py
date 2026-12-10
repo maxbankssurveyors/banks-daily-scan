@@ -40,6 +40,15 @@ def current_format(row):
     """True when this Job cards row holds an AI card in today's format (its evidence hash starts 'v2-')."""
     return str((row or {}).get("Evidence hash") or "").startswith(f"v{digest.CARD_FORMAT}-")
 
+RULES_DATE = dt.date(2026, 12, 11)   # files written before this (to 10 Dec 2026) predate the tighter wording rules (no codes or initials, no staff named in the next step)
+
+def wording_redo(row):
+    """True for a Context File written before RULES_DATE whose checks flagged its wording: it is rewritten once under
+    the tighter rules. One written on or after that date is never forced again (no daily loop)."""
+    row = row or {}
+    when = d(row.get("Card updated"))
+    return bool(when and when < RULES_DATE and current_format(row) and "wording:" in str(row.get("Checks") or ""))
+
 def old_hash(row):
     """True for an AI card in today's format whose evidence hash was taken the old way (whole facts dict, before 8 Dec
     2026: "v2-" + hex, no "k"). Such a hash can never match again, so without the switch below every card is rewritten."""
@@ -89,6 +98,8 @@ def cards_step(new_xlsx, live_xlsx, cfg, log, only_refs=None, force=False, today
     src.preload(refs)
     digests = {r: digest.build(src, r, today) for r in refs}
     dirty = [r for r in refs if force or str((live_cards.get(r) or {}).get("Evidence hash") or "") != digests[r]["hash"]]
+    redo = {r for r in refs if wording_redo(live_cards.get(r))}   # flagged before the tighter rules: rewrite once
+    dirty += [r for r in sorted(redo) if r not in dirty]
     # One-off switch to the evidence-only hash (8 Dec 2026): a current-format AI card with an old-style hash and no
     # evidence dated since it was written keeps its text and just takes the new hash, instead of every card being
     # rewritten once. Any card with new evidence (or a staff override or note) is rewritten as usual.
@@ -101,7 +112,7 @@ def cards_step(new_xlsx, live_xlsx, cfg, log, only_refs=None, force=False, today
     # cache: a card already made for exactly this evidence (an earlier run that could not save, or a retry after someone
     # saved the register) costs nothing, so every cached card is used and does not count towards the daily limit
     cache = WORK / "ai_cache"; cache.mkdir(exist_ok=True)
-    cards = {r: load_json(cache / f"{r}-{digests[r]['hash']}.json") for r in dirty if (cache / f"{r}-{digests[r]['hash']}.json").exists()}
+    cards = {r: load_json(cache / f"{r}-{digests[r]['hash']}.json") for r in dirty if r not in redo and (cache / f"{r}-{digests[r]['hash']}.json").exists()}
     uncached = [r for r in dirty if r not in cards]
     todo, waiting = uncached[:limit], uncached[limit:]
     (WORK / "digest").mkdir(exist_ok=True)

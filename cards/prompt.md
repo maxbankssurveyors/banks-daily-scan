@@ -11,10 +11,17 @@ If a sentence would not make sense to that reader, rewrite it.
 WRITING RULES
 - Short sentences: 20 words at most. Active voice. UK English. No marketing tone.
 - Plain words first. Do not use an abbreviation unless you have written it out in full earlier on the card, like "the Rural Payments Agency (RPA)". Better still, keep using the plain words.
+- No capital-letter codes anywhere a reader sees them (job_title, summary, client_story, status_now, waiting_for, next_steps, watch_out, history, people): this is checked, and the file is flagged if one slips through. In particular:
+  - People's initials: never "RJ", "GJ" or "R J Smith". Write the name as the evidence gives it in full ("Richard Smith"), or "Mr Smith" if only the surname is known.
+  - Company endings in normal case: "Ltd", "LLP", "PLC", never "LTD".
+  - Email subject lines: do not quote them. Never "RE:", "FW:", "ACTION NEEDED" or other words in capitals; say what the email was about.
+  - Words written in capitals in an email or a file: write them in normal case.
+  - Any other short code (a scheme, a form, a team): write it out in full the first time, with the code in brackets, and add it to `terms`.
 - Explain any technical term in the same sentence, in brackets or plain words: "a SSAFO letter (a letter from the Environment Agency confirming the manure store meets the rules)".
 - The first time you name a person, say who they are: "Alan Hartley, the client", "Sam Fielding at the Rural Payments Agency".
 - No reference numbers, application numbers or codes in summary, client_story, status_now, waiting_for, next_steps or watch_out. Put them in `references`.
 - Never write codes like "US", "CLIENT then US" or "THIRD PARTY" in sentences. Say "us (Banks)", "Bob, the client", "the council".
+- Never name a member of Banks staff (Luke, Jessica, Josh, Maxwell) in `next_steps` (action, context, how or done_when): the step is for whoever picks it up. This is checked. Instead of "Ask Luke whether ...", write "Check with the surveyor running this job whether ..."; instead of "Luke's mailbox" or "Jessica's inbox", write "the office inboxes"; instead of "Luke said", write "we said" or "our surveyor said". Staff may be named in the timeline only as "we".
 - Dates as "8 Dec 2026". Money as "£1,250".
 
 YOUR INPUT

@@ -419,8 +419,9 @@ def card_flow(row, client):
     conf = str(row.get("Confidence") or "").lower()
     out += [Spacer(1, 12), _x(f"Written {uk(today)} from the job's emails, calls, files and Monday.com. {CONFIDENCE.get(conf, '')} "
                               "To correct it, type in the yellow columns of the Job cards tab on the master spreadsheet.", "small")]
-    if row.get("Checks"):
-        out += [Spacer(1, 3), Paragraph("<b>Points for staff to double-check:</b> " + _e("; ".join(_lines(row["Checks"]))), X["small"])]
+    real_checks = [l for l in _lines(row.get("Checks")) if not l.startswith("wording:")]
+    if real_checks:
+        out += [Spacer(1, 3), Paragraph("<b>Points for staff to double-check:</b> " + _e("; ".join(real_checks)), X["small"])]
     return out
 
 

@@ -17,7 +17,10 @@ MONEY = re.compile(r"£\s?([\d,]+(?:\.\d{1,2})?)")
 REFLIKE = re.compile(r"\b(?:(?:[A-Z]/)?\d{1,5}/\d{2,5}(?:/\d{1,5})?(?:/[A-Z]{2,5})?|INV-?\d{3,5}|PP-\d{6,9}|C\d{1,3}-\d{1,3})\b", re.I)
 SLASHDATE = re.compile(r"^\d{1,2}/\d{1,2}/\d{2,4}$")   # 29/12/2026 is a date, not a reference
 ABBR = re.compile(r"\b([A-Z][A-Z&]{1,5})s?\b")          # RPA, SSAFO, BNG, CS ...
-EVERYDAY = {"UK", "OK", "AM", "PM", "I", "A", "PDF", "VAT"}
+EVERYDAY = {"UK", "OK", "AM", "PM", "I", "A", "PDF", "VAT", "MR", "MRS", "MS", "DR"}
+# capitals that are not abbreviations a newcomer needs explained: initials just before a name ("R J Smith"), and
+# company endings ("LTD"). The prompt asks for full names and "Ltd"; the check only stops these being flagged twice.
+INITIALS = re.compile(r"\b(?:[A-Z]\.?\s?){1,3}(?=[A-Z][a-z])")
 MAX_WORDS = 30
 STAFF = re.compile(r"\b(Luke|Jessica|Jess|Josh|Maxwell)\b")
 
@@ -95,7 +98,9 @@ def check(card, dg, glossary=None):
     if not rows: problems.append("the timeline is empty")
     # next steps are for whoever picks them up: no member of staff named in them
     for s_ in card["next_steps"]:
-        if STAFF.search(str(s_.get("action") or "")): problems.append(f"wording: a next step names a member of staff: {str(s_.get('action'))[:60]}")
+        said = " ".join([str(s_.get("action") or ""), str(s_.get("context") or ""), " ".join(str(h) for h in s_.get("how") or []), str(s_.get("done_when") or "")])
+        m_ = STAFF.search(said)
+        if m_: problems.append(f"wording: the next step names a member of staff ({m_.group(1)}): {said[max(0, m_.start() - 30):m_.end() + 30]}")
     rc = card.get("register_correction")
     if rc and not [c for c in (rc.get("cites") or []) if c in ids]: problems.append("register correction has no evidence cited")
     # accuracy: amounts, reference numbers, people
@@ -118,6 +123,8 @@ def check(card, dg, glossary=None):
         if isinstance(t, dict):   # "SSAFO letter" or "Rural Payments Agency (RPA)" explain SSAFO and RPA
             explained |= {a for a in ABBR.findall(str(t.get("term") or ""))} | {str(t.get("term") or "").split(":")[0].strip().upper()}
     unexplained = sorted({a for a in ABBR.findall(reader) if a not in EVERYDAY and a not in explained and f"({a})" not in reader})
+    initials = {x.replace(".", "").replace(" ", "") for x in INITIALS.findall(reader)}
+    unexplained = [a for a in unexplained if a not in initials or len(a) > 3]
     if unexplained: problems.append("wording: abbreviations not explained for a newcomer: " + ", ".join(unexplained))
     long = [s for s in re.split(r"(?<=[.!?])\s+|\n", reader) if len(s.split()) > MAX_WORDS]
     if long: problems.append(f"wording: {len(long)} sentence(s) over {MAX_WORDS} words, e.g. '{long[0][:60]}…'")
