@@ -12,7 +12,7 @@ import sys, csv, json, re, time, shutil, hashlib, datetime as dt
 from pathlib import Path
 from urllib.parse import quote
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import OUT, CFG, WORK, HERE, CARD_FILE, OLD_CARD_FILE, settings, read_sheet, norm_ref, d, uk, save_json, load_json
+from common import OUT, CFG, WORK, HERE, CARD_FILE, OLD_CARD_FILES, settings, read_sheet, norm_ref, d, uk, save_json, load_json
 import digest, ai_step, validate, to_register, render
 
 def glossary():
@@ -150,8 +150,12 @@ def cards_step(new_xlsx, live_xlsx, cfg, log, only_refs=None, force=False, today
             else:
                 cells = to_register.fallback_cells(dg, today, f"Basic card only ({note}): from the register, not checked against the emails.")
                 changed.append(r)
-        if r in cards and write_cards and folder and base:   # only a written (AI) card gets a PDF in the job folder
-            cells["Card PDF"] = base + "/" + quote(f"{clients_path}/{folder}/{CARD_FILE.format(ref=r)}")
+        new_link = base + "/" + quote(f"{clients_path}/{folder}/{CARD_FILE.format(ref=r)}") if (write_cards and folder and base) else ""
+        if r in cards and new_link:   # only a written (AI) card gets a PDF in the job folder
+            cells["Card PDF"] = new_link
+        elif new_link and current_format(live_cards.get(r)) and str((live_cards.get(r) or {}).get("Card PDF") or "") not in ("", new_link):
+            # same card, but its file has a new name or place (e.g. "00 " added, 10 Dec 2026): saved again, no AI
+            cells = dict(cells or {}, **{"Card PDF": new_link}); changed.append(r)
         entries[r] = dict(dg=dg, cells=cells)
     # Only cards in the current format stay in job folders. A basic card, or an AI card in an older format, comes out
     # (SharePoint recycle bin) until the job's new card is written; a new card in another folder also clears the old file.
@@ -215,8 +219,9 @@ def publish_pdfs(xlsx, refs, cfg, sp, log, manifest_path=None):
             path = unquote(link.split("/Shared Documents/", 1)[1])
             try: sp.upload_small(path, p.read_bytes()); n_up += 1; done[r] = h
             except Exception as e: log(f"  card upload failed for {r}: {str(e)[:120]}"); continue
-            # the file's name before 9 Dec 2026 ("00 Job card - C12-3.pdf"): to the recycle bin once its Context File is saved
-            _recycle_app_file(sp, path.rsplit("/", 1)[0] + "/" + OLD_CARD_FILE.format(ref=r), log)
+            # the file's earlier names in this folder: to the recycle bin once the current one is saved
+            for old in OLD_CARD_FILES:
+                _recycle_app_file(sp, path.rsplit("/", 1)[0] + "/" + old.format(ref=r), log)
     if write: mpath.write_text(json.dumps(done, sort_keys=True), encoding="utf-8")
     log(f"  {n_made} card PDFs made in {pdir}" + (f", {n_up} saved to job folders, {n_same} unchanged (not uploaded)" if write else " (saving to job folders is off: WRITE_CARDS_TO_SHAREPOINT)"))
 
@@ -241,7 +246,7 @@ def remove_basic_pdfs(remove, cfg, sp, log):
     for r, link in sorted(remove.items()):
         try:
             path = unquote(link.split("/Shared Documents/", 1)[1])
-            if not (path.endswith("/" + CARD_FILE.format(ref=r)) or path.endswith("/" + OLD_CARD_FILE.format(ref=r))): continue
+            if not any(path.endswith("/" + n.format(ref=r)) for n in (CARD_FILE,) + OLD_CARD_FILES): continue
             it = sp.item(path)
             if not it or "application" not in (it.get("createdBy") or {}): continue
             x = requests.delete(f"https://graph.microsoft.com/v1.0/drives/{sp.drive}/items/{it['id']}", headers=sp._h(), timeout=60)

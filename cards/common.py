@@ -6,9 +6,14 @@ HERE = Path(__file__).resolve().parent.parent          # the emailsync folder
 OUT = HERE / "output"; CFG = HERE / "config"; CARDS = HERE / "cards"
 WORK = OUT / "cards"; WORK.mkdir(parents=True, exist_ok=True)
 JOBREF = re.compile(r"\bC\s?(\d{1,3})\s?-\s?(\d{1,3})\b", re.I)
-CARD_FILE = "{ref} Context File.pdf"                    # name of the file in the job folder; daily_scan ignores these
-OLD_CARD_FILE = "00 Job card - {ref}.pdf"               # its name before 9 Dec 2026: removed once the Context File is saved
-CARD_FILE_RE = re.compile(r"^(00 Job card - |C\d{1,3}-\d{1,3} Context File)", re.I)
+# name of the file in the job folder; daily_scan ignores these. "00 " keeps it at the top of the folder, which
+# SharePoint sorts by name (Maxwell, 10 Dec 2026)
+CARD_FILE = "00 {ref} Context File.pdf"
+# its earlier names ("00 Job card - C12-3.pdf" before 9 Dec 2026, "C12-3 Context File.pdf" 9-10 Dec 2026): each is
+# moved to the recycle bin once the file under the current name is saved, and only if this app created it
+OLD_CARD_FILES = ("00 Job card - {ref}.pdf", "{ref} Context File.pdf")
+OLD_CARD_FILE = OLD_CARD_FILES[0]
+CARD_FILE_RE = re.compile(r"^(00 Job card - |(00 )?C\d{1,3}-\d{1,3} Context File)", re.I)
 
 def settings():
     cfg = {}
