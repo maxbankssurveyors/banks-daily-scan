@@ -701,17 +701,24 @@ def publish_board(tasks, today, settings_path, force=False, wb=None, jobs_only=F
                                              client_credential=cfg["CLIENT_SECRET"])
     token = lambda: app.acquire_token_for_client(scopes=["https://graph.microsoft.com/.default"])["access_token"]  # msal caches it
     lst = BL.JobBoardList(token, cfg["BOARD_SITE_ID"], cfg["BOARD_LIST_ID"])
-    if wb is not None:                          # every job for "All jobs"; a problem here never stops the board
-        try:
-            BL.publish_jobs(lst, *job_cards(wb))
-        except Exception as e:                  # noqa: BLE001
-            print(f"Job board: all jobs not written ({type(e).__name__}: {str(e)[:200]})")
-        try:                                    # the report packs for the Reports page (register/report_packs.py)
-            from register import report_packs as RP
-            RP.publish(lst, RP.packs(wb, rows, ref), finished=RP.finished_fn(wb, rows, ref))
-        except Exception as e:                  # noqa: BLE001
-            print(f"Job board: report packs not written ({type(e).__name__}: {str(e)[:200]})")
-    if jobs_only: return []
+    def extras():                               # All jobs and report packs: after the board, so research never delays it
+        if wb is not None:                          # every job for "All jobs"; a problem here never stops the board
+            try:
+                BL.publish_jobs(lst, *job_cards(wb))
+            except Exception as e:                  # noqa: BLE001
+                print(f"Job board: all jobs not written ({type(e).__name__}: {str(e)[:200]})")
+            try:                                    # the report packs for the Reports page (register/report_packs.py)
+                from register import report_packs as RP, pack_research as PR
+                packs, existing = RP.packs(wb, rows, ref), lst.read()
+                try:                                # fill in what every source can answer; never stops the packs
+                    PR.research(packs, existing, wb, rows, ref, cfg, cap=int(cfg.get("pack_research_cap") or 40), token_fn=token)
+                except Exception as e:              # noqa: BLE001
+                    print(f"Job board: report pack research not done ({type(e).__name__}: {str(e)[:200]})")
+                RP.publish(lst, packs, existing=existing, finished=RP.finished_fn(wb, rows, ref))
+            except Exception as e:                  # noqa: BLE001
+                print(f"Job board: report packs not written ({type(e).__name__}: {str(e)[:200]})")
+    if jobs_only:
+        extras(); return []
     from register import board_timeline
     board_timeline.record(lst)                  # the team's done ticks and notes for the Timeline; never stops the board
     def brief_fn(board):                        # the brief behind each card; only called for a board being written
@@ -719,6 +726,7 @@ def publish_board(tasks, today, settings_path, force=False, wb=None, jobs_only=F
         return BR.write_briefs(board, wb, cap=BL.MAX_CARDS, workers=6)
     board =BL.publish(lst, tasks, today, BL.team_today(today, CFG), force=force,
                        brief_fn=brief_fn if wb is not None else None)
+    extras()
     if board is not None: return board
     shown = BL.on_board(lst.last_read)
     return None if shown is None else [t for t in tasks if t["id"] in shown]
