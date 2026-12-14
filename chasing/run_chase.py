@@ -113,18 +113,29 @@ def chase_step(out_dir, cfg_dir, live, cfg, token_fn, log, now=None, allow_send=
                "not a working day" if not working else "master spreadsheet not read" if master is None else "sending is only done from the GitHub run")
     log(f"  chasing: {len(due)} due, {len(send)} this run, {len(held)} held by the caps; " + ("SENDING" if really else f"not sending ({why_not})"))
     at = send_time(now, int(s.get("chase_send_hour") or 9))
-    g = graph or (Graph(token_fn, cfg.get("OWN_DOMAIN", "banks-surveyors.co.uk")) if really else None)
+    # Read-only check of each thread even in a dry run (when Graph can be reached), so the dry run shows the real chase:
+    # our own questions quoted back, and any chase the before-send check would drop.
+    g = graph or (Graph(token_fn, cfg.get("OWN_DOMAIN", "banks-surveyors.co.uk")) if (really or token_fn) else None)
     new_rows, run_at = [], now.strftime("%Y-%m-%dT%H:%M:%SZ")
     for d in (send if mode != "off" else []):
+        checked, skip = None, ""
+        if g is not None:
+            try: checked = g.check(d["mailbox"], d)
+            except SkipChase as e: skip = str(e)
+            except PermissionError: raise
+            except Exception as e:
+                if really: skip = "thread could not be read: " + str(e)[:200]
         text, html = wording.render(d, wording_rows, sender_rows)
         row = dict(run_at=run_at, job_ref=d["job_ref"], mailbox=d["mailbox"], to=d["to"], role=d["role"], chase_no=f"{d['chase_no']} of {d['max_chases']}",
                    first_unanswered=d["first_unanswered"], send_at=(at or now).strftime("%Y-%m-%d %H:%M GMT"), subject=d["subject"], text=text,
                    chased_message_id=d["chased_message_id"], note="")
-        if not really:
+        if skip:
+            row["mode"] = "not sent" if really else "would not send"; row["note"] = skip
+        elif not really:
             row["mode"] = "would send"; row["note"] = why_not
         else:
             try:
-                row["chase_message_id"] = g.send(d["mailbox"], d, html, at); row["mode"] = "sent"
+                row["chase_message_id"] = g.send(d["mailbox"], d, html, at, checked=checked); row["mode"] = "sent"
                 status.setdefault(d["job_ref"], []).append(f"Chase {d['chase_no']} of {d['max_chases']} sent to {d['who']} {today.isoformat()}")
             except SkipChase as e:
                 row["mode"] = "not sent"; row["note"] = str(e)

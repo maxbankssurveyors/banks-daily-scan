@@ -1,9 +1,13 @@
-mailbox,signature
-luke@banks-surveyors.co.uk,"Luke Banks
-Banks Chartered Surveyors"
-jessica@banks-surveyors.co.uk,"Jessica Boulton
-Banks Chartered Surveyors"
-josh@banks-surveyors.co.uk,"Josh
-Banks Chartered Surveyors"
-maxwell@banks-surveyors.co.uk,"Maxwell Lloyd Stafford
-Banks Chartered Surveyors"
+mailbox,greeting,greeting_no_name,ask_intro,font,font_size,sign_off,line,signature
+luke@banks-surveyors.co.uk,Good Morning {first_name},Good Morning,"For reference, my email said:",Calibri,12,Kind Regards,yes,"Luke Banks BSc (Hons) MRICS FAAV
+Chartered Surveyor – Registered Valuer
+
+Mobile – 07857877925"
+jessica@banks-surveyors.co.uk,Dear {first_name},Dear Sir/Madam,"For reference, my email said:",Calibri Light,12,Kind Regards,no,"Jessica Boulton
+Administration Assistant
+
+Telephone: 01772610777"
+josh@banks-surveyors.co.uk,"Hi {first_name},","Dear Sir/Madam,","Just for reference, my email said:",Calibri,12,"Kind regards,",no,"Josh Forrest
+Land Agent"
+maxwell@banks-surveyors.co.uk,"Hi {first_name},","Good morning,","For reference, my email said:",Aptos,11,Kind Regards,yes,"Maxwell Lloyd-Stafford
+Administrative Assistant"

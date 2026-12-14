@@ -103,9 +103,20 @@ check("caps: daily cap", len(send) == 3)
 # 6. wording
 due, *_ = run(master())
 text, html = wording.render(due[0], [], [])
-check("wording: greeting, date, signature", text.startswith("Dear Sam,") and "18 November 2026" in text and "Luke" in text and "<p" in html)
+check("wording: greeting, date, signature", text.startswith("Good Morning Sam") and "my email of 18th November regarding" in text and "Luke" in text and "<div" in html)
+check("Luke's own email: Calibri 12pt, Kind Regards once, a line, his name in bold, mobile, website, logo",
+      "font-family:Calibri" in html and "12pt" in html and html.count("Kind Regards") == 1 and "<hr" in html
+      and "<b>Luke Banks BSc (Hons) MRICS FAAV</b>" in html and "07857877925" in html and "banks-surveyors.co.uk" in html
+      and 'src="cid:banks-logo"' in html and "Many thanks" not in text)
+_, html_m = wording.render(dict(due[0], mailbox="maxwell@banks-surveyors.co.uk"), [], [])
+check("each sender's own font: Maxwell in Aptos 11pt", "Aptos" in html_m and "11pt" in html_m and "<b>Maxwell Lloyd-Stafford</b>" in html_m)
 text3, _ = wording.render(dict(due[0], chase_no=3, role="solicitor"), [], [])
-check("third chase says when we will phone", "call" in text3 and "10 December 2026" in text3)
+check("third chase says when we will phone", "call" in text3 and "Thursday 10th December" in text3)
+for mb, hi in (("jessica@banks-surveyors.co.uk", "Dear Sam\n"), ("josh@banks-surveyors.co.uk", "Hi Sam,"), ("maxwell@banks-surveyors.co.uk", "Hi Sam,")):
+    t_, _ = wording.render(dict(due[0], mailbox=mb), [], [])
+    check(f"{mb.split('@')[0]} writes in their own voice: '{hi.strip()}', their own words", t_.startswith(hi) and t_ != text)
+t_, _ = wording.render(dict(due[0], first_name=""), [], [])
+check("no name known: Luke's greeting without a name", t_.startswith("Good Morning\n"))
 text_c, _ = wording.render(due[0], [dict(role="council (Fylde)", chase_no="1", text="{greeting}\\n\\nCustom Fylde text.")], [dict(mailbox=LUKE, signature="Luke Banks\\nDirector")])
 check("wording and signature from the register tabs", "Custom Fylde text." in text_c and "Director" in text_c)
 # 7. send time
@@ -121,7 +132,8 @@ class FakeGraph(Graph):
         if method == "GET" and url.endswith("/messages/m1"):
             if self.moved:
                 r = requests.Response(); r.status_code = 404; raise requests.HTTPError(response=r)
-            return dict(id="m1", conversationId="cv", sentDateTime="2026-11-18T10:00:00Z")
+            return dict(id="m1", conversationId="cv", sentDateTime="2026-11-18T10:00:00Z",
+                        uniqueBody={"content": "Dear Sam\n\nPlease find attached the plans.\n\nCould you confirm when the application will be validated?\n\nKind Regards\nLuke"})
         if method == "GET": return {"value": self._thread}
         if url.endswith("/createReply"): return {"id": "draft1", "body": {"content": "<html><body><p>quoted</p></body></html>"}}
         return {}
@@ -133,7 +145,20 @@ check("To is only the master address; Cc and Bcc empty", [r["emailAddress"]["add
 check("reply to the Timeline message id", any(u.endswith("/messages/m1/createReply") for m_, u, kw in fg.calls))
 check("chase text above the quote", patch["body"]["content"].index("chase") < patch["body"]["content"].index("quoted"))
 check("held until 09:00 GMT", patch["singleValueExtendedProperties"][0]["value"] == "2026-12-03T09:00:00Z")
+att = next((kw["json"] for m_, u, kw in fg.calls if m_ == "POST" and u.endswith("/draft1/attachments")), {})
+check("the logo goes in inline, before sending", att.get("isInline") is True and att.get("contentId") == "banks-logo" and len(att.get("contentBytes", "")) > 1000
+      and [u for m_, u, kw in fg.calls].index(next(u for m_, u, kw in fg.calls if u.endswith("/attachments"))) < [u for m_, u, kw in fg.calls].index(next(u for m_, u, kw in fg.calls if u.endswith("/send"))))
 check("then sent", any(u.endswith("/draft1/send") for m_, u, kw in fg.calls))
+check("our own email's text is read for the chase", "validated" in due[0].get("our_text", ""))
+t_, h_ = wording.render(due[0], [], [])
+check("the chase quotes our question word for word, not 'please find attached'",
+      "Could you confirm when the application will be validated?" in t_ and "find attached" not in t_ and "border-left" in h_)
+check("topic from the subject, without RE: or the job reference", wording.topic("RE: C26-5 - Capital Grant 2026 evidence") == "Capital Grant 2026 evidence")
+t_rpa, _ = wording.render(dict(due[0], role="RPA", our_text="Please find attached the evidence."), [], [])
+check("RPA, nothing to quote: the fixed RPA line", "confirm you have received the evidence" in t_rpa and "For reference" not in t_rpa)
+t_rpa, _ = wording.render(dict(due[0], role="RPA", our_text="x"), [dict(role="RPA", chase_no="ask", text="Has the claim been paid?")], [])
+check("the Chase wording tab's ask row wins", "Has the claim been paid?" in t_rpa)
+check("nothing to quote: no reminder line", "For reference" not in wording.render(dict(due[0], our_text="Please find attached the plans."), [], [])[0])
 reply = dict(id="x2", isDraft=False, sentDateTime="2026-12-02T08:00:00Z", **{"from": {"emailAddress": {"address": FYLDE}}})
 fg = FakeGraph([ours, reply])
 try: fg.send(LUKE, due[0], "<div>chase</div>", at); check("reply since the master was built cancels the chase", False)
@@ -169,16 +194,22 @@ mm = run_chase.read_master(out / "live.xlsx")
 check("read_master: Timeline emails only (no file rows)", [e["event"] for e in mm["timeline"]["C1-1"]] == ["email in", "email out", "email out"])
 check("read_master: the Sent Items copy is the one replied to", candidates.find(mm, CAD, S, [LUKE], TODAY)[0][0]["chased_message_id"] == "m1")
 class NoGraph:
-    def send(self, *a): raise AssertionError("must not send in dry-run")
+    def check(self, mb, d): d["our_text"] = "Could you confirm the start date?"; return {"id": "m1"}
+    def send(self, *a, **k): raise AssertionError("must not send in dry-run")
 run_chase.bank_holidays = lambda: set()
 step = lambda now, g: run_chase.chase_step(out, cfgd, out / "live.xlsx", {"MAILBOXES": LUKE}, None, lambda s: None, now=now, allow_send=True, graph=g)
 res = step(dt.datetime(2026, 12, 3, 6, tzinfo=dt.timezone.utc), NoGraph())
 rows = list(csv.DictReader(open(out / "chase_log.csv", encoding="utf-8")))
 check("dry-run (the default) logs 'would send' only", res["would send"] == 1 and rows[0]["mode"] == "would send" and rows[0]["to"] == FYLDE and not res["sending"])
+check("dry-run reads the thread: the logged chase quotes our question", "Could you confirm the start date?" in rows[0]["text"])
+class SkipGraph(NoGraph):
+    def check(self, mb, d): raise SkipChase("newer email in the thread")
+res = step(dt.datetime(2026, 12, 3, 6, tzinfo=dt.timezone.utc), SkipGraph())
+check("dry-run shows a chase the check would drop", res["would send"] == 0 and "newer" in list(csv.DictReader(open(out / "chase_log.csv", encoding="utf-8")))[0]["note"])
 (cfgd / "settings.csv").write_text((cfgd / "settings.csv").read_text().replace("auto_chase,dry-run", "auto_chase,on"), encoding="utf-8")
 sent = []
-class OkGraph:
-    def send(self, mb, d, html, at): sent.append((mb, d["to"])); return "new1"
+class OkGraph(NoGraph):
+    def send(self, mb, d, html, at, checked=None): sent.append((mb, d["to"])); return "new1"
 res = step(dt.datetime(2026, 12, 3, 6, tzinfo=dt.timezone.utc), OkGraph())
 check("on: sends to the master address and logs 'sent'", res["sent"] == 1 and sent[0] == (LUKE, FYLDE))
 res = step(dt.datetime(2026, 12, 3, 7, 30, tzinfo=dt.timezone.utc), OkGraph())

@@ -39,8 +39,8 @@ Limits: at most 25 chases a run, 3 a day to the same address, and one chase per 
 | Jobs: Auto chasing | What is due, held or sent for the job, or URGENT phone. |
 | Jobs: Pause chasing | Yellow. Type anything (e.g. "client asked us to wait") to stop chasing for that job. |
 | Chase cadence | Days and `auto_chase` yes/no per role, and `max_chases`. This is the one cadence table: the priority score uses it too. |
-| Chase wording | The text, per role and chase number (1, 2, 3). Fields: `{greeting}` `{first_name}` `{date_sent}` `{subject}` `{job_ref}` `{phone_by}`. Use `\n` for a new line. |
-| Chase senders | The signature for each mailbox. Graph does not add Outlook signatures, so the signature comes from here. |
+| Chase wording | The text, per sender (mailbox), role and chase number (1, 2, 3), in each person's own voice. A blank mailbox is for any sender. Fields: `{greeting}` `{first_name}` `{date_sent}` (18th November) `{subject}` `{job_ref}` `{phone_by}` (Monday 21st December). Use `\n` for a new line. No sign-off: it comes from Chase senders. |
+| Chase senders | Each person's greeting (with and without a name), font and size, sign-off, line above the name, and signature lines, copied from their own sent emails. Graph does not add Outlook signatures, so the signature, website link and logo (`chasing/banks-logo.png`) come from here. |
 | Do not chase | Addresses, `@domains` or job refs never to chase. |
 
 ## One-off setup (Maxwell)

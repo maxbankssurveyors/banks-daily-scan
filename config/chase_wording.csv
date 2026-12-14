@@ -1,21 +1,82 @@
-role,chase_no,text
-default,1,"{greeting}
+mailbox,role,chase_no,text
+luke@banks-surveyors.co.uk,default,1,"{greeting}
 
-I am following up my email of {date_sent} below. Could you let me know where this stands, or when we can expect to hear from you?
+I hope you are keeping well.
 
-Many thanks,"
-default,2,"{greeting}
+I just wanted to follow up on my email of {date_sent} regarding {topic}. When you have a moment, could you please let me know where things stand?
 
-I have not yet had a reply to my email of {date_sent} below. Could you let me know when you will be able to respond? A short update would be very helpful, as our client is waiting on this.
+If you require anything further from me in the meantime, then please do not hesitate to get in touch."
+luke@banks-surveyors.co.uk,default,2,"{greeting}
 
-Kind regards,"
-default,3,"{greeting}
+I hope you are keeping well.
 
-I am sorry to chase again about my email of {date_sent} below. If I have not heard from you by {phone_by}, I will give you a call to discuss.
+Apologies for chasing, but I wanted to follow up again on my email of {date_sent} regarding {topic}, as our client is keen to move things forward. I would be grateful if you could let me know when you expect to be able to respond.
 
-Kind regards,"
-council,1,"{greeting}
+Thank you in advance for your help."
+luke@banks-surveyors.co.uk,default,3,"{greeting}
 
-I am following up my email of {date_sent} below. Could you let me know the current position, or when we can expect a response?
+I hope you are keeping well.
 
-Many thanks,"
+I am sorry to chase again on my email of {date_sent} regarding {topic}. I appreciate you will be busy, but if I have not heard from you by {phone_by}, I will give you a call so that we can discuss it.
+
+Thank you for your help."
+jessica@banks-surveyors.co.uk,default,1,"{greeting}
+
+I hope you are well.
+
+I am just following up on my email of {date_sent} regarding {topic}. If you could kindly let me know where this is up to at your earliest convenience, that would be much appreciated."
+jessica@banks-surveyors.co.uk,default,2,"{greeting}
+
+Apologies for chasing again, but I wanted to follow up on my email of {date_sent} regarding {topic}, as our client is waiting to hear back. If you could kindly let me know when we can expect a response, that would be really helpful.
+
+Thank you in advance."
+jessica@banks-surveyors.co.uk,default,3,"{greeting}
+
+I am sorry to chase again about my email of {date_sent} regarding {topic}. If I have not heard back by {phone_by}, I will give you a call to discuss.
+
+Thank you for your help."
+josh@banks-surveyors.co.uk,default,1,"{greeting}
+
+I hope you're well. Just following up on my email of {date_sent} regarding {topic}. Could you let me know where this is up to when you get a chance?
+
+Thanks very much."
+josh@banks-surveyors.co.uk,default,2,"{greeting}
+
+Sorry to chase, but I wanted to follow up again on my email of {date_sent} regarding {topic}, as our client is keen to keep things moving. I'd be grateful if you could let me know when you'll be able to come back to me.
+
+Thanks for your help."
+josh@banks-surveyors.co.uk,default,3,"{greeting}
+
+Sorry to chase again on my email of {date_sent} regarding {topic}. If I haven't heard from you by {phone_by}, I'll give you a ring so we can talk it through.
+
+Thanks again."
+maxwell@banks-surveyors.co.uk,default,1,"{greeting}
+
+I hope you are well. I am just following up on my email of {date_sent} regarding {topic}. When you have a moment, could you please let me know where this stands?
+
+Thank you very much."
+maxwell@banks-surveyors.co.uk,default,2,"{greeting}
+
+Apologies for chasing, but I wanted to follow up again on my email of {date_sent} regarding {topic}, as our client is waiting on this. I would be grateful if you could let me know when you expect to be able to reply.
+
+Thank you for your help."
+maxwell@banks-surveyors.co.uk,default,3,"{greeting}
+
+I am sorry to chase again about my email of {date_sent} regarding {topic}. If I have not heard from you by {phone_by}, I will give you a call to discuss.
+
+Many thanks."
+,default,1,"{greeting}
+
+I hope you are well. I am just following up on my email of {date_sent} regarding {topic}. When you have a moment, could you please let me know where this stands?
+
+Thank you very much."
+,default,2,"{greeting}
+
+Apologies for chasing, but I wanted to follow up again on my email of {date_sent} regarding {topic}, as our client is waiting on this. I would be grateful if you could let me know when you expect to be able to reply.
+
+Thank you for your help."
+,default,3,"{greeting}
+
+I am sorry to chase again about my email of {date_sent} regarding {topic}. If I have not heard from you by {phone_by}, I will give you a call to discuss.
+
+Many thanks."

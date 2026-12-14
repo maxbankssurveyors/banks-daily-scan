@@ -28,23 +28,76 @@ SETTINGS = [
     ("chase_lookback_days", "120"),     # an unanswered email older than this is not chased
 ]
 
-# Plain text. {greeting} is "Dear Sam," or "Hello,". The sender's signature (Chase senders tab) is added below.
+# Plain text, in each sender's own voice (from their Sent Items, 14 Dec 2026). Rows: (mailbox, role, chase_no, text).
+# A blank mailbox is the wording for any other mailbox. {greeting} is the sender's greeting (Chase senders tab).
+# {topic} is the subject without RE:/FW: or the job reference. Our own questions, quoted word for word from the email
+# being chased, go after the paragraph with {date_sent}, or where {ask} is put.
+# {date_sent} and {phone_by} read like "18th November" and "Monday 21st December". No sign-off here: the sender's own
+# ("Kind Regards") comes with their signature.
+LUKE, JESS, JOSH, MAX = "luke@banks-surveyors.co.uk", "jessica@banks-surveyors.co.uk", "josh@banks-surveyors.co.uk", "maxwell@banks-surveyors.co.uk"
 WORDING = [
-    ("default", "1", "{greeting}\n\nI am following up my email of {date_sent} below. Could you let me know where this stands, "
-                     "or when we can expect to hear from you?\n\nMany thanks,"),
-    ("default", "2", "{greeting}\n\nI have not yet had a reply to my email of {date_sent} below. Could you let me know when you "
-                     "will be able to respond? A short update would be very helpful, as our client is waiting on this.\n\nKind regards,"),
-    ("default", "3", "{greeting}\n\nI am sorry to chase again about my email of {date_sent} below. If I have not heard from you "
-                     "by {phone_by}, I will give you a call to discuss.\n\nKind regards,"),
-    ("council", "1", "{greeting}\n\nI am following up my email of {date_sent} below. Could you let me know the current position, "
-                     "or when we can expect a response?\n\nMany thanks,"),
+    (LUKE, "default", "1", "{greeting}\n\nI hope you are keeping well.\n\nI just wanted to follow up on my email of {date_sent} regarding {topic}. "
+                           "When you have a moment, could you please let me know where things stand?\n\n"
+                           "If you require anything further from me in the meantime, then please do not hesitate to get in touch."),
+    (LUKE, "default", "2", "{greeting}\n\nI hope you are keeping well.\n\nApologies for chasing, but I wanted to follow up again on my email of " "{date_sent} regarding {topic}, as our client is keen to move things forward. I would be grateful if you could let me know "
+                           "when you expect to be able to respond.\n\nThank you in advance for your help."),
+    (LUKE, "default", "3", "{greeting}\n\nI hope you are keeping well.\n\nI am sorry to chase again on my email of {date_sent} regarding {topic}. "
+                           "I appreciate you will be busy, but if I have not heard from you by {phone_by}, I will give you a call so that "
+                           "we can discuss it.\n\nThank you for your help."),
+    (JESS, "default", "1", "{greeting}\n\nI hope you are well.\n\nI am just following up on my email of {date_sent} regarding {topic}. If you could "
+                           "kindly let me know where this is up to at your earliest convenience, that would be much appreciated."),
+    (JESS, "default", "2", "{greeting}\n\nApologies for chasing again, but I wanted to follow up on my email of {date_sent} regarding {topic}, as our "
+                           "client is waiting to hear back. If you could kindly let me know when we can expect a response, that would be "
+                           "really helpful.\n\nThank you in advance."),
+    (JESS, "default", "3", "{greeting}\n\nI am sorry to chase again about my email of {date_sent} regarding {topic}. If I have not heard back by "
+                           "{phone_by}, I will give you a call to discuss.\n\nThank you for your help."),
+    (JOSH, "default", "1", "{greeting}\n\nI hope you're well. Just following up on my email of {date_sent} regarding {topic}. Could you let me know "
+                           "where this is up to when you get a chance?\n\nThanks very much."),
+    (JOSH, "default", "2", "{greeting}\n\nSorry to chase, but I wanted to follow up again on my email of {date_sent} regarding {topic}, as our client "
+                           "is keen to keep things moving. I'd be grateful if you could let me know when you'll be able to come back to me."
+                           "\n\nThanks for your help."),
+    (JOSH, "default", "3", "{greeting}\n\nSorry to chase again on my email of {date_sent} regarding {topic}. If I haven't heard from you by {phone_by}, "
+                           "I'll give you a ring so we can talk it through.\n\nThanks again."),
+    (MAX, "default", "1", "{greeting}\n\nI hope you are well. I am just following up on my email of {date_sent} regarding {topic}. When you have a "
+                          "moment, could you please let me know where this stands?\n\nThank you very much."),
+    (MAX, "default", "2", "{greeting}\n\nApologies for chasing, but I wanted to follow up again on my email of {date_sent} regarding {topic}, as our "
+                          "client is waiting on this. I would be grateful if you could let me know when you expect to be able to reply."
+                          "\n\nThank you for your help."),
+    (MAX, "default", "3", "{greeting}\n\nI am sorry to chase again about my email of {date_sent} regarding {topic}. If I have not heard from you by "
+                          "{phone_by}, I will give you a call to discuss.\n\nMany thanks."),
+    ("", "default", "1", "{greeting}\n\nI hope you are well. I am just following up on my email of {date_sent} regarding {topic}. When you have a "
+                         "moment, could you please let me know where this stands?\n\nThank you very much."),
+    ("", "default", "2", "{greeting}\n\nApologies for chasing, but I wanted to follow up again on my email of {date_sent} regarding {topic}, as our "
+                         "client is waiting on this. I would be grateful if you could let me know when you expect to be able to reply."
+                         "\n\nThank you for your help."),
+    ("", "default", "3", "{greeting}\n\nI am sorry to chase again about my email of {date_sent} regarding {topic}. If I have not heard from you by "
+                         "{phone_by}, I will give you a call to discuss.\n\nMany thanks."),
 ]
+WORDING_COLS = ["mailbox", "role", "chase_no", "text"]
+# Said instead of the quote when our email asked nothing (e.g. evidence sent with "Please find attached"). On the Chase
+# wording tab, a row with chase_no "ask" for a role does the same and wins over these.
+ROLE_ASKS = {
+    "RPA": "Could you please confirm you have received the evidence and let me know where the claim is up to?",
+    "RPW": "Could you please confirm you have received the evidence and let me know where the claim is up to?",
+}
 
+# Each person's email as they send it by hand (read from their Sent Items, 14 Dec 2026): font, size, sign-off, a line
+# above the name or not, and the signature lines (the first is the name, in bold). The website link and the firm's
+# logo (chasing/banks-logo.png, the one in every signature) are added below the signature.
+SENDER_COLS = ["mailbox", "greeting", "greeting_no_name", "ask_intro", "font", "font_size", "sign_off", "line", "signature"]
 SENDERS = [
-    ("luke@banks-surveyors.co.uk", "Luke Banks\nBanks Chartered Surveyors"),
-    ("jessica@banks-surveyors.co.uk", "Jessica Boulton\nBanks Chartered Surveyors"),
-    ("josh@banks-surveyors.co.uk", "Josh\nBanks Chartered Surveyors"),
-    ("maxwell@banks-surveyors.co.uk", "Maxwell Lloyd Stafford\nBanks Chartered Surveyors"),
+    dict(mailbox="luke@banks-surveyors.co.uk", ask_intro="For reference, my email said:", greeting="Good Morning {first_name}", greeting_no_name="Good Morning",
+         font="Calibri", font_size="12", sign_off="Kind Regards", line="yes",
+         signature="Luke Banks BSc (Hons) MRICS FAAV\nChartered Surveyor – Registered Valuer\n\nMobile – 07857877925"),
+    dict(mailbox="jessica@banks-surveyors.co.uk", ask_intro="For reference, my email said:", greeting="Dear {first_name}", greeting_no_name="Dear Sir/Madam",
+         font="Calibri Light", font_size="12", sign_off="Kind Regards", line="no",
+         signature="Jessica Boulton\nAdministration Assistant\n\nTelephone: 01772610777"),
+    dict(mailbox="josh@banks-surveyors.co.uk", ask_intro="Just for reference, my email said:", greeting="Hi {first_name},", greeting_no_name="Dear Sir/Madam,",
+         font="Calibri", font_size="12", sign_off="Kind regards,", line="no",
+         signature="Josh Forrest\nLand Agent"),
+    dict(mailbox="maxwell@banks-surveyors.co.uk", ask_intro="For reference, my email said:", greeting="Hi {first_name},", greeting_no_name="Good morning,",
+         font="Aptos", font_size="11", sign_off="Kind Regards", line="yes",
+         signature="Maxwell Lloyd-Stafford\nAdministrative Assistant"),
 ]
 
 DO_NOT_CHASE = [("example: someone@firm.co.uk, @firm.co.uk or C12-3", "why")]
@@ -90,11 +143,23 @@ def ensure_config(cfg_dir):
         if k not in keys: rows.append([k, v]); added.append(f"setting {k}={v}")
     _write(cfg_dir / "settings.csv", h, rows)
     # New tabs: only created when missing
-    for name, header, default in (("chase_wording", ["role", "chase_no", "text"], WORDING),
-                                  ("chase_senders", ["mailbox", "signature"], SENDERS),
+    for name, header, default in (("chase_wording", WORDING_COLS, WORDING),
+                                  ("chase_senders", SENDER_COLS, [[d[c] for c in SENDER_COLS] for d in SENDERS]),
                                   ("do_not_chase", ["entry", "why"], DO_NOT_CHASE)):
         if not (cfg_dir / f"{name}.csv").exists():
             _write(cfg_dir / f"{name}.csv", header, [list(x) for x in default]); added.append(f"tab {name}")
+    # Chase senders made before fonts were added: add the new columns, filled for each known mailbox
+    h, rows = _read(cfg_dir / "chase_senders.csv")
+    h = [c.strip() for c in h]
+    if h and any(c not in h for c in SENDER_COLS):
+        known = {d["mailbox"]: d for d in SENDERS}
+        for c in SENDER_COLS:
+            if c in h: continue
+            h.append(c); added.append(f"Chase senders column {c}")
+            for r in rows:
+                r += [""] * (len(h) - 1 - len(r))
+                r.append(known.get((r[0] if r else "").strip().lower(), {}).get(c, ""))
+        _write(cfg_dir / "chase_senders.csv", h, rows)
     # Protected columns: the Pause chasing column must survive every run
     h, rows = _read(cfg_dir / "protected_columns.csv")
     if h:

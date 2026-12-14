@@ -126,7 +126,7 @@ def find(master, cad, settings, mailboxes, today, own_domain="banks-surveyors.co
             if not rows: skip("our email is not in a chasing mailbox"); continue
             t = sorted(rows, key=lambda e: e["folder"] == "Sent Items")[-1]
             name = (master.get("names", {}).get(to) or "").strip()
-            first_name = name.split()[0] if name and "@" not in name and len(name.split()) <= 4 and name[:1].isupper() else ""
+            first_name = name.split()[0] if name and "@" not in name and len(name.split()) <= 4 and name[:1].isupper() and name.split()[0].isalpha() else ""
             try: pr = float(j.get("Priority score") or 0)
             except (TypeError, ValueError): pr = 0.0
             due.append(dict(job_ref=ref, mailbox=t["mailbox"].lower(), chased_message_id=t["message_id"], to=to, role=role, chase_no=n, max_chases=max_n,
