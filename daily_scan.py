@@ -827,6 +827,8 @@ def run():
     wcsv("unread_important.csv", res["unread"], ["job_ref", "mailbox", "date", "frm", "role", "subject"]); wcsv("job_contacts.csv", res["contacts"])
     wcsv("curated_notes.csv", res["curated"], ["job_ref", "date", "source", "line"]); wcsv("keyword_hits.csv", res["keywords"])
     wcsv("email_deadlines.csv", res["deadlines"]); wcsv("job_references.csv", res["references"])
+    wcsv("contact_updates.csv", res.get("contact_updates") or [], ["client_ref", "job_ref", "date", "frm", "frm_name", "role", "address", "said", "subject", "message_id"])
+    if res.get("contact_updates"): log(f"  {len({r_['message_id'] for r_ in res['contact_updates']})} emails asking us to use other email addresses ({len({r_['client_ref'] for r_ in res['contact_updates']})} clients)")
     wcsv("change_queue.csv", res["queue"], ["run_date", "job_ref", "what_changed", "status", "processed_date"])
     EV = OUT / "evidence"; EV.mkdir(exist_ok=True)
     for jr, pack in res["packs"].items():   # a pack that differs only in its "generated" date is left as it is, so it does not upload again

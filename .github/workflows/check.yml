@@ -38,6 +38,7 @@ jobs:
           python tests/test_cards.py
           python tests/test_run_report.py
           python tests/test_fixes.py
+          python tests/test_contact_updates.py
           python tests/test_evidence_upload.py
           python tests/test_invoices.py
           python tests/test_agents_foundation.py

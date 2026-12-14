@@ -188,7 +188,7 @@ def refresh_clients():   # the scan's client list follows the register, so new e
         w = csv.writer(f); w.writerow(["ref", "names", "emails", "active"])
         for r in rows[1:]:
             g = lambda c: str(r[h.index(c)] or "") if c in h else ""
-            em = sorted(set(x.lower() for x in re.findall(r"[\w.+-]+@[\w-]+\.[\w.-]+", g("Email") + " " + g("Other names (business, property, trading name, nickname)"))))
+            em = sorted(set(x.lower() for x in re.findall(r"[\w.+-]+@[\w-]+\.[\w.-]+", g("Email") + " " + g("Other names (business, property, trading name, nickname)") + " " + g("Emails by role (client told us)"))))
             names = " | ".join(x for x in (g("Folder name (SharePoint)"), g("Monday name"), g("Company"), g("Other names (business, property, trading name, nickname)"), g("Contact people")) if x)
             w.writerow([g("Client ref"), names, ";".join(em), "1" if (str(g("Live jobs")) not in ("", "0", "None")) else "0"])
 step("refresh clients.csv for the next scan", refresh_clients)
