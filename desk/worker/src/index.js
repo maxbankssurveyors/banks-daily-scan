@@ -7,7 +7,8 @@
 //   GET  /auth/logout      clears the session, then shows /signed-out
 //   GET  /api/board        today's board: {date, built_at, team, me, tasks}
 //   GET  /api/reports      the report packs; POST /api/reports/{id} {action: "pack", pack_state} saves one
-//   GET  /api/jobs         every job's short row, for "All jobs"; /api/jobs/{ref} one job's card
+//   GET  /api/jobs         every job's short row, for "All jobs"; /api/jobs/{ref} one job's card and notes
+//   POST /api/jobs/{ref}/notes   add a note to a job's context file {text}
 //   POST /api/tasks/{id}   {action, ...}: claim, unclaim, note, done, undone, snooze, pin, unpin, restore
 //   anything else          the page's files; "/" and "/index.html" are switched to live mode
 //
@@ -93,6 +94,10 @@ async function handle(request, env) {
   if (path === "/api/board") {
     if (request.method !== "GET") throw new HttpError(405, "Use GET to read the board.");
     return readBoard(env, me);
+  }
+  if (path.startsWith("/api/jobs/") && path.endsWith("/notes")) {
+    if (request.method !== "POST") throw new HttpError(405, "Use POST to add a note.");
+    return addJobNote(request, env, me, path.slice("/api/jobs/".length, -"/notes".length));
   }
   if (path === "/api/jobs" || path.startsWith("/api/jobs/")) {
     if (request.method !== "GET") throw new HttpError(405, "Use GET to read jobs.");
@@ -513,7 +518,41 @@ async function readJob(env, ref) {
   const it = (await itemsWhere(env, "TaskId", `_job|${ref}`))[0];
   const card = it && obj(parseJson(it.fields?.Task, null));
   if (!card) throw new HttpError(404, "There is no job with that reference.");
-  return json({ job: card });
+  return json({ job: card, notes: jobNotes(it.fields?.Notes) });
+}
+
+// ---------------------------------------------------------------- POST /api/jobs/{ref}/notes
+// Notes staff add to a job's context file, kept in that job's "_job|<ref>" item's Notes as JSON {notes: [...]}.
+// The morning run reads them into the job card's evidence (cards/digest.py), so the next step is rewritten.
+// Notes are only ever added: who and when come from the sign-in and the clock, never from the page.
+const NOTE_MAX = 2000, NOTES_KEPT = 100;
+function jobNotes(raw) {
+  const n = obj(parseJson(raw, null));
+  return Array.isArray(n?.notes) ? n.notes.filter(obj) : [];
+}
+
+async function addJobNote(request, env, me, rawRef) {
+  let ref;
+  try { ref = decodeURIComponent(rawRef); } catch { throw new HttpError(400, "That job address is not valid."); }
+  if (!/^C\d{1,5}-\d{1,4}$/.test(ref)) throw new HttpError(404, "There is no job with that reference.");
+  const type = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  if (type !== "application/json") throw new HttpError(415, "Send the note as JSON.");
+  const body = await readBody(request, NOTE_MAX * 4 + 200);
+  const text = typeof body.text === "string" ? body.text.replace(/\r\n?/g, "\n").trim() : "";
+  if (!text) throw new HttpError(400, "Write the note first.");
+  if (text.length > NOTE_MAX) throw new HttpError(413, `Keep a note under ${NOTE_MAX} characters.`);
+  for (let i = 0; i < TRIES; i++) {
+    const item = (await itemsWhere(env, "TaskId", `_job|${ref}`))[0];
+    if (!item) throw new HttpError(404, "There is no job with that reference.");
+    const notes = [...jobNotes(item.fields?.Notes), { by: me, at: new Date().toISOString(), text }].slice(-NOTES_KEPT);
+    const headers = item.eTag ? { "If-Match": item.eTag } : {};
+    const r = await graph(env, "PATCH", `${itemsUrl(env)}/${encodeURIComponent(item.id)}/fields`,
+      { body: { Notes: JSON.stringify({ notes }) }, headers });
+    if (r.status === 412) continue;
+    if (!r.ok) throw await graphFailed(r, "update");
+    return json({ ref, notes });
+  }
+  throw new HttpError(409, "Someone else was adding a note to this job at the same moment. Try again.");
 }
 
 // ---------------------------------------------------------------- GET /api/reports, POST /api/reports/{id}

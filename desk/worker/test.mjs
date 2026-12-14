@@ -507,6 +507,25 @@ check("an unknown or odd job ref: 404", (await call("/api/jobs/C9-9", { w: worke
   && (await call("/api/jobs/x'y", { w: worker })).status === 404);
 check("jobs cannot be changed", (await call("/api/jobs", { method: "POST", body: {}, w: worker })).status === 405
   && (await call("/api/tasks/_job%7CC1-1", { method: "POST", body: { action: "claim" }, w: worker })).status === 400);
+// Notes on a job's context file: added only, by the signed-in person, kept in that job's Notes
+r = await call("/api/jobs/C1-1/notes", { method: "POST", body: { text: "  Client rang: survey moved to Friday  " }, w: worker });
+check("a note is added, with who and when from the sign-in", r.status === 200 && r.json?.notes.length === 1
+  && r.json.notes[0].text === "Client rang: survey moved to Friday" && r.json.notes[0].by && r.json.notes[0].at);
+world.during412 = (it) => { it.fields.Notes = JSON.stringify({ notes: [{ by: "Bob", at: "2026-01-05T12:00:00Z", text: "from Bob" }, ...JSON.parse(it.fields.Notes).notes] }); };
+world.fail412 = 1;
+r = await call("/api/jobs/C1-1/notes", { method: "POST", body: { text: "second", by: "Mallory", at: "1999-01-01" }, w: worker });
+world.during412 = null;
+check("someone else's note at the same moment is kept; who and when never from the page", r.status === 200
+  && r.json?.notes.map((n) => n.text).join("|") === "from Bob|Client rang: survey moved to Friday|second"
+  && r.json.notes[2].by !== "Mallory" && r.json.notes[2].at !== "1999-01-01");
+r = await call("/api/jobs/C1-1", { w: worker });
+check("the job comes back with its notes, card untouched", r.json?.notes.length === 3 && r.json?.job.Steps === "now: x"
+  && JSON.parse(byTask("_job|C1-1").fields.Task).Steps === "now: x");
+check("an empty, too long or unknown-job note is refused",
+  (await call("/api/jobs/C1-1/notes", { method: "POST", body: { text: "  " }, w: worker })).status === 400
+  && (await call("/api/jobs/C1-1/notes", { method: "POST", body: { text: "x".repeat(2001) }, w: worker })).status === 413
+  && (await call("/api/jobs/C9-9/notes", { method: "POST", body: { text: "hi" }, w: worker })).status === 404
+  && (await call("/api/jobs/C1-1/notes", { w: worker })).status === 405);
 check("job items never show on the board", !(await call("/api/board", { w: worker })).json?.tasks.some((t) => t.id.startsWith("_job")));
 
 // Report packs: the run's pack from Task, what staff filled in from Notes; saving writes Notes only

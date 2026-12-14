@@ -99,6 +99,20 @@ res = step("finalise (carry human and Claude edits)", finalise, built, live if e
 if res:
     log(f"  carried {res['carried']} protected cells; {len(res['orphans'])} orphaned" + ("  (first automated run: the live file is the baseline, edits are tracked from now on)" if res.get("first_run") else ""))
     notes += [f"orphaned: {o}" for o in res["orphans"][:30]]
+def board_notes():   # notes staff added on each job's page on the job board: part of the job card's evidence
+    import json
+    sys.path.insert(0, str(HERE))
+    from shared import board_list as BL
+    ids = {}
+    for line in (CFG / "board_list.env").read_text(encoding="utf-8").splitlines() if (CFG / "board_list.env").exists() else []:
+        if "=" in line and not line.lstrip().startswith("#"): k, v = line.split("=", 1); ids[k.strip()] = v.strip()
+    site, lst_id = cfg.get("BOARD_SITE_ID") or ids.get("BOARD_SITE_ID"), cfg.get("BOARD_LIST_ID") or ids.get("BOARD_LIST_ID")
+    if not (site and lst_id): log("  no job board List set up: no notes read"); return
+    notes = BL.JobBoardList(token, site, lst_id).job_notes()
+    (OUT / "cards").mkdir(parents=True, exist_ok=True)
+    (OUT / "cards" / "board_notes.json").write_text(json.dumps(notes, ensure_ascii=False), encoding="utf-8")
+    log(f"  {sum(len(v) for v in notes.values())} notes on {len(notes)} jobs")
+if res: step("notes from the job board", board_notes)
 def cards():
     sys.path.insert(0, str(HERE / "cards")); import run_cards
     return run_cards.cards_step(WORK / "new.xlsx", live if etag else None, cfg, log)

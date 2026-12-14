@@ -549,3 +549,14 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .phase-key button b { font-variant-numeric: tabular-nums; }
 .phase-key button[aria-pressed="true"] { border-color: var(--navy); box-shadow: 0 0 0 2px var(--navy) inset; }
 .pack-skip { margin-top: 8px; font-size: 14px; }
+
+/* notes on a job's context file */
+.jc-notes { margin: 18px 0; }
+.jc-notes-form { display: grid; gap: 8px; }
+.jc-notes-form textarea { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--line, #d9d4cc); border-radius: 8px; resize: vertical; }
+.jc-notes-form .btn { justify-self: start; }
+.jc-notes-msg { margin: 0; font-size: .85rem; color: var(--muted, #6b6560); }
+.jc-notes-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.jc-notes-list li { border-left: 3px solid #B08D2E; padding: 4px 10px; background: var(--card, #faf8f4); border-radius: 0 6px 6px 0; }
+.jc-notes-who { margin: 0; font-size: .8rem; color: var(--muted, #6b6560); }
+.jc-notes-text { margin: 2px 0 0; white-space: pre-wrap; }

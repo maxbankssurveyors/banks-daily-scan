@@ -7,7 +7,8 @@ A digest holds:
   events  - dated evidence with short IDs (F = file, E = email, D = unsent draft, M = monday, N = week-ahead note,
             I = invoice, P = planning tracker, X = deadline found in an email, A = text of a job email's attachment).
             The AI must cite these IDs.
-  human   - what people typed on the Job cards tab (overrides, notes) and the Jobs tab Notes
+  human   - what people typed on the Job cards tab (overrides, notes), the Jobs tab Notes and the notes added on
+            each job's page on the job board
   hash    - fingerprint of the evidence only (events, people, human notes and the few facts the story needs), so a job
             whose evidence did not change is never sent to the AI again. Register figures that move every day (invoiced,
             day counts, register guesses) are left out: to_register refreshes those cells every run without the AI.
@@ -15,7 +16,7 @@ Noise is removed here (newsletters, receipts, weak email links that involve nobo
 a few thousand characters per job instead of the raw evidence packs.
 """
 import csv, json, re, hashlib, collections, datetime as dt
-from common import OUT, JOBREF, rows, norm_ref, d, mailbox_chip, CARD_FILE_RE
+from common import OUT, JOBREF, rows, norm_ref, d, uk, mailbox_chip, CARD_FILE_RE
 
 STRONG = ("1 job ref", "2 external ref")
 NOISE = re.compile(r"no-?reply|noreply|donotreply|do-not-reply|notification|newsletter|mailer|marketing|receipt|orders?@|news@|"
@@ -88,6 +89,10 @@ class Sources:
                 if m: self.folder_refs.add(f"{m.group(1).upper()}-{int(m.group(2))}")
         self.client_dirs = {c: n.most_common(1)[0][0] for c, n in dirs.items()}
         self.msgs = by_job(rows("messages_index.csv"))
+        try:   # notes staff added on each job's page on the job board (register/run_all.py saves them before the cards)
+            self.board_notes = json.loads((OUT / "cards" / "board_notes.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.board_notes = {}
         # phone calls the scan tied to a client but not to one job (calls.py): shown on each of that client's cards
         # as client context, marked so, never as the job's own evidence
         self.client_calls = collections.defaultdict(list)
@@ -392,6 +397,10 @@ def build(src, ref, today):
     c = src.cards.get(ref, {})
     human = {"override_waiting_on": str(c.get("Override: waiting on") or ""), "override_next_action": str(c.get("Override: next action") or ""),
              "human_note": str(c.get("Human note") or ""), "jobs_tab_notes": facts["jobs_tab_notes"]}
+    bn = (getattr(src, "board_notes", None) or {}).get(ref) or []
+    if bn:   # oldest first; each "8 Dec 2026, Luke: text"
+        human["job_board_notes"] = [f"{uk(str(n.get('at') or '')[:10]) or 'undated'}, {n.get('by') or 'staff'}: {str(n.get('text'))[:2000]}"
+                                    for n in bn[-30:]]
     previous = {k: str(c.get(k) or "") for k in ("Waiting on", "Waiting on (why)", "Next action", "Card updated")} if c else {}
     if previous and str(c.get("Evidence hash") or "").startswith(f"v{CARD_FORMAT}-"):   # an AI card in today's format:
         # its wording is passed too, so the AI keeps sentences the new evidence does not change (less paraphrase churn)

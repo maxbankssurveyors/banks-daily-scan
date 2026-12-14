@@ -1,7 +1,7 @@
 """Job board List checks against a fake SharePoint List: carry-over of claims, notes, pins and snoozes, the 7-day
 done rule, one board a day, and the Timeline rows. No network, made-up tasks.
 Run from the emailsync folder: python tests/test_board_list.py"""
-import sys, json, datetime as dt
+import json, sys, json, datetime as dt
 from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
@@ -226,6 +226,14 @@ check("a claimed card stays with its claimer", BL.assign([_mk(9, "admin", 0.25, 
 _more = [_mk(20 + i, "chase", 0.25) for i in range(10)]
 _full, _ = BL.assign([], _team, _more)
 check("free hours fill from the next tasks", abs(sum(float(t["effort"]) for t in _full) - 2.5) < 1e-9)
+
+# notes staff added on a job's page: read from the job items only (the fake ignores the filter, so others are skipped here)
+fn = FakeList(); ln = BL.JobBoardList(lambda: "tok", "S", "L", fn)
+fn.items = {"1": {"TaskId": "_job|C901-1", "Notes": json.dumps({"notes": [{"by": "Ann", "at": "2027-01-11T09:00:00Z", "text": "Visit moved"}, {"text": "  "}]})},
+            "2": {"TaskId": "_job|C902-1"}, "3": {"TaskId": "_job|C903-1", "Notes": "not json"},
+            "4": {"TaskId": "C901-1|respond|court", "Notes": json.dumps({"notes": [{"text": "x"}]})}}
+got = ln.job_notes()
+check("job notes: only job items with real notes", list(got) == ["C901-1"] and [n["text"] for n in got["C901-1"]] == ["Visit moved"])
 
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

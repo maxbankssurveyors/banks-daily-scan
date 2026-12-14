@@ -35,7 +35,14 @@ function demoStore() {
       return b;
     },
     async jobs() { return state.board.jobs || []; },
-    async job(ref) { return (state.board.jobs || []).find((j) => j["Job ref"] === ref) || null; },
+    async job(ref) {
+      const j = (state.board.jobs || []).find((x) => x["Job ref"] === ref);
+      return j ? { ...j, _notes: demoNotes[ref] || [] } : null;
+    },
+    async addNote(ref, text) {   // the demo keeps notes in this tab only
+      (demoNotes[ref] ||= []).push({ by: state.board.me || "You", at: new Date().toISOString(), text: text.trim() });
+      return demoNotes[ref];
+    },
     async saveReport(r) {
       const k = `${key(state.board)}-reports`, all = JSON.parse(localStorage.getItem(k) || "{}");
       all[r.id] = r.pack_state;
@@ -96,7 +103,16 @@ function liveStore() {
       if (r.status === 404) return null;
       const body = await r.json().catch(() => null);
       if (!r.ok) throw new Error(body?.error || `The job could not be loaded (${r.status}).`);
-      return body.job;
+      return body.job ? { ...body.job, _notes: body.notes || [] } : null;
+    },
+    async addNote(ref, text) {   // a note on the job's context file; the Worker adds who and when
+      const r = await fetch(`${API}/jobs/${encodeURIComponent(ref)}/notes`, {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
+      });
+      signIn(r);
+      const body = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(body?.error || `The note was not saved (${r.status}). Try again.`);
+      return body.notes || [];
     },
     async saveReport(rep) {   // answers and ticks to the List; photos keep their name, date and checks, not the picture
       const s = rep.pack_state || {};
@@ -443,6 +459,7 @@ function route() {
 addEventListener("hashchange", route);
 
 // the jobs list is read once and kept for 10 minutes; a job's card is read each time it is opened
+const demoNotes = {};
 let jobsCache = null, jobsAt = 0;
 async function loadJobs() {
   if (!jobsCache || Date.now() - jobsAt > 6e5) { jobsCache = await store.jobs(); jobsAt = Date.now(); countViews(); }
@@ -468,6 +485,8 @@ async function drawJobs() {
   renderJob(root, r, {
     reports: reports().filter((x) => x.job_ref === r["Job ref"]),
     tasks: state.board.tasks.filter((t) => t.job_ref === r["Job ref"] && !t.done),
+    notes: r._notes || [],
+    addNote: (text) => store.addNote(r["Job ref"], text),
   });
 }
 

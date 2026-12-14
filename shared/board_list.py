@@ -124,6 +124,26 @@ class JobBoardList:
         self.last_read = out
         return out
 
+    def job_notes(self):
+        """-> {job ref: [{by, at, text}]}: the notes staff added on each job's page (the Worker keeps them in the
+        "_job|<ref>" item's Notes). Reads only TaskId and Notes of the job items."""
+        url = self._items()
+        params = {"expand": "fields(select=TaskId,Notes)", "$filter": "fields/BoardDate eq '_job'", "$top": "500"}
+        out = {}
+        while url:
+            r = self._send("get", url, params=params); r.raise_for_status()
+            body = r.json()
+            for it in body.get("value", []):
+                f = it.get("fields", {})
+                tid, raw = str(f.get("TaskId") or ""), f.get("Notes")
+                if not tid.startswith("_job|") or not raw: continue
+                try: notes = (json.loads(raw) or {}).get("notes") or []
+                except (ValueError, AttributeError): continue
+                notes = [n for n in notes if isinstance(n, dict) and str(n.get("text") or "").strip()]
+                if notes: out[tid[len("_job|"):]] = notes
+            url, params = body.get("@odata.nextLink"), None
+        return out
+
     def write(self, existing, task_id, fields):
         """Create the item, or update the fields given (others, such as claims, are left as they are).
         `existing` is kept up to date, so a second write for the same task id updates instead of creating."""

@@ -167,6 +167,7 @@ export function renderJob(root, r, extra = {}, today) {
   root.append(links);
 
   if (r["Human note"]) root.append(el("p", "jc-note", `Note from staff: ${r["Human note"]}`));
+  if (extra.addNote) root.append(notesBox(extra.notes || [], extra.addNote));
 
   // 2. where we are: every stage, done / now / still to come
   const steps = lines(r.Steps).map((l) => {
@@ -251,10 +252,50 @@ export function renderJob(root, r, extra = {}, today) {
     for (const l of refs.concat(cl ? [`Client: ${cl}`] : [])) more.append(el("p", "jc-small", l));
   }
   const conf = String(r.Confidence || "").toLowerCase();
-  more.append(el("p", "jc-foot-note", `Written ${uk(r["Card updated"])} from the job's emails, calls, files and Monday.com. ${CONFIDENCE[conf] || ""} To correct it, type in the yellow columns of the Job cards tab on the master spreadsheet.`));
+  more.append(el("p", "jc-foot-note", `Written ${uk(r["Card updated"])} from the job's emails, calls, files and Monday.com. ${CONFIDENCE[conf] || ""} To correct it, add a note at the top of this page.`));
   const checks = lines(r.Checks).filter((l) => !l.startsWith("wording:"));
   if (checks.length) more.append(el("p", "jc-foot-note", `Points for staff to double-check: ${checks.join("; ")}`));
   root.append(more);
+}
+
+// Notes on this job's context file: anyone signed in can add one; they are never edited or removed here.
+// The morning run reads them into the job card, so the next step is rewritten with them.
+function notesBox(notes, addNote) {
+  const box = el("section", "jc-notes");
+  box.append(head("Notes"));
+  const list = el("ol", "jc-notes-list");
+  const draw = (ns) => {
+    list.replaceChildren();
+    for (const n of [...ns].reverse()) {
+      const li = el("li");
+      const when = /^\d{4}-\d{2}-\d{2}T/.test(n.at || "") ? new Date(n.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+      li.append(el("p", "jc-notes-who", [n.by, when].filter(Boolean).join(", ")), el("p", "jc-notes-text", n.text));
+      list.append(li);
+    }
+    list.hidden = !ns.length;
+  };
+  draw(notes);
+  const form = el("form", "jc-notes-form");
+  const lab = el("label", "sr", "New note"); lab.htmlFor = "jc-note-new";
+  const ta = el("textarea"); ta.id = "jc-note-new"; ta.rows = 3; ta.maxLength = 2000;
+  ta.placeholder = "What has changed? For example: client rang, visit moved to Friday 9am.";
+  const add = el("button", "btn btn-primary", "Add note"); add.type = "submit";
+  const msg = el("p", "jc-notes-msg", "Tomorrow morning's run reads new notes and updates the next step.");
+  msg.setAttribute("role", "status");
+  form.append(lab, ta, add, msg);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const text = ta.value.trim();
+    if (!text) { ta.focus(); return; }
+    add.disabled = true; msg.textContent = "Saving…";
+    try {
+      draw(await addNote(text)); ta.value = "";
+      msg.textContent = "Note added. Tomorrow morning's run updates the next step from it.";
+    } catch (err) { msg.textContent = err.message; }
+    add.disabled = false;
+  };
+  box.append(form, list);
+  return box;
 }
 
 function head(t) { const h = el("h3", "jc-h", t); return h; }
