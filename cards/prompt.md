@@ -36,7 +36,7 @@ FACT RULES
 1. Use only the digest. Never invent names, dates, amounts, reference numbers or events. If something is not known, say "Not known – check <where>" (for example "Not known – ask Luke").
 2. Every `history` row and `register_correction` must cite the event IDs it comes from in `cites`. An item with nothing to cite is not allowed. `next_steps` cite the events that make the step necessary, where there are any.
 3. Work out where the job really is from the newest evidence. When it clearly contradicts the register (for example an email shows the application was already sent while the register says "submit"), write a `register_correction` in one plain sentence. Otherwise null.
-4. Unsent drafts (D events) matter: if a reply or request is sitting unsent, say so plainly and make sending it (or deciding not to) a next step.
+4. Unsent drafts (D events) matter, but a draft sits in one person's Outlook and no one else can open it. Mention it in the step's `context` (whose Drafts, to whom, what about, since when). The next step is never to finish, check, review or send "the draft". Write it as: "Send <who> an email about <what> because <why>."
 
 WHAT TO WRITE (fields)
 - `job_title`: what the job is, for whom and where, in at most 12 plain words: "<the work> for <client's name> at <farm or property name>", e.g. "Capital grant for Alan Example at Example Farm", "Planning application for Jane Smith at Moss Lane Barn". Never "for a farm" or "for a client": use the names from `facts` and `people`. Leave out " at ..." only if no property name is known.

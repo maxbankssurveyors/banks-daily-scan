@@ -1,6 +1,7 @@
 // Agreements: e-signing on each job's page and on BanksSign, its own page in the menu. desk/sign/README.md is the contract.
-// Staff send a PDF for signing. Each signer gets a private link, which staff copy and send themselves (nothing is
-// emailed from here). Signers sign in order. When everyone has signed, "Download signed PDF" builds the signed copy
+// Staff send a PDF for signing. Each signer gets a private link. With notify=email (the default) the desk Worker
+// emails each signer their link from the sender's own Outlook when it is their turn; "Copy link" is always there
+// as the fallback. Signers sign in order. When everyone has signed, "Download signed PDF" builds the signed copy
 // in this browser (signed-pdf.js) and staff save it in the job folder.
 // Two modes, as the rest of the page:
 //   live: GET/POST {api}/agreements..., the desk Worker
@@ -11,6 +12,7 @@ import { icon } from "./icons.js";
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const MAX_BYTES = 10 * 1024 * 1024, MAX_SIGNERS = 10;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TZ = "Europe/London";
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: TZ, day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
 const dayOf = (iso) => (iso ? new Date(iso).toLocaleDateString("en-GB", { timeZone: TZ, day: "numeric", month: "short", year: "numeric" }) : "");
@@ -19,6 +21,29 @@ const CHIP = { out: "Out for signing", completed: "Signed", declined: "Declined"
 const chipKey = (a) => (expired(a) ? "expired" : CHIP[a.status] ? a.status : "out");
 const firstName = (n) => String(n || "").trim().split(/\s+/)[0] || "them";
 const sizeOf = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+const DEMO_NOTE = "Demo: these agreements are made up and kept in this browser only. Nothing is sent to anyone, and no emails really go out.";
+const NOT_CONNECTED = "Your Outlook is not connected yet, so emails can't be sent.";
+let lastMail = null;   // the last GET {api}/mail answer: {connected, connect_url}
+// the Connect Outlook link: the API's connect_url, coming back to this page afterwards
+const connectHref = (url) => {
+  const u = new URL(url || "/auth/login?mail=1", location.origin);
+  u.searchParams.set("next", location.pathname + location.hash);
+  return u.pathname + u.search;
+};
+function connectLink(url, text = "Connect Outlook") {
+  const a = el("a", "ag-connect", text); a.href = connectHref(url);
+  a.onclick = () => { a.href = connectHref(url); };   // the hash may have changed since it was drawn
+  return a;
+}
+// why signer's email did not go, in plain words
+const emailWhy = (err) => (err === "connect" ? "your Outlook is not connected" : err || "something went wrong");
+// what to say once an agreement is sent: emailed, or saved without the email
+function sentLine(a, demo) {
+  const s = a.signers?.[0], first = firstName(s?.name);
+  if (a.notify !== "email" || !s) return `Sent. Copy the link for ${first} and send it to them.`;
+  if (s.emailed_at && !s.email_error) return `Sent. ${s.name} has been emailed.${demo ? " (Demo: nothing was really sent.)" : ""}`;
+  return `Saved, but the email did not go: ${emailWhy(s.email_error)}. Copy the link instead, or connect your Outlook and press Email ${first} now.`;
+}
 const signedName = (fileName) => `${String(fileName || "Agreement").replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]+/g, "-").trim() || "Agreement"} - signed.pdf`;
 
 // ---------------- data ----------------
@@ -27,8 +52,8 @@ export function agreementStore(api, me = () => "") {
 }
 
 function liveAgreements(api) {
-  const call = async (path, init = {}) => {
-    const r = await fetch(`${api}/agreements${path}`, { credentials: "include", cache: "no-store", ...init });
+  const call = async (path, init = {}, base = "/agreements") => {
+    const r = await fetch(`${api}${base}${path}`, { credentials: "include", cache: "no-store", ...init });
     if (r.status === 401) {   // the sign-in ran out: go through Microsoft sign-in and come back, as the board does
       location.href = "/auth/login?next=" + encodeURIComponent(location.pathname + location.search);
       throw new Error("Signing you in again.");
@@ -55,6 +80,10 @@ function liveAgreements(api) {
     async send(form) { return (await json(await call("", { method: "POST", body: form }), "The agreement was not sent")).agreement; },
     async withdraw(id, reason) { return (await json(await post(`${one(id)}/void`, { reason }), "It was not withdrawn")).agreement; },
     async downloaded(id) { await json(await post(`${one(id)}/downloaded`, {}), "The download was not recorded"); },
+    // is this person's Outlook connected, so BanksSign can email signers from it
+    async mail() { return json(await call("", {}, "/mail"), "Could not check your Outlook"); },
+    // (re)send the email to the signer whose turn it is
+    async email(id, position) { return (await json(await post(`${one(id)}/email/${encodeURIComponent(position)}`, {}), "The email was not sent")).agreement; },
   };
 }
 
@@ -100,13 +129,16 @@ function demoAgreements(me) {
       const file = form.get("file"), signers = JSON.parse(form.get("signers"));
       const bytes = new Uint8Array(await file.arrayBuffer());
       const at = now(), id = crypto.randomUUID ? crypto.randomUUID() : `demo-${Date.now().toString(16)}`;
+      const notify = form.get("notify") === "none" ? "none" : "email";
+      if (notify === "email" && signers.some((s) => !s.email)) throw new Error("Every signer needs an email address to be emailed their link.");
       const e = {
         id, job_ref: form.get("job"), title: form.get("title"), file_name: file.name, file_sha256: await sha256(bytes), file_size: bytes.length,
-        status: "out", created_by: who(), created_at: at, expires_at: new Date(Date.parse(at) + 30 * 864e5).toISOString(),
+        status: "out", notify, sender_email: null, created_by: who(), created_at: at, expires_at: new Date(Date.parse(at) + 30 * 864e5).toISOString(),
         completed_at: null, voided_by: null, voided_at: null, void_reason: null,
-        signers: signers.map((s, i) => ({ position: i + 1, name: s.name, email: s.email || null, role: s.role || null, status: "waiting" })),
+        signers: signers.map((s, i) => ({ position: i + 1, name: s.name, email: s.email || null, role: s.role || null, status: "waiting", emailed_at: null, email_error: null })),
         events: [{ at, who: who(), what: "created", ip: null }],
       };
+      if (notify === "email") mailed(e, e.signers[0]);   // signer 1 is "emailed" straight away (demo: not really)
       files.set(id, bytes);
       if (bytes.length < 1.5e6) { try { localStorage.setItem(`${DEMO_KEY}-pdf-${id}`, toBase64(bytes)); } catch { /* this tab only */ } }
       load().push(e); save();
@@ -129,10 +161,24 @@ function demoAgreements(me) {
       if (row.position === 2) row.signature = demoSignature(row.name);
       event(e, row.name, "viewed", ip); event(e, row.name, "signed", ip);
       if (e.signers.every((x) => x.status === "signed")) { e.status = "completed"; e.completed_at = at; event(e, row.name, "completed"); }
+      else if (e.notify === "email") {   // the desk Worker would now email whoever's turn it is (demo: not really)
+        const next = view(e, false).signers.find((x) => x.turn);
+        if (next) mailed(e, e.signers.find((x) => x.position === next.position));
+      }
       save();
       return view(e, false);
     },
+    // demo: Outlook always "connected", and nothing is ever really sent
+    async mail() { return { connected: true, connect_url: "/auth/login?mail=1" }; },
+    async email(id, position) {
+      const e = find(id), s = view(e, false).signers.find((x) => x.position === Number(position));
+      if (!s?.turn) throw new Error("Only the person whose turn it is can be emailed.");
+      if (!s.email) throw new Error(`There is no email address for ${s.name}.`);
+      mailed(e, e.signers.find((x) => x.position === s.position)); save();
+      return view(e, false);
+    },
   };
+  function mailed(e, row) { Object.assign(row, { emailed_at: now(), email_error: null }); event(e, who(), "emailed"); }
 }
 
 // an envelope as the API gives it: signers in order with link and turn, signature only in the detail
@@ -160,23 +206,25 @@ function demoSeed() {
     {
       id: "6f1c2b9e-0d4a-4c1e-9b7a-2f3e4d5c6b01", job_ref: DEMO_JOB, made_up: true,
       title: "Terms of engagement: farm shop and café planning", file_name: "Terms of engagement - Bleasdale.pdf",
-      file_sha256: "", file_size: 0, status: "out", created_by: "Luke", created_at: sentA, expires_at: plus30(sentA),
+      file_sha256: "", file_size: 0, status: "out", notify: "email", created_by: "Luke", created_at: sentA, expires_at: plus30(sentA),
       completed_at: null, voided_by: null, voided_at: null, void_reason: null,
       signers: [
-        { position: 1, name: "John Bleasdale", role: "Client", email: "bleasdale@example.com", status: "signed", viewed_at: signedA, signed_at: signedA, typed_name: "John Bleasdale", signature: null, ip: ipA, country: "GB", user_agent: DEMO_BROWSER },
-        { position: 2, name: "Mary Bleasdale", role: "Client", email: "bleasdale@example.com", status: "waiting" },
-        { position: 3, name: "Luke", role: "For Banks", email: null, status: "waiting" },
+        { position: 1, name: "John Bleasdale", role: "Client", email: "bleasdale@example.com", status: "signed", viewed_at: signedA, signed_at: signedA, typed_name: "John Bleasdale", signature: null, ip: ipA, country: "GB", user_agent: DEMO_BROWSER, emailed_at: sentA, email_error: null },
+        { position: 2, name: "Mary Bleasdale", role: "Client", email: "bleasdale@example.com", status: "waiting", emailed_at: signedA, email_error: null },
+        { position: 3, name: "Luke", role: "For Banks", email: "luke@example.com", status: "waiting", emailed_at: null, email_error: null },
       ],
       events: [
         { at: sentA, who: "Luke", what: "created", ip: null },
+        { at: sentA, who: "Luke", what: "emailed", ip: null },
         { at: signedA, who: "John Bleasdale", what: "viewed", ip: ipA },
         { at: signedA, who: "John Bleasdale", what: "signed", ip: ipA },
+        { at: signedA, who: "Luke", what: "emailed", ip: null },
       ],
     },
     {
       id: "a83d5e10-7b2c-4f6a-8e91-3c4d5e6f7a02", job_ref: DEMO_JOB, made_up: true,
       title: "Access licence for the site survey", file_name: "Access licence - Bleasdale Farm.pdf",
-      file_sha256: "", file_size: 0, status: "completed", created_by: "Maxwell", created_at: sentB, expires_at: plus30(sentB),
+      file_sha256: "", file_size: 0, status: "completed", notify: "none", created_by: "Maxwell", created_at: sentB, expires_at: plus30(sentB),
       completed_at: signB2, voided_by: null, voided_at: null, void_reason: null,
       signers: [
         { position: 1, name: "John Bleasdale", role: "Landowner", email: "bleasdale@example.com", status: "signed", viewed_at: viewB, signed_at: signB1, typed_name: "John Bleasdale", signature: demoSignature("John Bleasdale"), ip: ipA, country: "GB", user_agent: DEMO_BROWSER },
@@ -246,20 +294,20 @@ export function agreementsSection(ref, store) {
   const box = el("section", "ag");
   box.setAttribute("aria-labelledby", "ag-h");
   const h = el("h3", "jc-h", "Agreements"); h.id = "ag-h";
-  box.append(h, el("p", "ag-intro", "Send a PDF to be signed online. Each person signs in turn, from their own link that you send them."));
-  if (store.demo) box.append(el("p", "ag-demo", "Demo: these agreements are made up and kept in this browser only. Nothing is sent to anyone."));
+  box.append(h, el("p", "ag-intro", "Send a PDF to be signed online. Each person signs in turn, from their own link, emailed to them from your Outlook when it is their turn."));
+  if (store.demo) box.append(el("p", "ag-demo", DEMO_NOTE));
 
   const status = el("p", "ag-msg"); status.setAttribute("role", "status");
   const list = el("ol", "ag-list");
   const openBtn = el("button", "btn btn-primary", "Send an agreement for signing"); openBtn.type = "button";
   openBtn.setAttribute("aria-expanded", "false"); openBtn.setAttribute("aria-controls", `ag-form-${ref}`);
   const form = sendForm(ref, store, {
-    sent: (a) => { envs.unshift(a); closeForm(); draw({ focus: `copy-${a.id}`, fresh: a.id }); status.textContent = `Sent. Copy the link for ${firstName(a.signers[0]?.name)} and send it to them.`; },
+    sent: (a) => { envs.unshift(a); closeForm(); draw({ focus: `copy-${a.id}`, fresh: a.id }); status.textContent = sentLine(a, store.demo); },
     cancel: () => { closeForm(); openBtn.focus(); },
   });
   form.id = `ag-form-${ref}`; form.hidden = true;
   const closeForm = () => { form.hidden = true; openBtn.hidden = false; openBtn.setAttribute("aria-expanded", "false"); };
-  openBtn.onclick = () => { form.hidden = false; openBtn.hidden = true; openBtn.setAttribute("aria-expanded", "true"); form.querySelector("input")?.focus(); };
+  openBtn.onclick = () => { form.hidden = false; openBtn.hidden = true; openBtn.setAttribute("aria-expanded", "true"); form.querySelector("input")?.focus(); form.checkMail(); };
   box.append(status, list, openBtn, form);
 
   let envs = [];
@@ -305,6 +353,8 @@ function envelopeItem(a, store, { replace, say }, fresh, showJob = false) {
     row.append(el("span", "ag-pos", String(s.position)));
     const who = el("span", "ag-who"); who.append(el("strong", null, s.name));
     if (s.role) who.append(el("span", "ag-role", s.role));
+    const ml = mailLine(a, s, store.demo);
+    if (ml) who.append(ml);
     const st = s.status === "signed" ? ["signed", `Signed ${when(s.signed_at)}`]
       : s.status === "declined" ? ["declined", `Declined${s.decline_reason ? `: ${s.decline_reason}` : ""}`]
       : s.turn ? ["turn", "Their turn"] : live ? ["waiting", "Waiting"] : ["waiting", "Not signed"];
@@ -334,9 +384,43 @@ function envelopeItem(a, store, { replace, say }, fresh, showJob = false) {
   return li;
 }
 
-// the signer whose turn it is: copy their link, and send it to them yourself
+// under a signer's name: was their email sent? Nothing when the agreement is not emailed, or not yet their turn
+function mailLine(a, s, demo) {
+  if (a.notify !== "email") return null;
+  if (s.email_error) {
+    const p = el("span", "ag-mail ag-mail-failed");
+    if (s.email_error === "connect") p.append("Email not sent: connect your Outlook first. ", connectLink(lastMail?.connect_url));
+    else p.textContent = `Email not sent: ${s.email_error}`;
+    return p;
+  }
+  if (s.emailed_at) return el("span", "ag-mail", `Emailed ${when(s.emailed_at)}${demo ? " (demo: not really sent)" : ""}`);
+  return null;
+}
+
+// the signer whose turn it is: email them (again), or copy their link and send it yourself
 function turnTools(a, s, store, replace, say) {
   const wrap = el("div", "ag-turn");
+  const emailing = a.notify === "email" && !!s.email;
+  if (emailing) {
+    const first = firstName(s.name), again = !!s.emailed_at && !s.email_error;
+    const send = el("button", "btn btn-small" + (again ? "" : " btn-primary"), again ? "Email again" : `Email ${first} now`);
+    send.type = "button"; send.dataset.key = `email-${a.id}`;
+    send.setAttribute("aria-label", again ? `Email ${s.name} their link again` : `Email ${s.name} their link now`);
+    send.onclick = async () => {
+      send.disabled = true; send.textContent = "Emailing…";
+      try {
+        const b = await store.email(a.id, s.position);
+        const t = (b.signers || []).find((x) => x.position === s.position);
+        replace(b, `email-${b.id}`);
+        say(t?.email_error ? `The email to ${s.name} did not go: ${emailWhy(t.email_error)}. Copy the link instead.`
+          : `${s.name} has been emailed.${store.demo ? " (Demo: nothing was really sent.)" : ""}`);
+      } catch (err) {
+        send.disabled = false; send.textContent = again ? "Email again" : `Email ${first} now`;
+        say(err.message);
+      }
+    };
+    wrap.append(send);
+  }
   const copy = el("button", "btn btn-small", "Copy link"); copy.type = "button"; copy.dataset.key = `copy-${a.id}`;
   copy.setAttribute("aria-label", `Copy the signing link for ${s.name}`);
   const box = el("input", "ag-linkbox"); box.type = "text"; box.readOnly = true; box.value = s.link; box.hidden = true;
@@ -352,11 +436,19 @@ function turnTools(a, s, store, replace, say) {
       done.textContent = "Copy the link from the box (Ctrl+C, or long-press on a phone).";
     }
   };
-  wrap.append(copy, done, box, el("p", "ag-hint", `Send this link to ${s.name} yourself, by email or text. It works for 30 days, until ${dayOf(a.expires_at)}.`));
+  const hint = !emailing ? `Send this link to ${s.name} yourself, by email or text. It works for 30 days, until ${dayOf(a.expires_at)}.`
+    : s.emailed_at && !s.email_error ? `${s.name} has their link by email. If it has not arrived, copy the link and send it yourself. It works until ${dayOf(a.expires_at)}.`
+    : `${s.name} has not been emailed yet. Press Email ${firstName(s.name)} now, or copy the link and send it yourself. It works until ${dayOf(a.expires_at)}.`;
+  wrap.append(copy, done, box, el("p", "ag-hint", hint));
   if (store.demoSign) {
     const play = el("button", "btn btn-small btn-quiet", `Demo: sign as ${s.name}`); play.type = "button";
     play.onclick = async () => {
-      try { const b = await store.demoSign(a.id); replace(b, b.status === "completed" ? `dl-${b.id}` : `copy-${b.id}`); say(b.status === "completed" ? `Everyone has signed ${b.title}.` : `${s.name} has signed (demo).`); }
+      try {
+        const b = await store.demoSign(a.id), next = (b.signers || []).find((x) => x.turn);
+        replace(b, b.status === "completed" ? `dl-${b.id}` : `copy-${b.id}`);
+        say(b.status === "completed" ? `Everyone has signed ${b.title}.`
+          : `${s.name} has signed (demo).${b.notify === "email" && next?.emailed_at ? ` ${next.name} has been emailed their link (demo: nothing was really sent).` : ""}`);
+      }
       catch (err) { say(err.message); }
     };
     wrap.append(play);
@@ -476,14 +568,37 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
     take(fs[0]);
   });
 
+  // email each signer their link when it is their turn (the default), from the sender's own Outlook
+  const nId = `ag-notify-${formKey}`;
+  const notify = el("input"); notify.type = "checkbox"; notify.id = nId; notify.checked = notify.defaultChecked = true;
+  const nl = el("label", null, "Email each signer their link when it's their turn (from your Outlook)"); nl.htmlFor = nId;
+  const notifyWrap = el("div", "ag-notify"); notifyWrap.append(notify, nl);
+  const mailNote = el("p", "ag-mailnote"); mailNote.hidden = true; mailNote.setAttribute("role", "status");
+  f.append(notifyWrap, mailNote);
+  const showMailNote = () => {
+    mailNote.replaceChildren();
+    mailNote.hidden = !(notify.checked && lastMail && lastMail.connected === false);
+    if (!mailNote.hidden) mailNote.append(`${NOT_CONNECTED} `, connectLink(lastMail.connect_url), ". You can still send it and copy each link yourself.");
+  };
+  // ask whether this person's Outlook is connected: on opening the form, and on BanksSign load
+  f.checkMail = async () => {
+    try { if (store.mail) lastMail = await store.mail(); } catch { /* not known: say nothing */ }
+    showMailNote();
+    return lastMail;
+  };
+
   // who signs, in order
   const fs = el("fieldset", "ag-signers-edit");
-  fs.append(el("legend", null, "Who signs, in order"), el("p", "ag-hint", "The first person signs first. The next person can sign only after them. Email is for your notes: nothing is emailed."));
+  const rowsHint = el("p", "ag-hint");
+  fs.append(el("legend", null, "Who signs, in order"), rowsHint);
   const ol = el("ol", "ag-rows");
   const add = el("button", "btn btn-small", "Add another signer"); add.type = "button";
   fs.append(ol, add);
   f.append(fs);
   const drawRows = (focus) => {
+    rowsHint.textContent = "The first person signs first. The next person can sign only after them. " + (notify.checked
+      ? "Each person is emailed their own link when it is their turn."
+      : "Email is optional and for your notes: nothing is emailed, so you send each link yourself.");
     ol.replaceChildren(...rows.map((r, i) => {
       const li = el("li", "ag-row");
       li.append(el("span", "ag-pos", String(i + 1)));
@@ -498,7 +613,7 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
       li.append(
         field("name", `Signer ${i + 1}: name`, { type: "text", required: true, maxLength: 120, autocomplete: "off" }),
         field("role", "Role (optional)", { type: "text", maxLength: 60, placeholder: i === 0 ? "For example: Landlord" : "", autocomplete: "off" }),
-        field("email", "Email (optional)", { type: "email", maxLength: 200, autocomplete: "off" }),
+        field("email", notify.checked ? "Email" : "Email (optional)", { type: "email", required: notify.checked, maxLength: 200, autocomplete: "off" }),
       );
       const tools = el("div", "ag-row-tools");
       const mk = (label, aria, key, onClick, disabled) => {
@@ -518,6 +633,7 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
     else if (focus) ol.querySelector(`[data-key="${focus}"]`)?.focus();
   };
   add.onclick = () => { if (rows.length < MAX_SIGNERS) { rows.push({ name: "", role: "", email: "" }); drawRows(`name-${rows.length - 1}`); } };
+  notify.onchange = () => { drawRows(); showMailNote(); };
   drawRows();
 
   // send
@@ -526,7 +642,7 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
   const msg = el("p", "ag-msg"); msg.setAttribute("role", "status");
   const row = el("div", "ag-actions"); row.append(send, back);
   f.append(row, msg);
-  const reset = () => { f.reset(); file = null; pick.value = ""; rows = [{ name: "", role: "", email: "" }]; showFile(); drawRows(); fileErr.textContent = ""; msg.textContent = ""; };
+  const reset = () => { f.reset(); file = null; pick.value = ""; rows = [{ name: "", role: "", email: "" }]; showFile(); drawRows(); showMailNote(); fileErr.textContent = ""; msg.textContent = ""; };
   back.onclick = () => { reset(); cancel(); };
 
   f.onsubmit = async (e) => {
@@ -538,10 +654,18 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
     const signers = rows.map((r) => ({ name: r.name.trim(), role: r.role.trim(), email: r.email.trim() }));
     const blank = signers.findIndex((s) => !s.name);
     if (blank >= 0) { document.getElementById(`ag-${formKey}-name-${blank}`)?.focus(); msg.textContent = `Signer ${blank + 1} needs a name.`; msg.classList.add("ag-err"); return; }
+    const badEmail = signers.findIndex((s) => (notify.checked || s.email) && !EMAIL.test(s.email));
+    if (badEmail >= 0) {
+      document.getElementById(`ag-${formKey}-email-${badEmail}`)?.focus();
+      msg.textContent = signers[badEmail].email ? `Signer ${badEmail + 1}'s email address does not look right.`
+        : `Signer ${badEmail + 1} needs an email address to be emailed their link. Add it, or untick "Email each signer".`;
+      msg.classList.add("ag-err"); return;
+    }
     const fd = new FormData();
     fd.append("job", job);
     fd.append("title", title.value.trim());
     fd.append("file", file, file.name);
+    fd.append("notify", notify.checked ? "email" : "none");
     fd.append("signers", JSON.stringify(signers.map((s) => ({ name: s.name, ...(s.role ? { role: s.role } : {}), ...(s.email ? { email: s.email } : {}) }))));
     send.disabled = true; msg.textContent = "Sending…";
     try { const a = await store.send(fd); reset(); sent(a); }
@@ -575,7 +699,8 @@ const hay = (a) => [a.title, a.job_ref, a.file_name, a.created_by, ...(a.signers
 
 export function signPage(root, store, { jobs, onCount } = {}) {
   root.replaceChildren();
-  if (store.demo) root.append(el("p", "ag-demo", "Demo: these agreements are made up and kept in this browser only. Nothing is sent to anyone."));
+  if (store.demo) root.append(el("p", "ag-demo", DEMO_NOTE));
+  const mailNote = el("p", "ag-mailnote"); mailNote.hidden = true;   // Outlook not connected: shown while the form is shut
 
   // send a new one
   const openBtn = el("button", "btn btn-primary", "Send an agreement for signing"); openBtn.type = "button";
@@ -583,12 +708,18 @@ export function signPage(root, store, { jobs, onCount } = {}) {
   const status = el("p", "ag-msg"); status.setAttribute("role", "status");
   const form = sendForm(null, store, {
     sent: (a) => { envs.unshift(a); closeForm(); filter = "waiting"; draw({ focus: `copy-${a.id}`, fresh: a.id });
-      status.textContent = `Sent. Copy the link for ${firstName(a.signers[0]?.name)} and send it to them.`; },
+      status.textContent = sentLine(a, store.demo); },
     cancel: () => { closeForm(); openBtn.focus(); },
   }, jobs);
   form.id = "ag-form-sign"; form.hidden = true;
-  const closeForm = () => { form.hidden = true; openBtn.hidden = false; openBtn.setAttribute("aria-expanded", "false"); };
-  openBtn.onclick = () => { form.hidden = false; openBtn.hidden = true; openBtn.setAttribute("aria-expanded", "true"); form.querySelector("input")?.focus(); };
+  const showPageNote = () => {
+    mailNote.replaceChildren();
+    mailNote.hidden = !form.hidden || !(lastMail && lastMail.connected === false);
+    if (!mailNote.hidden) mailNote.append(`${NOT_CONNECTED} `, connectLink(lastMail.connect_url), ". Until then, copy each link and send it yourself.");
+  };
+  const closeForm = () => { form.hidden = true; openBtn.hidden = false; openBtn.setAttribute("aria-expanded", "false"); showPageNote(); };
+  openBtn.onclick = () => { form.hidden = false; openBtn.hidden = true; openBtn.setAttribute("aria-expanded", "true"); form.querySelector("input")?.focus(); showPageNote(); form.checkMail(); };
+  form.checkMail().then(showPageNote);   // on load: is this person's Outlook connected?
 
   // filters and search, like Today's board
   const bar = el("nav", "filters"); bar.setAttribute("aria-label", "Show");
@@ -600,7 +731,7 @@ export function signPage(root, store, { jobs, onCount } = {}) {
   bar.append(pills, search);
 
   const list = el("ol", "ag-list");
-  root.append(openBtn, form, bar, status, list);
+  root.append(mailNote, openBtn, form, bar, status, list);
 
   let envs = [], filter = "waiting";
   const draw = ({ focus, fresh } = {}) => {

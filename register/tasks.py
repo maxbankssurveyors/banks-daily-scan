@@ -326,7 +326,23 @@ def card_action(text):
     if m: due, line = date_words(m.group(1)), line[:m.start()]
     person, m = None, re.match(r"^([A-Z][\w'’.-]*(?:\s+(?:and\s+)?[A-Z][\w'’.-]*){0,2}):\s+(.+)$", line)
     if m: person, line = m.group(1), m.group(2)
-    return line.strip().rstrip(".").strip(), person, due
+    return no_draft(line.strip().rstrip(".").strip()), person, due
+
+# A drafted email sits in one person's Outlook, so no one else can finish or check it (Maxwell, 14 Dec 2026).
+# The task is to send the email; the draft is only context, in the brief.
+DRAFT_TASK = re.compile(
+    r"^(?:finish(?:\s+off)?|complete|check|review|approve|look over|tidy up|finali[sz]e|send|sign off)\s+"
+    r"(?:(?:the|your|a|an|[A-Z][a-z]+['’]s)\s+)?(?:unsent\s+)?draft(?:ed)?\s+(?:email|e-mail|reply|response|message|letter)?\s*"
+    r"(?:(?:in|from)\s+(?:the\s+|[A-Z][a-z]+['’]s\s+)?drafts(?:\s+folder)?\s+)?(?:to|for)\s+(?P<who>.+?)"
+    r"(?:\s+(?:about|on|re|regarding|asking (?:for|about))\s+(?P<what>.+?))?(?:,?\s+because\s+(?P<why>.+))?$", re.I)
+
+def no_draft(action):
+    """'Finish the draft reply to Jane Tucker about the access licence' -> 'Send Jane Tucker an email about the access
+    licence'. Anything else comes back as it was."""
+    m = DRAFT_TASK.match(str(action or "").strip())
+    if not m: return action
+    out = f"Send {m.group('who').strip()} an email about {(m.group('what') or 'this job').strip()}"
+    return out + (f" because {m.group('why').strip()}" if m.group("why") else "")
 
 CARD_KINDS = [
     ("none", r"^(wait|await|monitor|nothing|no action)\b"),

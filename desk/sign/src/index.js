@@ -57,10 +57,10 @@ class HttpError extends Error {
 const notFound = () => new HttpError(404, NOT_RIGHT[1], NOT_RIGHT[0]);
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const api = request.method === "POST";   // the page's own calls get JSON {error}; people get a page
     let res;
-    try { res = await handle(request, env); }
+    try { res = await handle(request, env, ctx); }
     catch (err) {
       if (!(err instanceof HttpError)) {
         console.error("sign worker:", err?.stack || err);
@@ -77,7 +77,7 @@ export default {
   },
 };
 
-async function handle(request, env) {
+async function handle(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname;
   if (FILES.has(path) && request.method === "GET" && env.ASSETS) return env.ASSETS.fetch(request);
@@ -99,7 +99,7 @@ async function handle(request, env) {
     if (type !== "application/json") throw new HttpError(415, "That could not be read.");
     const body = await readBody(request);
     if (what === "/viewed") return viewed(request, env, id, position);
-    return what === "/sign" ? sign(request, env, id, position, body) : decline(request, env, id, position, body);
+    return what === "/sign" ? sign(request, env, ctx, id, position, body) : decline(request, env, id, position, body);
   }
   throw notFound();
 }
@@ -279,7 +279,7 @@ function safeFileName(name) {
 }
 
 // ---------------------------------------------------------------- POST: sign and decline
-async function sign(request, env, id, position, body) {
+async function sign(request, env, ctx, id, position, body) {
   const typed = typeof body.typed_name === "string" ? body.typed_name.replace(/\s+/g, " ").trim() : "";
   if (!typed) throw new HttpError(400, "Please type your full name.");
   if (typed.length > MAX_NAME) throw new HttpError(400, `Your name can be up to ${MAX_NAME} characters.`);
@@ -317,7 +317,29 @@ async function sign(request, env, id, position, body) {
       + "WHERE EXISTS (SELECT 1 FROM envelopes WHERE id = ? AND status = 'completed') "
       + "AND NOT EXISTS (SELECT 1 FROM events WHERE envelope_id = ? AND what = 'completed')").bind(id, at, data.me.name, who.ip, id, id),
   ]);
-  return json({ ok: true, completed: completed.meta.changes === 1 });
+  const isCompleted = completed.meta.changes === 1;
+  // Someone is still waiting: the desk Worker emails whoever's turn it now is (README "The next signer").
+  // It runs after the answer is sent and a failure never touches the signature.
+  if (!isCompleted && env.BOARD) {
+    const p = nextSigner(env, id);
+    if (ctx?.waitUntil) ctx.waitUntil(p);
+  }
+  return json({ ok: true, completed: isCompleted });
+}
+
+// Tells the desk Worker, through the BOARD service binding, that the next signer's turn has come.
+// Never throws; logs only the status or the error message (never the key).
+async function nextSigner(env, id) {
+  try {
+    const res = await env.BOARD.fetch("https://board.internal/internal/next-signer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Internal-Key": env.LINK_KEY },
+      body: JSON.stringify({ id }),
+    });
+    if (!res.ok) console.error(`sign worker: next-signer for ${id} answered ${res.status}`);
+  } catch (err) {
+    console.error(`sign worker: next-signer for ${id} failed:`, err?.message || String(err));
+  }
 }
 
 // A drawn signature: a PNG data URL, at most MAX_SIGNATURE characters, that really starts with a PNG's bytes.
@@ -540,12 +562,16 @@ const CSS = `
 @font-face{font-family:"Carlito";src:url("/fonts/carlito-latin-700-normal.woff2") format("woff2");font-weight:700;font-display:swap}
 :root{--navy:#170E45;--indigo:#141D77;--plum:#281A39;--muted:#5B5068;--tan:#867760;--tan-dark:#6F6350;--ground:#F6F6F6;
 --surface:#FFFFFF;--line:#DCD8E2;--line-strong:#C3BDCD;--soft:#F1EFF4;--note:#ECE8E1;--error:#B42318;--ok:#1E6B3C;
+--accent:#141D77;--on-accent:#FFFFFF;--field:#FFFFFF;--pad:#FFFFFF;
 --font:Calibri,Carlito,"Segoe UI",system-ui,sans-serif;--r-card:14px;--r-ctl:10px}
+@media (prefers-color-scheme:dark){:root{--plum:#ECE9F2;--muted:#B8B0C8;--tan-dark:#CDBD9F;--ground:#0F0B24;--surface:#1A1535;
+--line:#332C52;--line-strong:#4D4573;--soft:#28214A;--note:#262036;--error:#FF8F85;--ok:#74D493;
+--accent:#B3BAFF;--on-accent:#120C33;--field:#14102B;--pad:#E9E6F0}}
 *{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%;background:var(--ground);color-scheme:light}
+html{-webkit-text-size-adjust:100%;background:var(--ground);color-scheme:light dark}
 body{margin:0;min-height:100dvh;background:var(--ground);color:var(--plum);font:400 18px/1.5 var(--font);-webkit-font-smoothing:antialiased}
 button,input,textarea{font:inherit;color:inherit}
-:focus-visible{outline:3px solid var(--indigo);outline-offset:3px}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 [hidden]{display:none!important}
 .wrap{max-width:760px;margin:0 auto;padding:0 16px}
 .band{background:var(--navy);border-bottom:4px solid var(--tan)}
@@ -553,13 +579,13 @@ button,input,textarea{font:inherit;color:inherit}
 .logo{display:block;height:52px;width:auto}
 main{padding-bottom:48px}
 .from{margin:20px 0 4px;color:var(--tan-dark);font-weight:700;font-size:16px}
-h1{margin:0 0 16px;color:var(--indigo);font-size:clamp(26px,6vw,36px);line-height:1.15;font-weight:700;overflow-wrap:anywhere}
-h2{margin:0 0 8px;color:var(--indigo);font-size:20px;line-height:1.25}
+h1{margin:0 0 16px;color:var(--accent);font-size:clamp(26px,6vw,36px);line-height:1.15;font-weight:700;overflow-wrap:anywhere}
+h2{margin:0 0 8px;color:var(--accent);font-size:20px;line-height:1.25}
 .lead{font-size:19px}
 main>h1:first-child{margin-top:24px}
 .state{border-radius:var(--r-card);padding:16px 18px;margin:0 0 16px;border:1px solid var(--line);background:var(--surface)}
 .state p{margin:0}
-.s-ready{border-left:6px solid var(--indigo)}
+.s-ready{border-left:6px solid var(--accent)}
 .s-wait{border-left:6px solid var(--tan);background:var(--note)}
 .s-done{border-left:6px solid var(--ok)}
 .s-done h2{color:var(--ok)}
@@ -570,8 +596,8 @@ main>h1:first-child{margin-top:24px}
 .pdf{display:none;width:100%;height:75vh;border:1px solid var(--line-strong);border-radius:var(--r-card);background:var(--surface)}
 @media (min-width:760px){.pdf{display:block}}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:10px 20px;border-radius:var(--r-ctl);
-border:2px solid var(--indigo);background:var(--surface);color:var(--indigo);font-weight:700;text-decoration:none;cursor:pointer}
-.btn.primary{background:var(--indigo);color:#fff;width:100%;font-size:20px;margin-top:8px}
+border:2px solid var(--accent);background:var(--surface);color:var(--accent);font-weight:700;text-decoration:none;cursor:pointer}
+.btn.primary{background:var(--accent);color:var(--on-accent);width:100%;font-size:20px;margin-top:8px}
 .btn.primary:disabled{opacity:.6;cursor:wait}
 .btn.ghost{width:100%}
 @media (min-width:760px){.btn.ghost{width:auto}}
@@ -590,12 +616,13 @@ font-weight:700;font-size:15px;display:grid;place-items:center;grid-row:span 2}
 .st-signed{color:var(--ok);font-weight:700}
 .st-declined{color:var(--error);font-weight:700}
 .tick{display:flex;gap:12px;align-items:flex-start;padding:10px 0;cursor:pointer}
-.tick input{flex:none;width:26px;height:26px;margin:2px 0 0;accent-color:var(--indigo)}
+.tick input{flex:none;width:26px;height:26px;margin:2px 0 0;accent-color:var(--accent)}
 .field{display:block;margin:14px 0 6px;font-weight:700}
 .muted{color:var(--muted);font-weight:400}
-input[type=text],textarea{width:100%;min-height:48px;padding:10px 12px;border:2px solid var(--line-strong);border-radius:var(--r-ctl);background:#fff}
-input[type=text]:focus,textarea:focus{border-color:var(--indigo);outline:none}
-.pad{display:block;width:100%;height:160px;border:2px dashed var(--line-strong);border-radius:var(--r-ctl);background:#fff;touch-action:none;cursor:crosshair}
+input[type=text],textarea{width:100%;min-height:48px;padding:10px 12px;border:2px solid var(--line-strong);border-radius:var(--r-ctl);background:var(--field)}
+input[type=text]:focus,textarea:focus{border-color:var(--accent);outline:none}
+/* the pad stays light with dark ink in both themes: the ink is the signature image on the signed PDF */
+.pad{display:block;width:100%;height:160px;border:2px dashed var(--line-strong);border-radius:var(--r-ctl);background:var(--pad);touch-action:none;cursor:crosshair}
 .pad-tools{margin:6px 0 0;text-align:right}
 .error{color:var(--error);font-weight:700;margin:12px 0 0}
 .decline{margin:0 0 16px;color:var(--muted)}

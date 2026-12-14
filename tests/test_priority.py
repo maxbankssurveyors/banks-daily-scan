@@ -277,5 +277,17 @@ check("a client chase uses the phone-and-email how-to", hc["kind"] == "chase-cli
       and B.howto_kind({"kind": "chase", "party": "council"}) == "chase")
 
 shutil.rmtree(tmp, ignore_errors=True)
+# a drafted email sits in one person's Outlook: the task is to send the email, never to finish or check a draft
+check("no draft tasks: 'finish the draft reply' becomes send an email about it",
+      T.no_draft("Finish the draft reply to Jane Tucker about the access licence") == "Send Jane Tucker an email about the access licence")
+check("no draft tasks: a named person's draft, with a because",
+      T.no_draft("Check Luke's drafted email to the RPA about the claim, because the window closes Friday")
+      == "Send the RPA an email about the claim because the window closes Friday")
+check("no draft tasks: no subject known", T.no_draft("Send the unsent draft to Bob Smith") == "Send Bob Smith an email about this job")
+check("no draft tasks: other actions untouched", T.no_draft("Reply to Jane Tucker about the fee") == "Reply to Jane Tucker about the fee"
+      and T.no_draft("Draft the planning statement") == "Draft the planning statement")
+check("no draft tasks: the card's next action is rewritten",
+      T.card_action("1. Luke: Finish the draft reply to Jane Tucker about the licence. (by 8 Dec 2026)")[0] == "Send Jane Tucker an email about the licence")
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

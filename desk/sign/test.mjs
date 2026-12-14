@@ -310,6 +310,63 @@ const A = seed();
   check("other files are not served", other.status === 404);
 }
 
+// ---------------------------------------------------------------- the next signer (BOARD service binding)
+{
+  const calls = [];
+  const fakeBoard = (fail) => ({
+    fetch: async (url, init) => {
+      calls.push({ url: String(url), method: init?.method, headers: init?.headers || {}, body: init?.body });
+      if (fail) throw new Error("board is down");
+      return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json" } });
+    },
+  });
+  const fakeCtx = () => { const waits = []; return { waits, waitUntil: (p) => waits.push(p) }; };
+  const signWith = async (path, body, envX, ctx) => {
+    const req = new Request(ORIGIN + path, { method: "POST", body: JSON.stringify(body),
+      headers: { Origin: ORIGIN, "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.7" } });
+    const res = await worker.fetch(req, envX, ctx);
+    await Promise.all(ctx?.waits || []);
+    return { status: res.status, data: await res.json() };
+  };
+
+  const G = seed();
+  const envB = { ...env, BOARD: fakeBoard(false) };
+  const c1 = fakeCtx();
+  const g1 = await signWith(`${link(G, 1)}/sign`, signBody(), envB, c1);
+  const sent = calls[0];
+  check("signer 1 of 2 signs: one next-signer call, through waitUntil", g1.status === 200 && g1.data?.completed === false
+    && calls.length === 1 && c1.waits.length === 1);
+  check("next-signer call: POST https://board.internal/internal/next-signer, JSON {id}, X-Internal-Key = LINK_KEY",
+    sent?.url === "https://board.internal/internal/next-signer" && sent.method === "POST"
+    && sent.headers["Content-Type"] === "application/json" && sent.headers["X-Internal-Key"] === KEY
+    && JSON.stringify(JSON.parse(sent.body)) === JSON.stringify({ id: G }));
+  const c2 = fakeCtx();
+  const g2 = await signWith(`${link(G, 2)}/sign`, signBody({ typed_name: "Tom Tenant" }), envB, c2);
+  check("last signer signs: no next-signer call", g2.status === 200 && g2.data?.completed === true && calls.length === 1 && c2.waits.length === 0);
+
+  const H = seed();
+  const errors = [];
+  const realError = console.error;
+  console.error = (...a) => errors.push(a.join(" "));
+  const c3 = fakeCtx();
+  let h1;
+  try { h1 = await signWith(`${link(H, 1)}/sign`, signBody(), { ...env, BOARD: fakeBoard(true) }, c3); }
+  finally { console.error = realError; }
+  check("BOARD throws: signer still gets 200 and the signature is stored", h1.status === 200 && h1.data?.ok === true
+    && signer(H, 1).status === "signed" && events(H, "signed").length === 1 && calls.length === 2);
+  check("BOARD failure logged without the key", errors.length === 1 && errors[0].includes("next-signer") && !errors[0].includes(KEY));
+
+  const I = seed();
+  const i1 = await signWith(`${link(I, 1)}/sign`, signBody(), env, fakeCtx());
+  check("no BOARD binding: signs fine, no call", i1.status === 200 && signer(I, 1).status === "signed" && calls.length === 2);
+  const J = seed();
+  const j1 = await worker.fetch(new Request(ORIGIN + `${link(J, 1)}/sign`, { method: "POST", body: JSON.stringify(signBody()),
+    headers: { Origin: ORIGIN, "Content-Type": "application/json" } }), envB);
+  check("BOARD but no ctx: signs fine", j1.status === 200 && signer(J, 1).status === "signed");
+  check("wrangler.toml binds BOARD to banks-job-board", /\{\s*binding = "BOARD", service = "banks-job-board"\s*\}/
+    .test(readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8")));
+}
+
 // the page's script is client() sent as text: the build must not add __name(...) calls to it (see wrangler.toml)
 check("wrangler.toml keeps keep_names = false", /^keep_names = false$/m.test(readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8")));
 

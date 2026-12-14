@@ -16,14 +16,14 @@
 - click: Open "00 Job card -" and the newest files that answer their questions.
 - check: Each question has a fact from a named file, or "ask Luke or Josh".
 
-## Step: Write the reply as a draft.
+## Step: Write the reply.
 - click: In their email, click "Reply" (not "Reply all").
 - click: Answer each question in one or two sentences, in their order.
-- click: Close it unsent. It stays in "Drafts".
-- check: Your reply is in "Drafts".
+- check: Every question has an answer.
 
 ## Step: Get it checked, then send.
-- click: Add a note on this card: "Draft reply in my Drafts, please check." Tell the person under "If stuck, ask".
+- why: A draft left in your Outlook can't be opened by anyone else, so the check happens on this card.
+- click: Copy your reply's wording into a note on this card and tell the person under "If stuck, ask".
 - click: Make their changes and click "Send".
 - check: It is in "Sent Items".
 

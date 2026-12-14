@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Job board · Banks Chartered Surveyors</title>
   <meta name="theme-color" content="#170E45">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <meta name="board-api" content="">   <!-- empty: demo data. The desk Worker fills in /api when it serves the page -->
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="preload" href="fonts/carlito-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/carlito-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="board.css">
+  <script src="theme.js"></script>   <!-- the colour theme, before the first paint so dark never flashes light -->
 </head>
 <body>
   <a class="skip" href="#main">Skip to the page</a>
@@ -30,6 +31,12 @@
       <span class="me-avatar" id="me-avatar" aria-hidden="true"></span>
       <select id="me"></select>
     </label>
+    <fieldset class="theme" id="theme">
+      <legend class="sr">Colour theme</legend>
+      <label><input type="radio" name="theme" value="auto" checked><span>Auto</span></label>
+      <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+      <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+    </fieldset>
   </nav>
 
   <div class="main-col">
@@ -88,11 +95,16 @@
     <div class="sheet-in">
       <header class="s-head">
         <div class="s-tags"><span class="tag" id="s-tag"></span><span class="s-ref" id="s-ref"></span></div>
-        <button class="icon-btn" id="s-close" type="button" aria-label="Close"><span data-icon="close"></span></button>
+        <button class="icon-btn" id="s-close" type="button" aria-label="Close" autofocus><span data-icon="close"></span></button>
         <h2 id="s-title"></h2>
         <p class="s-facts" id="s-facts"></p>
       </header>
       <div class="s-body">
+        <!-- narrower screens: the job's context file, folded away under the task's header -->
+        <details class="s-ctx-inline" id="s-ctx-inline" hidden>
+          <summary>Context file<span class="s-ctx-ref"></span></summary>
+          <div class="s-ctx-slot" id="s-ctx-inline-slot"></div>
+        </details>
         <div class="s-main">
           <section class="s-why"><h3>Why it matters today</h3><p id="s-why"></p></section>
           <section id="s-about-wrap"><h3>What this task is</h3><div class="prose" id="s-about"></div></section>
@@ -140,6 +152,11 @@
         </div>
       </footer>
     </div>
+    <!-- wide screens: the job's context file (its job card) beside the task, on the left -->
+    <aside class="s-ctx" id="s-ctx" aria-labelledby="s-ctx-title" hidden>
+      <header class="s-ctx-head"><h2 id="s-ctx-title">Context file<span class="s-ctx-ref"></span></h2></header>
+      <div class="s-ctx-slot" id="s-ctx-slot"></div>
+    </aside>
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden>

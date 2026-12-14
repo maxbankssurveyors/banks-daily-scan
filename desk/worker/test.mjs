@@ -1,5 +1,6 @@
 // Desk Worker checks against a fake Microsoft sign-in (Entra) and a fake SharePoint List: sign-in and sessions,
-// reading the board, every action, undo, limits, the eTag retry, and the live page.
+// reading the board, every action, undo, limits, the eTag retry, and the live page. E-signing against fake D1 and
+// KV, and its signing emails against a fake refresh-token grant and a fake Graph /me/sendMail.
 // No network, no packages, made-up people and tasks.
 // Run from the repo folder: node desk/worker/test.mjs
 import { readFileSync } from "node:fs";
@@ -46,7 +47,9 @@ const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 const G = "https://graph.microsoft.com/v1.0/sites/SITE-1/lists/LIST-1/items";
 
 const world = { items: new Map(), next: 1, calls: [], keyFetches: 0, tokenFetches: 0, tokenBodies: [], codeBodies: [],
-  pageSize: 2, fail412: 0, during412: null, graphError: null, signin: null };
+  pageSize: 2, fail412: 0, during412: null, graphError: null, signin: null, created: 0, duringCreate: null,
+  // Outlook (delegated Mail.Send): live refresh tokens -> mailbox, access tokens -> mailbox, what was sent
+  refresh: new Map(), access: new Map(), rtN: 0, refreshBodies: [], invalidGrant: false, sent: [], sendStatus: 202 };
 
 function addItem(fields) {
   const id = String(world.next++);
@@ -83,7 +86,22 @@ globalThis.fetch = async (input, init = {}) => {
       const s = world.signin;
       const pkce = createHash("sha256").update(form.code_verifier || "").digest("base64url");
       if (!s || form.code !== s.code || pkce !== s.challenge || form.redirect_uri !== `${ORIGIN}/auth/callback`) return resp({ error: "invalid_grant" }, 400);
-      return resp({ token_type: "Bearer", id_token: await s.token(s.nonce), access_token: "user-token-unused" });
+      const extra = {};
+      if (/\boffline_access\b/.test(form.scope || "")) {       // asked for a refresh token: Connect your Outlook
+        extra.refresh_token = `rt-${++world.rtN}`;
+        world.refresh.set(extra.refresh_token, s.email);
+        extra.scope = s.grantScope ?? form.scope.replace(/\b(openid|offline_access)\b ?/g, "").trim();
+      } else extra.scope = "openid profile email";
+      return resp({ token_type: "Bearer", id_token: await s.token(s.nonce), access_token: "user-token-unused", ...extra });
+    }
+    if (form.grant_type === "refresh_token") {          // sending an email: rotate the refresh token, hand back a user token
+      world.refreshBodies.push(form);
+      const box = world.refresh.get(form.refresh_token);
+      if (world.invalidGrant || !box) return resp({ error: "invalid_grant", error_description: "AADSTS70000 token revoked" }, 400);
+      world.refresh.delete(form.refresh_token);
+      const rt = `rt-${++world.rtN}`, at = `mail-at-${world.rtN}`;
+      world.refresh.set(rt, box); world.access.set(at, box);
+      return resp({ token_type: "Bearer", expires_in: 3599, access_token: at, refresh_token: rt, scope: "https://graph.microsoft.com/Mail.Send" });
     }
   }
   if (url.startsWith(G)) {
@@ -115,10 +133,28 @@ globalThis.fetch = async (input, init = {}) => {
       }
       if (headers.get("if-match") !== etag(it)) return resp({ error: { code: "preconditionFailed" } }, 412);
       const patch = JSON.parse(init.body);
-      if ("Task" in patch || "TaskId" in patch || "BoardDate" in patch || "Rank" in patch) return resp({ error: "the Worker wrote a run-only column" }, 400);
+      // run-only columns: only the staff-made "<ref>|priority|staff" items may have them written by the Worker
+      const staffMade = /\|priority\|staff$/.test(it.fields.TaskId || "");
+      if ("TaskId" in patch || (!staffMade && ("Task" in patch || "BoardDate" in patch || "Rank" in patch))) return resp({ error: "the Worker wrote a run-only column" }, 400);
       Object.assign(it.fields, patch); it.version++;
       return resp({ ...it.fields });
     }
+    if (method === "POST" && u.pathname.endsWith("/items")) {   // create an item; TaskId is unique, as in the real List
+      const fields = JSON.parse(init.body)?.fields || {};
+      if (world.duringCreate) { world.duringCreate(fields); world.duringCreate = null; }
+      if (!/\|priority\|staff$/.test(fields.TaskId || "")) return resp({ error: "the Worker made an item that is not a staff priority" }, 400);
+      if (byTask(fields.TaskId)) return resp({ error: { code: "nameAlreadyExists" } }, 409);
+      const id = addItem(fields); world.created++;
+      return resp(view(world.items.get(id)), 201);
+    }
+  }
+  if (url === "https://graph.microsoft.com/v1.0/me/sendMail") {     // the sender's own mailbox, by their user token
+    const box = world.access.get((headers.get("authorization") || "").replace(/^Bearer /, ""));
+    if (method !== "POST" || !box) return resp({ error: { code: "InvalidAuthenticationToken" } }, 401);
+    if (!(headers.get("content-type") || "").startsWith("application/json")) return resp({ error: { code: "BadRequest" } }, 400);
+    if (world.sendStatus !== 202) return resp({ error: { code: "ErrorSendFailed", message: "detail mail-at-secret" } }, world.sendStatus);
+    world.sent.push({ from: box, ...JSON.parse(init.body) });
+    return new Response(null, { status: 202 });
   }
   return resp({ error: `unexpected fetch ${method} ${url}` }, 599);
 };
@@ -157,11 +193,12 @@ async function raw(path, { method = "GET", cookie, headers = {}, body, w = worke
 }
 
 // The whole sign-in: /auth/login, Microsoft (faked), /auth/callback. `token` makes the id_token from the nonce.
-async function signIn({ email = "ann@example.test", next, token, state, w = worker, loginCookie } = {}) {
-  const start = await raw(`/auth/login${next !== undefined ? `?next=${encodeURIComponent(next)}` : ""}`, { w });
+async function signIn({ email = "ann@example.test", next, token, state, w = worker, loginCookie, mail = false, grantScope } = {}) {
+  const qs = [mail ? "mail=1" : "", next !== undefined ? `next=${encodeURIComponent(next)}` : ""].filter(Boolean).join("&");
+  const start = await raw(`/auth/login${qs ? `?${qs}` : ""}`, { w });
   const to = new URL(start.location);
   const nonce = to.searchParams.get("nonce");
-  world.signin = { code: "code-123", challenge: to.searchParams.get("code_challenge"), nonce,
+  world.signin = { code: "code-123", challenge: to.searchParams.get("code_challenge"), nonce, email: email.toLowerCase(), grantScope,
     token: token || ((nc) => idToken({ nonce: nc, preferred_username: email })) };
   const lc = loginCookie !== undefined ? loginCookie : cookieVal(start, "__Host-board_login");
   const back = await raw(`/auth/callback?code=code-123&state=${encodeURIComponent(state ?? to.searchParams.get("state"))}`,
@@ -529,6 +566,111 @@ check("an empty, too long or unknown-job note is refused",
   && (await call("/api/jobs/C1-1/notes", { w: worker })).status === 405);
 check("job items never show on the board", !(await call("/api/board", { w: worker })).json?.tasks.some((t) => t.id.startsWith("_job")));
 
+// "Make this job today's priority" (from All jobs)
+{
+  const prio = (ref, opts = {}) => call(`/api/jobs/${encodeURIComponent(ref)}/priority`, { method: "POST", body: {}, w: worker, ...opts });
+  const card = (ref, extra = {}) => addItem({ TaskId: `_job|${ref}`, BoardDate: "_job", Title: `Job ${ref}`,
+    Task: JSON.stringify({ "Job ref": ref, Client: "Moss Farm", "Job in short": "Hedge grant claim", Deadline: "2027-01-15",
+      Surveyor: "Luke", folder: "https://example.sharepoint.com/sites/x/Moss", pdf: "javascript:alert(1)", ...extra }) });
+  const count = (tid) => [...world.items.values()].filter((it) => it.fields.TaskId === tid).length;
+  const board = async () => (await call("/api/board", { w: worker })).json;
+
+  // a job with open tasks on today's board: the best one (lowest Rank) is pinned, nothing new is made
+  card("C11-1");
+  addItem({ TaskId: "C11-1|chase|court", BoardDate: TODAY, Rank: 9, Title: "Chase", Task: task("C11-1|chase|court", "Chase", { kind: "chase" }) });
+  addItem({ TaskId: "C11-1|bill|xero", BoardDate: TODAY, Rank: 4, Title: "Bill", Task: task("C11-1|bill|xero", "Bill", { kind: "bill" }) });
+  addItem({ TaskId: "C11-1|check|done", BoardDate: TODAY, Rank: 1, Title: "Done", Task: task("C11-1|check|done", "Done"),
+    Done: JSON.stringify({ by: "Bob", at: "2026-01-05T10:00:00Z", what: "x" }) });
+  addItem({ TaskId: "C11-1|admin|snoozed", BoardDate: TODAY, Rank: 2, Title: "Snoozed", Task: task("C11-1|admin|snoozed", "Snoozed"), SnoozedUntil: day(2) });
+  addItem({ TaskId: "C11-1|review|old", BoardDate: day(-1), Rank: 0, Title: "Yesterday", Task: task("C11-1|review|old", "Yesterday") });
+  const made = world.created;
+  r = await prio("C11-1");
+  const pinned = F("C11-1|bill|xero"), pnotes = JSON.parse(pinned.Notes || "[]");
+  check("priority, job on today's board: its best open task pinned, 200 {task_id, created: false}", r.status === 200
+    && r.json?.task_id === "C11-1|bill|xero" && r.json.created === false && pinned.Pinned === true
+    && F("C11-1|chase|court").Pinned === undefined && F("C11-1|check|done").Pinned === undefined && F("C11-1|admin|snoozed").Pinned === undefined);
+  check("priority pin: a note by the sign-in", pnotes.length === 1 && pnotes[0].by === "Ann" && pnotes[0].text === "Made today's priority from All jobs"
+    && pnotes[0].at.startsWith(TODAY));
+  check("priority pin: no new item", world.created === made && count("C11-1|priority|staff") === 0);
+
+  // a job with nothing on today's board: a new staff-made task for today
+  card("C12-1", { Client: "Fell Estate", "Job in short": "Rent review", "In plain English": "Reviewing the rent.", "Next action": "Ring the agent" });
+  r = await prio("C12-1", { body: { by: "Mallory" } });
+  const P12 = "C12-1|priority|staff", pf = byTask(P12)?.fields || {}, pt = JSON.parse(pf.Task || "{}");
+  check("priority, job not on the board: 201 {task_id, created: true}", r.status === 201 && r.json?.task_id === P12 && r.json.created === true
+    && count(P12) === 1);
+  check("new priority item: List fields", pf.Title === "Today's priority: Rent review" && pf.BoardDate === TODAY && pf.Rank === 0
+    && pf.Pinned === true && pf.ClaimedBy === "Ann" && pf.Done === "" && pf.SnoozedUntil === "");
+  check("new priority item: Task JSON in page_task's shape", pt.id === P12 && pt.kind === "priority" && pt.job_ref === "C12-1"
+    && pt.client?.name === "Fell Estate" && pt.job === "Rent review" && pt.title === "Work on Rent review" && pt.why === "Made today's priority by Ann."
+    && pt.effort_h === 1 && pt.due === "2027-01-15" && Array.isArray(pt.steps) && pt.steps.length === 0 && pt.on_board === true
+    && pt.about_task.length === 2 && pt.ask === "Luke" && pt.links.length === 1 && pt.links[0].href.startsWith("https://"));
+  let bd = await board(), bt = bd?.tasks.find((t) => t.id === P12);
+  check("new priority item: on GET /api/board, first, pinned and claimed by the caller", bt && bd.tasks[0].id === P12 && bt.kind === "priority"
+    && bt.pinned === true && bt.claimed_by === "Ann" && bt.rank === 0 && bt.done === null && bt.title === "Work on Rent review"
+    && bt.client.name === "Fell Estate" && bt.due === "2027-01-15");
+  r = await prio("C12-1");
+  check("priority twice: still one item (the first is pinned again)", r.status === 200 && r.json?.task_id === P12 && r.json.created === false && count(P12) === 1);
+
+  // the usual actions work on it
+  const BOB = (await signIn({ email: "bob@example.test", w: worker })).session;
+  r = await post(P12, { action: "unclaim" }, { w: worker });
+  check("priority item: unclaim", r.status === 200 && byTask(P12).fields.ClaimedBy === "");
+  r = await post(P12, { action: "claim" }, { w: worker, session: BOB });
+  check("priority item: claim", r.status === 200 && byTask(P12).fields.ClaimedBy === "Bob");
+  r = await post(P12, { action: "note", text: "on it" }, { w: worker });
+  check("priority item: note", r.status === 200 && r.json?.notes.at(-1).text === "on it");
+  r = await post(P12, { action: "unpin" }, { w: worker });
+  check("priority item: unpin", r.status === 200 && byTask(P12).fields.Pinned === false);
+  r = await post(P12, { action: "snooze", until: day(1) }, { w: worker });
+  check("priority item: snooze", r.status === 200 && byTask(P12).fields.SnoozedUntil === day(1));
+  byTask(P12).fields.SnoozedUntil = "";
+  r = await post(P12, { action: "done", what: "rang the agent" }, { w: worker });
+  check("priority item: done", r.status === 200 && JSON.parse(byTask(P12).fields.Done).by === "Ann"
+    && (await board()).tasks.find((t) => t.id === P12)?.done?.what === "rang the agent");
+  r = await prio("C12-1");
+  const again = byTask(P12).fields;
+  check("priority after done: the same item reused, done cleared, pinned again", r.status === 201 && r.json?.created === true && count(P12) === 1
+    && again.Done === "" && again.Pinned === true && again.ClaimedBy === "Ann" && again.BoardDate === TODAY
+    && JSON.parse(again.Notes).some((n) => n.text === "on it"));
+
+  // an item made on an old day: reused for today
+  card("C13-1", { "Job in short": "" });
+  addItem({ TaskId: "C13-1|priority|staff", BoardDate: day(-3), Rank: 0, Title: "old", Task: "{}", Pinned: false, ClaimedBy: "Bob",
+    Done: JSON.stringify({ by: "Bob", at: "2026-01-05T10:00:00Z", what: "x" }), SnoozedUntil: day(5),
+    Notes: JSON.stringify([{ by: "Bob", at: "2026-01-05T10:00:00Z", text: "old note" }]) });
+  r = await prio("C13-1");
+  const of = byTask("C13-1|priority|staff").fields;
+  check("old-day priority item reused: today, pinned, done and snooze cleared, one item", r.status === 201 && r.json?.created === true
+    && count("C13-1|priority|staff") === 1 && of.BoardDate === TODAY && of.Pinned === true && of.Done === "" && of.SnoozedUntil === ""
+    && of.Title === "Today's priority: C13-1" && JSON.parse(of.Task).title === "Work on C13-1" && JSON.parse(of.Notes)[0].text === "old note");
+
+  // someone else makes it at the same moment: theirs is updated, not duplicated
+  card("C14-1");
+  world.duringCreate = (f) => addItem({ ...f, ClaimedBy: "Bob" });
+  r = await prio("C14-1");
+  check("priority made by someone else at the same moment: one item, updated", r.status === 201 && count("C14-1|priority|staff") === 1
+    && byTask("C14-1|priority|staff").fields.ClaimedBy === "Ann");
+
+  // refusals
+  check("priority: unknown job 404, odd ref 404", (await prio("C77-7")).status === 404 && (await prio("x'y")).status === 404
+    && count("C77-7|priority|staff") === 0);
+  const headDate = F("_board").BoardDate;
+  F("_board").BoardDate = "";
+  r = await prio("C11-1");
+  check("priority before today's board is up: 409", r.status === 409 && r.json?.error === "Today's board is not up yet.");
+  F("_board").BoardDate = headDate;
+  check("priority signed out: 401", (await prio("C11-1", { session: null })).status === 401);
+  env.STAFF = JSON.stringify({ "ann@example.test": "Ann", "bob@example.test": "Bob" });
+  check("priority not on STAFF: 403", (await prio("C11-1", { session: CARA })).status === 403);
+  env.STAFF = JSON.stringify(STAFF);
+  check("priority from another site: 403", (await prio("C12-1", { origin: "https://evil.example" })).status === 403);
+  check("priority: GET 405, not JSON 415", (await call("/api/jobs/C11-1/priority", { w: worker })).status === 405
+    && (await prio("C11-1", { body: undefined, raw: "x", type: "text/plain" })).status === 415);
+  check("priority items never written as a run column on other tasks", byTask("C11-1|bill|xero").fields.BoardDate === TODAY
+    && byTask("C11-1|bill|xero").fields.Rank === 4);
+}
+
 // Report packs: the run's pack from Task, what staff filled in from Notes; saving writes Notes only
 addItem({ TaskId: "_report|C5-1|class_q", BoardDate: "_reports", Title: "Pack", Task: JSON.stringify({ report: "Class Q", questions: [{ id: "a", q: "A?" }], photos: [], due: "2027-01-02" }) });
 addItem({ TaskId: "_report|C6-1|old", BoardDate: "", Title: "Gone", Task: JSON.stringify({ questions: [] }) });
@@ -562,8 +704,10 @@ const rows = (q, ...a) => sql.prepare(q).all(...a);
 const PDF = new TextEncoder().encode("%PDF-1.7\n1 0 obj << >> endobj\n%%EOF\n" + "x".repeat(2000));
 const SIGNERS = [{ name: "Lyn Landlord", email: "lyn@example.test", role: "Landlord" }, { name: "Tom Tenant", role: "Tenant" },
   { name: "Ann", email: "", role: "For Banks" }];
-function agreementForm({ job = "C12-3", title = "Farm business tenancy, Glebe Farm", file = PDF, name = "FBT Glebe Farm.pdf", signers = SIGNERS } = {}) {
+function agreementForm({ job = "C12-3", title = "Farm business tenancy, Glebe Farm", file = PDF, name = "FBT Glebe Farm.pdf", signers = SIGNERS,
+  notify = "none" } = {}) {
   const f = new FormData();
+  if (notify != null) f.set("notify", notify);
   if (job != null) f.set("job", job);
   if (title != null) f.set("title", title);
   if (file != null) f.set("file", new Blob([file], { type: "application/pdf" }), name);
@@ -732,6 +876,235 @@ check("past expires_at: expired, no links, nobody's turn", r.json?.agreement.exp
   check("end to end: board link opens on the sign Worker, everyone signs in turn, board shows it completed",
     allOk && done?.agreement.status === "completed" && done.agreement.signers.every((s) => s.status === "signed" && s.link === null)
     && done.events.filter((e) => e.what === "signed").length === 3 && done.events.some((e) => e.what === "completed"));
+}
+// ---------------------------------------------------------------- signing emails (desk/sign/README.md "Emailing signers")
+{
+  const MAIL_SCOPE = "openid profile email offline_access https://graph.microsoft.com/Mail.Send";
+  const MAIL_KEY = "mail-key-for-tests-".repeat(3);
+  env.MAIL_KEY = MAIL_KEY;
+  const tokens = () => rows("SELECT * FROM mail_tokens ORDER BY email");
+  const tokenOf = (email) => tokens().find((t) => t.email === email);
+  const openTok = async (sealed) => {
+    const [iv, ct] = sealed.split(".");
+    const key = await crypto.subtle.importKey("raw", createHash("sha256").update(MAIL_KEY).digest(), "AES-GCM", false, ["decrypt"]);
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: Buffer.from(iv, "base64url") }, key, Buffer.from(ct, "base64url")));
+  };
+  const ukDate = (iso) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" }).format(new Date(iso));
+  // The HTML body as plain words: paragraphs -> blank lines, <br> -> new line, tags dropped, entities read back.
+  const words = (html) => html.replace(/<br>/g, "\n").replace(/<\/p>\n<p>/g, "\n\n").replace(/<[^>]+>/g, "")
+    .replace(/&#(\d+);/g, (_, c) => String.fromCharCode(Number(c)));
+  const readme = ({ first, opening, link, date, sender }) => [`Hi ${first},`, opening, `You can read and sign it online here: ${link}`,
+    "It only takes a couple of minutes: read the document, tick to confirm, type your name and, if you like, draw your signature. "
+      + `The link is personal to you, so please do not forward it. It works until ${date}.`,
+    "If anything needs changing, or you have any questions, just reply to this email.", "Kind regards,", `${sender}\nBanks Chartered Surveyors`].join("\n\n");
+  const TWO = [{ name: "Lyn Landlord", email: "lyn@example.test", role: "Landlord" }, { name: "Tom Tenant", email: "tom@example.test", role: "Tenant" }];
+  const emailIt = (id, pos, opts = {}) => call(`/api/agreements/${id}/email/${pos}`, { method: "POST", body: {}, w: worker, ...opts });
+  const failed = (id) => rows("SELECT who FROM events WHERE envelope_id = ? AND what = 'email_failed'", id).map((e) => e.who).join();
+  const emailedEv = (id) => rows("SELECT who FROM events WHERE envelope_id = ? AND what = 'emailed'", id).map((e) => e.who).join();
+  logs.length = 0;
+
+  // Connect your Outlook
+  r = await raw("/auth/login?mail=1&next=%2F%23sign", { w: worker });
+  const mq = new URL(r.location).searchParams;
+  check("mail login: authorize URL asks for offline_access and Mail.Send", r.status === 302 && mq.get("scope") === MAIL_SCOPE
+    && mq.get("prompt") === "select_account" && mq.get("code_challenge_method") === "S256");
+  r = await call("/api/mail", { w: worker });
+  check("GET /api/mail before connecting: not connected, connect_url back to /#sign", r.status === 200 && r.json?.connected === false
+    && r.json.connect_url === "/auth/login?mail=1&next=%2F%23sign");
+  check("GET /api/mail: connect_url carries ?next=, made safe", (await call("/api/mail?next=%2Fjobs%3Fref%3DC1-1%23sign", { w: worker })).json?.connect_url
+    === "/auth/login?mail=1&next=%2Fjobs%3Fref%3DC1-1%23sign" && (await call("/api/mail?next=%2F%2Fevil.example", { w: worker })).json?.connect_url
+    === "/auth/login?mail=1&next=%2F");
+  check("GET /api/mail: POST 405, signed out 401", (await call("/api/mail", { method: "POST", body: {}, w: worker })).status === 405
+    && (await call("/api/mail", { session: null, w: worker })).status === 401);
+
+  si = await signIn({ w: worker });
+  check("ordinary sign-in: openid profile email only, nothing stored", !!si.session && world.codeBodies.at(-1).scope === "openid profile email"
+    && tokens().length === 0);
+  si = await signIn({ w: worker, mail: true, next: "/#sign", grantScope: "openid profile email" });
+  check("mail sign-in without Mail.Send granted: signed in, nothing stored", !!si.session && tokens().length === 0);
+  si = await signIn({ w: worker, mail: true, next: "/#sign" });
+  const annRow = tokenOf("ann@example.test");
+  check("mail sign-in: the same scope in the token request, back to next", !!si.session && si.back.location === "/#sign"
+    && world.codeBodies.at(-1).scope === MAIL_SCOPE);
+  check("mail sign-in: refresh token stored for the sign-in email and STAFF name, AES-GCM encrypted", tokens().length === 1 && annRow?.name === "Ann"
+    && /^[\w-]{16}\.[\w-]{20,}$/.test(annRow.refresh_token) && !annRow.refresh_token.includes("rt-")
+    && (await openTok(annRow.refresh_token)) === `rt-${world.rtN}` && !!annRow.updated_at);
+  sql.exec("ALTER TABLE mail_tokens RENAME TO mail_tokens_away");
+  si = await signIn({ w: worker, mail: true, email: "bob@example.test" });
+  sql.exec("ALTER TABLE mail_tokens_away RENAME TO mail_tokens");
+  check("storing the token fails: the sign-in still works", !!si.session && si.back.status === 302 && tokens().length === 1);
+  env.MAIL_KEY = "short";
+  si = await signIn({ w: worker, mail: true, email: "bob@example.test" });
+  env.MAIL_KEY = MAIL_KEY;
+  check("MAIL_KEY under 32 characters: signed in, nothing stored", !!si.session && tokens().length === 1);
+  const BOB = si.session;
+  check("GET /api/mail after connecting: connected (and only for that person)", (await call("/api/mail", { w: worker })).json?.connected === true
+    && (await call("/api/mail", { session: BOB, w: worker })).json?.connected === false);
+
+  // POST /api/agreements with notify=email: signer 1 emailed at once
+  let sent = world.sent.length;
+  r = await send({ notify: "email", signers: TWO });
+  const M = r.json?.agreement, m1 = world.sent.at(-1), msg = m1?.message || {}, html = msg.body?.content || "";
+  check("notify email: 201, notify and sender_email stored", r.status === 201 && M.notify === "email" && M.sender_email === "ann@example.test");
+  check("notify email: signer 1 emailed from the sender's own mailbox, saved to Sent items", world.sent.length === sent + 1
+    && m1.from === "ann@example.test" && m1.saveToSentItems === true && msg.toRecipients?.length === 1
+    && msg.toRecipients[0].emailAddress.address === "lyn@example.test" && msg.toRecipients[0].emailAddress.name === "Lyn Landlord");
+  check("email: subject 'Please sign: {title}', HTML, 'Hi Lyn,', the link, the date", msg.subject === "Please sign: Farm business tenancy, Glebe Farm"
+    && msg.body?.contentType === "HTML" && html.includes("<p>Hi Lyn,</p>") && html.includes(`<a href="${M.signers[0].link}">${M.signers[0].link}</a>`)
+    && html.includes(`It works until ${ukDate(M.expires_at)}.`) && /^\d{1,2} [A-Z][a-z]+ \d{4}$/.test(ukDate(M.expires_at)));
+  check("email: exactly the README's words", words(html) === readme({ first: "Lyn", link: M.signers[0].link, date: ukDate(M.expires_at), sender: "Ann",
+    opening: "Please find attached Farm business tenancy, Glebe Farm from Banks Chartered Surveyors for your signature." }));
+  check("email: the small PDF attached", msg.attachments?.length === 1 && msg.attachments[0]["@odata.type"] === "#microsoft.graph.fileAttachment"
+    && msg.attachments[0].name === "FBT Glebe Farm.pdf" && msg.attachments[0].contentType === "application/pdf"
+    && Buffer.from(msg.attachments[0].contentBytes, "base64").equals(Buffer.from(PDF)));
+  const rb = world.refreshBodies.at(-1) || {};
+  check("email: refresh token swapped (same scope, app secret), the rotated one kept", rb.grant_type === "refresh_token" && rb.scope === MAIL_SCOPE
+    && rb.client_secret === "secret-1" && tokenOf("ann@example.test").refresh_token !== annRow.refresh_token
+    && world.refresh.has(await openTok(tokenOf("ann@example.test").refresh_token)) && !world.refresh.has(await openTok(annRow.refresh_token)));
+  check("answer: signer 1 emailed_at set, no error; signer 2 not yet", !!M.signers[0].emailed_at && M.signers[0].email_error === null
+    && M.signers[1].emailed_at === null && M.signers[1].email_error === null);
+  check("event: emailed, who = the signer", emailedEv(M.id) === "Lyn Landlord" && failed(M.id) === "");
+  r = await call(`/api/agreements?job=C12-3`, { w: worker });
+  const d = await call(`/api/agreements/${M.id}`, { w: worker });
+  check("list and detail signer rows carry emailed_at and email_error", r.json?.agreements.every((a) => a.signers.every((s) => "emailed_at" in s && "email_error" in s))
+    && !!d.json?.agreement.signers[0].emailed_at && "email_error" in d.json.agreement.signers[1]);
+
+  // notify: default, none, odd; a missing email
+  const before = counts();
+  r = await send({ notify: null, signers: [{ name: "Lyn", email: "lyn@example.test" }, { name: "Tom Tenant" }] });
+  check("notify left out means email: a signer without email is 400, nothing stored", r.status === 400
+    && r.json?.error === "Signer 2 needs an email address, or untick Email signers." && counts() === before);
+  check("notify email, signer without email: 400", (await send({ notify: "email", signers: [{ name: "Lyn" }] })).json?.error
+    === "Signer 1 needs an email address, or untick Email signers.");
+  check("notify must be email or none: 400", (await send({ notify: "sms", signers: TWO })).status === 400 && counts() === before);
+  sent = world.sent.length;
+  r = await send({ notify: "none", signers: TWO });
+  check("notify none: created, nothing emailed", r.status === 201 && r.json.agreement.notify === "none" && world.sent.length === sent
+    && r.json.agreement.signers.every((s) => s.emailed_at === null && s.email_error === null) && emailedEv(r.json.agreement.id) + failed(r.json.agreement.id) === "");
+  const NONE = r.json.agreement;
+  check("resend on an agreement sent without emails: 409", (await emailIt(NONE.id, 1)).status === 409 && world.sent.length === sent);
+
+  // attachment only up to 2 MB
+  const sized = (n) => { const b = new Uint8Array(n).fill(32); b.set(new TextEncoder().encode("%PDF-1.7\n")); return b; };
+  r = await send({ notify: "email", signers: TWO, title: "Exactly two", file: sized(2 * 1024 * 1024) });
+  check("PDF of exactly 2 MB: attached", r.status === 201 && Buffer.from(world.sent.at(-1).message.attachments?.[0]?.contentBytes || "", "base64").length === 2 * 1024 * 1024);
+  r = await send({ notify: "email", signers: TWO, title: "Big lease", file: sized(2 * 1024 * 1024 + 1) });
+  const bm = world.sent.at(-1).message;
+  check("PDF over 2 MB: emailed without an attachment, 'ready for your signature'", r.status === 201 && bm.subject === "Please sign: Big lease"
+    && !("attachments" in bm) && bm.body.content.includes("<p>Please find Big lease from Banks Chartered Surveyors ready for your signature.</p>")
+    && !bm.body.content.includes("attached") && !!r.json.agreement.signers[0].emailed_at);
+
+  // HTML escaping
+  r = await send({ notify: "email", signers: [{ name: "<i>Al</i> \"Ox\"", email: "al@example.test" }], title: "Lease <b>bold</b> & 'co'" });
+  const xm = world.sent.at(-1).message;
+  check("every value escaped in the HTML; subject is plain text", r.status === 201 && xm.subject === "Please sign: Lease <b>bold</b> & 'co'"
+    && xm.body.content.includes("Lease &#60;b&#62;bold&#60;/b&#62; &#38; &#39;co&#39;") && xm.body.content.includes("<p>Hi &#60;i&#62;Al&#60;/i&#62;,</p>")
+    && !/<b>|<i>/.test(xm.body.content));
+
+  // a sender who has not connected Outlook
+  sent = world.sent.length;
+  r = await send({ notify: "email", signers: TWO }, { session: BOB });
+  const NB = r.json?.agreement;
+  check("sender not connected: agreement created, signer 1 email_error 'connect', nothing sent", r.status === 201 && NB.sender_email === "bob@example.test"
+    && NB.signers[0].email_error === "connect" && NB.signers[0].emailed_at === null && world.sent.length === sent);
+  check("event: email_failed, who = the signer", failed(NB.id) === "Lyn Landlord" && emailedEv(NB.id) === "");
+  check("resend: not their turn 409; no such signer 404; odd position 404; GET 405; not JSON 415", (await emailIt(NB.id, 2)).status === 409
+    && (await emailIt(NB.id, 9)).status === 404 && (await emailIt(NB.id, 0)).status === 404 && (await emailIt(NB.id, "x")).status === 404
+    && (await call(`/api/agreements/${NB.id}/email/1`, { w: worker })).status === 405
+    && (await emailIt(NB.id, 1, { body: undefined, raw: "x", type: "text/plain" })).status === 415 && world.sent.length === sent);
+  r = await emailIt(NB.id, 1);
+  check("resend before connecting: 200, still 'connect'", r.status === 200 && r.json?.agreement.signers[0].email_error === "connect" && world.sent.length === sent
+    && failed(NB.id) === "Lyn Landlord,Lyn Landlord");
+  const BOB2 = (await signIn({ w: worker, mail: true, email: "bob@example.test" })).session;
+  r = await emailIt(NB.id, 1);                       // Ann presses it; the email still goes from Bob's mailbox, the sender's
+  check("resend after the sender connects: emailed from the sender's mailbox, error cleared", r.status === 200 && !!BOB2
+    && r.json?.agreement.signers[0].emailed_at && r.json.agreement.signers[0].email_error === null
+    && world.sent.length === sent + 1 && world.sent.at(-1).from === "bob@example.test" && emailedEv(NB.id) === "Lyn Landlord");
+
+  // Graph refuses to send
+  world.sendStatus = 500;
+  r = await emailIt(NB.id, 1);
+  check("sendMail fails: a short plain reason, event email_failed, nothing from Graph shown", r.status === 200
+    && r.json?.agreement.signers[0].email_error === "Outlook is busy. Try again in a minute." && failed(NB.id) === "Lyn Landlord,Lyn Landlord,Lyn Landlord"
+    && !r.text.includes("mail-at") && !logs.some((l) => l.includes("mail-at-secret")));
+  world.sendStatus = 202;
+
+  // the refresh token is refused (invalid_grant): forgotten, connect again
+  world.invalidGrant = true;
+  sent = world.sent.length;
+  r = await send({ notify: "email", signers: TWO });
+  world.invalidGrant = false;
+  check("invalid_grant: agreement created, 'connect', the stored token deleted", r.status === 201 && r.json.agreement.signers[0].email_error === "connect"
+    && !tokenOf("ann@example.test") && world.sent.length === sent && (await call("/api/mail", { w: worker })).json?.connected === false);
+  const IG = r.json.agreement;
+  sql.prepare("UPDATE mail_tokens SET refresh_token = ? WHERE email = 'bob@example.test'").run("AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAA");
+  r = await emailIt(NB.id, 1);
+  check("a stored token that cannot be decrypted: deleted, 'connect'", r.json?.agreement.signers[0].email_error === "connect" && !tokenOf("bob@example.test"));
+  await signIn({ w: worker, mail: true });            // Ann connects again
+  await signIn({ w: worker, mail: true, email: "bob@example.test" });
+  r = await emailIt(IG.id, 1);
+  check("after connecting again: the resend works", r.json?.agreement.signers[0].emailed_at && r.json.agreement.signers[0].email_error === null);
+
+  // MAIL_KEY not set: plain reason, agreement still made
+  delete env.MAIL_KEY;
+  r = await send({ notify: "email", signers: TWO });
+  env.MAIL_KEY = MAIL_KEY;
+  check("MAIL_KEY not set: created, 'Email is not set up yet'", r.status === 201 && r.json.agreement.signers[0].email_error === "Email is not set up yet. Ask Maxwell.");
+
+  // /internal/next-signer (the sign Worker, after a signature)
+  const THREE = [...TWO, { name: "Ann", email: "ann@example.test", role: "For Banks" }];
+  const I = (await send({ notify: "email", signers: THREE, title: "Licence, Moss Farm" }, { session: BOB })).json.agreement;
+  const nextSigner = (body, { key = LINK_KEY, method = "POST", path = "/internal/next-signer" } = {}) => raw(path, { w: worker, method,
+    headers: { "Content-Type": "application/json", ...(key != null ? { "X-Internal-Key": key } : {}) }, body: method === "GET" ? undefined : JSON.stringify(body) });
+  sql.prepare("UPDATE signers SET status = 'signed', signed_at = ? WHERE envelope_id = ? AND position = 1").run(new Date().toISOString(), I.id);
+  sent = world.sent.length;
+  check("internal: no key 404, wrong key 404, GET 404, other path 404, nothing sent", (await nextSigner({ id: I.id }, { key: null })).status === 404
+    && (await nextSigner({ id: I.id }, { key: LINK_KEY.slice(0, -1) + "x" })).status === 404
+    && (await nextSigner({ id: I.id }, { key: LINK_KEY + "x" })).status === 404
+    && (await nextSigner({ id: I.id }, { method: "GET" })).status === 404
+    && (await nextSigner({ id: I.id }, { path: "/internal/other" })).status === 404 && world.sent.length === sent);
+  r = await nextSigner({ id: I.id });
+  const t = world.sent.at(-1), th = t?.message.body.content || "";
+  check("internal, right key, no session: {ok: true, emailed: true} and nothing else", r.status === 200 && JSON.stringify(r.json) === '{"ok":true,"emailed":true}');
+  check("internal: signer 2 emailed from the sender's (Bob's) mailbox, with the 'have signed' line", world.sent.length === sent + 1 && t.from === "bob@example.test"
+    && t.message.toRecipients[0].emailAddress.address === "tom@example.test" && th.includes("<p>Hi Tom,</p>")
+    && th.includes("<p>Please find attached Licence, Moss Farm from Banks Chartered Surveyors for your signature. Lyn Landlord has signed; it is now your turn.</p>")
+    && th.includes("<p>Bob<br>Banks Chartered Surveyors</p>"));
+  sql.prepare("UPDATE signers SET status = 'signed', signed_at = ? WHERE envelope_id = ? AND position = 2").run(new Date().toISOString(), I.id);
+  r = await nextSigner({ id: I.id });
+  check("internal: signer 3 told both earlier signers have signed", r.json?.emailed === true && world.sent.at(-1).message.toRecipients[0].emailAddress.address === "ann@example.test"
+    && world.sent.at(-1).message.body.content.includes("Lyn Landlord and Tom Tenant have signed; it is now your turn."));
+  check("internal: unknown agreement, notify none, nobody left: emailed false", (await nextSigner({ id: "00000000-0000-4000-8000-000000000000" })).json?.emailed === false
+    && (await nextSigner({ id: NONE.id })).json?.emailed === false
+    && JSON.stringify((await nextSigner({ id: D.id })).json) === '{"ok":true,"emailed":false}');
+  check("internal: a bad body is refused", (await nextSigner({ id: "x" })).status === 400);
+
+  // end to end: the sign Worker calls the board through its service binding when signer 1 signs
+  {
+    const signWorker = (await import("../sign/src/index.js")).default;
+    env.BOARD = { fetch: (u, init) => worker.fetch(new Request(u, init), env) };
+    const X = (await send({ notify: "email", signers: TWO, title: "E2E email" })).json.agreement;
+    const waits = [];
+    const viaSign = async (link, suffix = "", init = {}) => {
+      const req = new Request(link + suffix, { headers: { "CF-Connecting-IP": "198.51.100.9", "User-Agent": "E2E/1.0", ...(init.headers || {}) }, ...init });
+      Object.defineProperty(req, "cf", { value: { country: "GB" } });
+      return signWorker.fetch(req, env, { waitUntil: (p) => waits.push(p) });
+    };
+    sent = world.sent.length;
+    await viaSign(X.signers[0].link);
+    const signed = await viaSign(X.signers[0].link, "/sign", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ typed_name: "Lyn Landlord", read: true, consent: true, signature: null }) });
+    await Promise.all(waits);
+    const last = world.sent.at(-1)?.message;
+    check("end to end: signer 1 signs on the sign Worker, the board emails signer 2", signed.status === 200 && world.sent.length === sent + 1
+      && last.toRecipients[0].emailAddress.address === "tom@example.test" && last.body.content.includes("Lyn Landlord has signed; it is now your turn.")
+      && emailedEv(X.id) === "Lyn Landlord,Tom Tenant");
+    delete env.BOARD;
+  }
+
+  check("tokens never logged, never stored in plain text", !logs.some((l) => /\brt-\d|mail-at-/.test(l))
+    && !JSON.stringify(tokens()).includes("rt-"));
+  delete env.MAIL_KEY;
 }
 delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
 

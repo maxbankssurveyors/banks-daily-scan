@@ -24,6 +24,12 @@ preview_urls = false     # no version preview URLs either
 routes = [
   { pattern = "sign.banks-surveyors.co.uk", custom_domain = true },
 ]
+# When a signer signs and someone is still waiting, this Worker tells the desk Worker (banks-job-board), which
+# emails the next signer from the sender's Outlook. Worker to Worker only, never over the internet; the desk Worker
+# checks the X-Internal-Key header against LINK_KEY, the key both Workers share. See README "The next signer".
+services = [
+  { binding = "BOARD", service = "banks-job-board" },
+]
 
 [assets]
 directory = "public"     # the logo and the Carlito font

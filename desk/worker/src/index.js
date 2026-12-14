@@ -2,13 +2,16 @@
 // Serves the page (desk/public) and its API from the SharePoint List "Job board" (shared/board_list.py in
 // emailsync writes the board each morning; this Worker reads it and saves what people do during the day).
 //
-//   GET  /auth/login       Microsoft sign-in (OpenID Connect, code flow with PKCE), then back to ?next=
+//   GET  /auth/login       Microsoft sign-in (OpenID Connect, code flow with PKCE), then back to ?next=;
+//                          ?mail=1 also asks for delegated Mail.Send (connects the person's Outlook for BanksSign)
 //   GET  /auth/callback    where Microsoft sends people back; sets the __Host-board_session cookie
 //   GET  /auth/logout      clears the session, then shows /signed-out
 //   GET  /api/board        today's board: {date, built_at, team, me, tasks}
 //   GET  /api/reports      the report packs; POST /api/reports/{id} {action: "pack", pack_state} saves one
 //   GET  /api/jobs         every job's short row, for "All jobs"; /api/jobs/{ref} one job's card and notes
 //   POST /api/jobs/{ref}/notes   add a note to a job's context file {text}
+//   POST /api/jobs/{ref}/priority  {}: make the job today's priority: pins its best task on today's board, or
+//                          writes a "<ref>|priority|staff" task for today -> {task_id, created}
 //   POST /api/tasks/{id}   {action, ...}: claim, unclaim, note, done, undone, snooze, pin, unpin, restore
 //   GET  /api/agreements   e-signing (desk/sign/README.md): ?job={ref} one job's, ?status=all every one
 //                          (BanksSign), else those out or declined
@@ -16,11 +19,16 @@
 //   GET  /api/agreements/{id}               one agreement, its signatures and its audit trail
 //   GET  /api/agreements/{id}/document.pdf  the original PDF
 //   POST /api/agreements/{id}/void          withdraw it {reason}; /downloaded notes that the signed PDF was saved
+//   POST /api/agreements/{id}/email/{n}     {}: (re)send signer n's signing email, only when it is their turn
+//                          (agreements are sent with notify email or none; signer rows carry emailed_at, email_error)
+//   GET  /api/mail         {connected, connect_url}: has the signed-in person connected their Outlook
+//   POST /internal/next-signer  from the sign Worker (service binding), X-Internal-Key = LINK_KEY, {id}: emails
+//                          whoever's turn it now is -> {ok, emailed}. No session; anything else under /internal is 404
 //   anything else          the page's files; "/" and "/index.html" are switched to live mode
 //
-// Everything but sign-in needs a signed session cookie, and the person must still be on the STAFF list.
+// Everything but sign-in and /internal needs a signed session cookie, and the person must still be on the STAFF list.
 // Who you are comes from the session, never from the request. The Worker never writes the Task column
-// (the morning run owns it). No dependencies, so the same file runs in Node for desk/worker/test.mjs.
+// (the morning run owns it), except on the staff-made "<ref>|priority|staff" items. No dependencies, so the same file runs in Node for desk/worker/test.mjs.
 
 const G = "https://graph.microsoft.com/v1.0";
 const MS = "https://login.microsoftonline.com";
@@ -79,6 +87,7 @@ async function handle(request, env) {
   if (path === "/auth/login") return login(env, url);
   if (path === "/auth/callback") return callback(request, env, url);
   if (path === "/auth/logout") return redirect("/signed-out", [cookie(SESSION, "", 0)]);
+  if (path === "/internal" || path.startsWith("/internal/")) return internal(request, env, path);   // never a session
 
   const api = path === "/api" || path.startsWith("/api/");
   const session = await unseal(env, cookieValue(request, SESSION), "session");
@@ -101,6 +110,10 @@ async function handle(request, env) {
     if (request.method !== "GET") throw new HttpError(405, "Use GET to read the board.");
     return readBoard(env, me);
   }
+  if (path.startsWith("/api/jobs/") && path.endsWith("/priority")) {
+    if (request.method !== "POST") throw new HttpError(405, "Use POST to make a job today's priority.");
+    return makePriority(request, env, me, path.slice("/api/jobs/".length, -"/priority".length));
+  }
   if (path.startsWith("/api/jobs/") && path.endsWith("/notes")) {
     if (request.method !== "POST") throw new HttpError(405, "Use POST to add a note.");
     return addJobNote(request, env, me, path.slice("/api/jobs/".length, -"/notes".length));
@@ -121,7 +134,11 @@ async function handle(request, env) {
     if (request.method !== "POST") throw new HttpError(405, "Use POST to change a task.");
     return changeTask(request, env, me, path.slice("/api/tasks/".length));
   }
-  if (path === "/api/agreements" || path.startsWith("/api/agreements/")) return agreements(request, env, me, url);
+  if (path === "/api/mail") {
+    if (request.method !== "GET") throw new HttpError(405, "Use GET to read the Outlook connection.");
+    return mailStatus(env, session.email, url);
+  }
+  if (path === "/api/agreements" || path.startsWith("/api/agreements/")) return agreements(request, env, me, url, session.email);
   throw new HttpError(404, "There is nothing at that address.");
 }
 
@@ -248,13 +265,20 @@ function safeNext(next) {
   return next;
 }
 
+// What sign-in asks Microsoft for. ?mail=1 (Connect your Outlook) adds offline_access and delegated Mail.Send,
+// so BanksSign can email signers from the person's own mailbox (desk/sign/README.md, "Emailing signers").
+const SIGNIN_SCOPE = "openid profile email";
+const MAIL_SCOPE = "openid profile email offline_access https://graph.microsoft.com/Mail.Send";
+
 async function login(env, url) {
   const state = random(), nonce = random(), verifier = random();
   const challenge = toB64url(await crypto.subtle.digest("SHA-256", enc(verifier)));
-  const sealed = await seal(env, { p: "login", state, nonce, verifier, next: safeNext(url.searchParams.get("next")), exp: nowS() + LOGIN_S });
+  const mail = url.searchParams.get("mail") === "1";
+  const sealed = await seal(env, { p: "login", state, nonce, verifier, next: safeNext(url.searchParams.get("next")),
+    ...(mail ? { mail: true } : {}), exp: nowS() + LOGIN_S });
   const q = new URLSearchParams({
     client_id: env.CLIENT_ID, response_type: "code", redirect_uri: redirectUri(env),
-    response_mode: "query", scope: "openid profile email", state, nonce,
+    response_mode: "query", scope: mail ? MAIL_SCOPE : SIGNIN_SCOPE, state, nonce,
     code_challenge: challenge, code_challenge_method: "S256", prompt: "select_account",
   });
   return redirect(`${MS}/${encodeURIComponent(env.TENANT_ID)}/oauth2/v2.0/authorize?${q}`,
@@ -279,7 +303,7 @@ async function callback(request, env, url) {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ client_id: env.CLIENT_ID, client_secret: env.CLIENT_SECRET, grant_type: "authorization_code",
-        code: q.get("code"), redirect_uri: redirectUri(env), code_verifier: started.verifier, scope: "openid profile email" }),
+        code: q.get("code"), redirect_uri: redirectUri(env), code_verifier: started.verifier, scope: started.mail ? MAIL_SCOPE : SIGNIN_SCOPE }),
     });
     body = await r.json().catch(() => null);
   } catch (err) {
@@ -300,6 +324,12 @@ async function callback(request, env, url) {
   if (!name) {
     console.error(`desk worker: sign-in refused, not on STAFF: ${email ? `account ${await fingerprint(email)}` : "(no sign-in name)"}`);
     return page(403, "Staff only", STAFF_ONLY, "Sign in with another account", [clear]);
+  }
+  // Connect your Outlook: keep the refresh token (encrypted) when Microsoft granted Mail.Send. Never logged, and a
+  // failure here never stops the sign-in.
+  if (body.refresh_token && grantsMail(body.scope) && mailReady(env)) {
+    try { await saveMailToken(env, email, name, body.refresh_token); }
+    catch (err) { console.error(`desk worker: could not save the Outlook connection for account ${await fingerprint(email)}:`, err?.message || err); }
   }
   const session = await seal(env, { p: "session", name, email, exp: nowS() + SESSION_S });
   return redirect(started.next || "/", [clear, cookie(SESSION, session, SESSION_S)]);
@@ -618,7 +648,12 @@ async function changeTask(request, env, me, rawId) {
   const type = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
   if (type !== "application/json") throw new HttpError(415, "Send the change as JSON.");
   const edit = planChange(await readBody(request), env, me);
+  return json({ id, ...(await saveTask(env, id, edit)) });
+}
 
+// Reads the task with its eTag, works out the change with edit(state), and saves it with If-Match. If someone
+// else saved the task in between, it reads again and retries, up to TRIES times. -> the task's state after.
+async function saveTask(env, id, edit) {
   for (let i = 0; i < TRIES; i++) {
     const item = (await itemsWhere(env, "TaskId", id))[0];
     if (!item) throw new HttpError(404, "That task is not on the board.");
@@ -629,9 +664,92 @@ async function changeTask(request, env, me, rawId) {
     if (r.status === 412) continue;          // someone saved this task since we read it: read it again
     if (!r.ok) throw await graphFailed(r, "update");
     const saved = await r.json().catch(() => ({}));
-    return json({ id, ...stateOf({ ...fields, ...patch, ...(saved && typeof saved === "object" ? saved : {}) }) });
+    return stateOf({ ...fields, ...patch, ...(saved && typeof saved === "object" ? saved : {}) });
   }
   throw new HttpError(409, "Someone else was changing this task at the same moment. Try again.");
+}
+
+// ---------------------------------------------------------------- POST /api/jobs/{ref}/priority
+// "Make this job today's priority", from All jobs. If the job already has a task on today's board that is not
+// done (or snoozed past today), the best of them (lowest Rank) is pinned, with a note saying who and why.
+// If not, the Worker writes one task of its own for today's board: TaskId "<ref>|priority|staff", Rank 0,
+// pinned and claimed by the person who asked. This is the only item whose Task, Title, BoardDate and Rank the
+// Worker writes. The morning run never computes this id, so next morning the item keeps yesterday's BoardDate
+// and drops off by itself: a priority lasts for the day. Asked for again later, the same item is reused.
+const PRIORITY = "priority|staff";
+const PRIORITY_NOTE = "Made today's priority from All jobs";
+const httpsUrl = (s) => (typeof s === "string" && /^https:\/\/[^\s]+$/i.test(s.trim()) ? s.trim() : "");
+
+async function makePriority(request, env, me, rawRef) {
+  let ref;
+  try { ref = decodeURIComponent(rawRef); } catch { throw new HttpError(400, "That job address is not valid."); }
+  if (!/^C\d{1,5}-\d{1,4}$/.test(ref)) throw new HttpError(404, "There is no job with that reference.");
+  const type = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  if (type !== "application/json") throw new HttpError(415, "Send the change as JSON.");
+  await readBody(request);
+  const job = (await itemsWhere(env, "TaskId", `_job|${ref}`))[0];
+  const card = job && obj(parseJson(job.fields?.Task, null));
+  if (!card) throw new HttpError(404, "There is no job with that reference.");
+  const head = (await itemsWhere(env, "TaskId", META))[0];
+  const date = head?.fields?.BoardDate;
+  if (typeof date !== "string" || !isDay(date)) throw new HttpError(409, "Today's board is not up yet.");
+
+  // The job's open tasks on today's board, best first.
+  const today = new Date().toISOString().slice(0, 10);
+  const open = (await itemsWhere(env, "BoardDate", date)).map((it) => it.fields || {})
+    .filter((f) => String(f.TaskId || "").startsWith(`${ref}|`))
+    .filter((f) => { const s = stateOf(f); return !s.done && !(s.snoozed_until && s.snoozed_until > today); })
+    .sort((a, b) => rankOf(a) - rankOf(b));
+  if (open.length) {
+    const id = open[0].TaskId, at = new Date().toISOString();
+    await saveTask(env, id, (s) => {
+      const notes = JSON.stringify([...s.notes, { by: me, at, text: PRIORITY_NOTE }]);
+      return { Pinned: true, ...(notes.length <= MAX_NOTES_JSON ? { Notes: notes } : {}) };
+    });
+    return json({ task_id: id, created: false });
+  }
+
+  // No open task for the job today: write (or reuse) the staff-made one.
+  const id = `${ref}|${PRIORITY}`;
+  const short = str(card["Job in short"]).trim() || ref;
+  const fields = {
+    Title: `Today's priority: ${short}`.slice(0, 255), BoardDate: date, Rank: 0, Task: priorityTask(id, ref, card, short, me),
+    Pinned: true, ClaimedBy: me, Done: "", SnoozedUntil: "",
+  };
+  for (let i = 0; i < TRIES; i++) {
+    const item = (await itemsWhere(env, "TaskId", id))[0];
+    if (!item) {
+      const r = await graph(env, "POST", itemsUrl(env), { body: { fields: { TaskId: id, ...fields } } });
+      if (r.status === 409) continue;        // someone made it at the same moment (TaskId is unique): update theirs
+      if (!r.ok) throw await graphFailed(r, "create");
+      return json({ task_id: id, created: true }, 201);
+    }
+    const headers = item.eTag ? { "If-Match": item.eTag } : {};
+    const r = await graph(env, "PATCH", `${itemsUrl(env)}/${encodeURIComponent(item.id)}/fields`, { body: fields, headers });
+    if (r.status === 412) continue;
+    if (!r.ok) throw await graphFailed(r, "update");
+    return json({ task_id: id, created: true }, 201);
+  }
+  throw new HttpError(409, "Someone else was changing this job's priority at the same moment. Try again.");
+}
+
+const rankOf = (f) => (f.Rank == null || Number.isNaN(Number(f.Rank)) ? Infinity : Number(f.Rank));
+
+// The staff-made task's Task JSON, in the shape page_task in shared/board_list.py writes.
+function priorityTask(id, ref, card, short, me) {
+  const deadline = str(card.Deadline).slice(0, 10);
+  const links = [];
+  if (httpsUrl(card.folder)) links.push({ href: httpsUrl(card.folder), label: "Job folder", kind: "folder" });
+  if (httpsUrl(card.pdf)) links.push({ href: httpsUrl(card.pdf), label: "Job card", kind: "card" });
+  const about = [str(card["In plain English"]).trim(), str(card["Next action"]).trim() && `Next action on the job card: ${str(card["Next action"]).trim()}`]
+    .filter(Boolean);
+  return JSON.stringify({
+    id, kind: "priority", title: `Work on ${short}`.slice(0, 255), job_ref: ref, score: 0, effort_h: 1,
+    due: isDay(deadline) ? deadline : null, value: null, why: `Made today's priority by ${me}.`,
+    about_task: about, you_need: [], client: { name: str(card.Client).trim() }, job: short, words: [], steps: [],
+    done_looks_like: "", links, email: null, ask: str(card.Surveyor).trim() || "Luke", person: me, detail: "",
+    on_board: true,
+  });
 }
 
 // Reads at most MAX_BODY bytes, whatever Content-Length says (or if it is missing), then stops.
@@ -777,14 +895,15 @@ const LIST_MAX = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Every signers column but `signature`, which only GET /api/agreements/{id} sends (it can be 200 KB each).
-const SIGNER_COLS = "envelope_id, position, name, email, role, status, viewed_at, signed_at, typed_name, ip, user_agent, country, decline_reason";
+const SIGNER_COLS = "envelope_id, position, name, email, role, status, viewed_at, signed_at, typed_name, ip, user_agent, country, decline_reason, "
+  + "emailed_at, email_error";
 
 const mediaType = (request) => (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
 const staffIp = (request) => request.headers.get("CF-Connecting-IP") || null;
 const addEvent = (env, id, at, who, what, ip) => env.DB.prepare(
   "INSERT INTO events (envelope_id, at, who, what, ip) VALUES (?, ?, ?, ?, ?)").bind(id, at, who, what, ip);
 
-async function agreements(request, env, me, url) {
+async function agreements(request, env, me, url, myEmail) {
   if (!env.DB || !env.FILES || !env.LINK_KEY || String(env.LINK_KEY).length < 32) {
     console.error("desk worker: e-signing not set up: needs DB, FILES and LINK_KEY (at least 32 characters)");
     throw new HttpError(503, NO_SIGNING);
@@ -792,17 +911,18 @@ async function agreements(request, env, me, url) {
   const rest = url.pathname.slice("/api/agreements".length);   // "", "/{id}", "/{id}/void", ...
   if (!rest) {
     if (request.method === "GET") return listAgreements(env, url);
-    if (request.method === "POST") return createAgreement(request, env, me);
+    if (request.method === "POST") return createAgreement(request, env, me, myEmail);
     throw new HttpError(405, "Use GET to read agreements, or POST to send one.");
   }
-  const m = /^\/([^/]+)(?:\/(document\.pdf|void|downloaded))?$/.exec(rest);
+  const m = /^\/([^/]+)(?:\/(document\.pdf|void|downloaded)|\/(email)\/([1-9]\d?))?$/.exec(rest);
   if (!m || !UUID.test(m[1])) throw new HttpError(404, NO_AGREEMENT);
-  const [, id, what] = m;
+  const id = m[1], what = m[2] || m[3];
   if (!what || what === "document.pdf") {
     if (request.method !== "GET") throw new HttpError(405, "Use GET to read an agreement.");
     return what ? agreementPdf(env, id) : readAgreement(env, id);
   }
   if (request.method !== "POST") throw new HttpError(405, "Use POST to change an agreement.");
+  if (what === "email") return emailAgain(request, env, id, Number(m[4]));
   return what === "void" ? voidAgreement(request, env, me, id) : downloadedAgreement(request, env, me, id);
 }
 
@@ -888,10 +1008,12 @@ async function agreementPdf(env, id) {
     "Content-Disposition": `attachment; filename="${base}.pdf"`, "Cache-Control": "private, no-store" } });
 }
 
-// POST /api/agreements: a multipart form with job, title, file (the PDF) and signers (JSON
-// [{name, email?, role?}] in signing order). The PDF goes into KV first, then the agreement, its signers and
-// the "created" event go into D1 in one batch, so an agreement never points at a missing PDF.
-async function createAgreement(request, env, me) {
+// POST /api/agreements: a multipart form with job, title, file (the PDF), signers (JSON
+// [{name, email?, role?}] in signing order) and notify (email, the default, or none). The PDF goes into KV
+// first, then the agreement, its signers and the "created" event go into D1 in one batch, so an agreement never
+// points at a missing PDF. With notify email every signer needs an email, and signer 1 is emailed straight away
+// from the sender's own Outlook; a failed email never stops the agreement (the signer's email_error says why).
+async function createAgreement(request, env, me, myEmail) {
   if (mediaType(request) !== "multipart/form-data") throw new HttpError(415, "Send the agreement as a form with the PDF in it.");
   const bytes = await readBytes(request, MAX_UPLOAD, "That PDF is too big. An agreement can be up to 10 MB.");
   let form;
@@ -901,7 +1023,9 @@ async function createAgreement(request, env, me) {
   const job = text("job"), title = text("title");
   if (!job || job.length > 40) throw new HttpError(400, "Say which job the agreement is for.");
   if (!title || title.length > 150) throw new HttpError(400, "Give the agreement a title, up to 150 characters.");
-  const signers = readSigners(form.get("signers"));
+  const notify = text("notify").toLowerCase() || "email";
+  if (!["email", "none"].includes(notify)) throw new HttpError(400, "Say whether to email the signers.");
+  const signers = readSigners(form.get("signers"), notify === "email");
   const file = form.get("file");
   if (!file || typeof file === "string" || typeof file.arrayBuffer !== "function") throw new HttpError(400, "Attach the agreement as a PDF.");
   if (file.size > MAX_PDF) throw new HttpError(413, "That PDF is too big. An agreement can be up to 10 MB.");
@@ -916,8 +1040,9 @@ async function createAgreement(request, env, me) {
   await env.FILES.put(`pdf:${id}`, pdf);
   try {
     await env.DB.batch([
-      env.DB.prepare("INSERT INTO envelopes (id, job_ref, title, file_name, file_sha256, file_size, status, created_by, created_at, expires_at) "
-        + "VALUES (?, ?, ?, ?, ?, ?, 'out', ?, ?, ?)").bind(id, job, title, fileName, sha256, pdf.length, me, at, expires),
+      env.DB.prepare("INSERT INTO envelopes (id, job_ref, title, file_name, file_sha256, file_size, status, created_by, created_at, expires_at, "
+        + "notify, sender_email) VALUES (?, ?, ?, ?, ?, ?, 'out', ?, ?, ?, ?, ?)")
+        .bind(id, job, title, fileName, sha256, pdf.length, me, at, expires, notify, String(myEmail || "").trim().toLowerCase() || null),
       ...signers.map((s) => env.DB.prepare("INSERT INTO signers (envelope_id, position, name, email, role, status) VALUES (?, ?, ?, ?, ?, 'waiting')")
         .bind(id, s.position, s.name, s.email, s.role)),
       addEvent(env, id, at, me, "created", staffIp(request)),
@@ -926,11 +1051,15 @@ async function createAgreement(request, env, me) {
     await env.FILES.delete(`pdf:${id}`).catch(() => {});   // nothing points at it: do not keep it
     throw err;
   }
+  if (notify === "email") {
+    try { await emailSigner(env, id, 1); }
+    catch (err) { console.error(`desk worker: emailing signer 1 of ${id} failed:`, err?.message || err); }
+  }
   return json({ agreement: await oneAgreement(env, id) }, 201);
 }
 
 // The signers field -> [{position, name, email, role}] in signing order, or a 400 that says which one is wrong.
-function readSigners(raw) {
+function readSigners(raw, needEmail = false) {
   const bad = (t) => new HttpError(400, t);
   let list;
   try { list = JSON.parse(typeof raw === "string" ? raw : ""); } catch { throw bad("The signers could not be read."); }
@@ -943,6 +1072,7 @@ function readSigners(raw) {
     const name = field(s.name), email = field(s.email), role = field(s.role);
     if (!name || name.length > 120) throw bad(`Give signer ${n} a name, up to 120 characters.`);
     if (email === null || email.length > 200 || (email && !EMAIL.test(email))) throw bad(`Signer ${n}'s email does not look right.`);
+    if (needEmail && !email) throw bad(`Signer ${n} needs an email address, or untick Email signers.`);
     if (role === null || role.length > 60) throw bad(`Signer ${n}'s role can be up to 60 characters.`);
     return { position: n, name, email: email || null, role: role || null };
   });
@@ -985,6 +1115,237 @@ async function downloadedAgreement(request, env, me, id) {
   if (row.status !== "completed") throw new HttpError(409, "Only an agreement signed by everyone can be saved as signed.");
   await addEvent(env, id, new Date().toISOString(), me, "downloaded", staffIp(request)).run();
   return json({ ok: true });
+}
+
+// POST /api/agreements/{id}/email/{position} {}: (re)send that signer's email, from the sender's Outlook, only
+// while it is their turn. -> {agreement}; how it went is on the signer's row (emailed_at, email_error).
+async function emailAgain(request, env, id, position) {
+  if (mediaType(request) !== "application/json") throw new HttpError(415, "Send the change as JSON.");
+  await readBody(request);
+  const agreement = await oneAgreement(env, id);
+  const s = agreement.signers.find((x) => x.position === position);
+  if (!s) throw new HttpError(404, "That agreement has no signer there.");
+  if (!s.turn) throw new HttpError(409, `It is not ${s.name}'s turn to sign, so they were not emailed.`);
+  if (agreement.notify !== "email") throw new HttpError(409, "This agreement was sent without emails. Copy the link instead.");
+  await emailSigner(env, id, position);
+  return json({ agreement: await oneAgreement(env, id) });
+}
+
+// ---------------------------------------------------------------- emailing signers (desk/sign/README.md)
+// Each signer is emailed when it is their turn, from the Outlook of the staff member who sent the agreement,
+// with that person's own delegated Mail.Send (never an application permission, never another mailbox). Their
+// refresh token is kept in D1 mail_tokens, AES-GCM encrypted under MAIL_KEY: "{base64url iv}.{base64url ct}".
+// Tokens are never logged and never sent to the page.
+const MAX_ATTACH = 2 * 1024 * 1024;    // bigger PDFs go by link only (Graph's 4 MB message limit, the free plan's CPU)
+const NO_MAIL = "Email is not set up yet. Ask Maxwell.";
+const mailReady = (env) => !!env.DB && String(env.MAIL_KEY || "").length >= 32;
+const grantsMail = (scope) => String(scope || "").split(/\s+/).some((s) => /(^|\/)Mail\.Send$/i.test(s));
+
+let aes = { raw: null, key: null };
+async function mailKey(env) {
+  if (aes.raw !== env.MAIL_KEY) {
+    const hash = await crypto.subtle.digest("SHA-256", enc(env.MAIL_KEY));
+    aes = { raw: env.MAIL_KEY, key: await crypto.subtle.importKey("raw", hash, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]) };
+  }
+  return aes.key;
+}
+async function sealToken(env, value) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  return `${toB64url(iv)}.${toB64url(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await mailKey(env), enc(value)))}`;
+}
+async function openToken(env, sealed) {
+  const [iv, ct] = String(sealed).split(".");
+  return utf8(await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64url(iv) }, await mailKey(env), fromB64url(ct)));
+}
+async function saveMailToken(env, email, name, refreshToken) {
+  await env.DB.prepare("INSERT INTO mail_tokens (email, name, refresh_token, updated_at) VALUES (?, ?, ?, ?) "
+    + "ON CONFLICT (email) DO UPDATE SET name = excluded.name, refresh_token = excluded.refresh_token, updated_at = excluded.updated_at")
+    .bind(email, name, await sealToken(env, refreshToken), new Date().toISOString()).run();
+}
+
+// GET /api/mail: has the signed-in person connected their Outlook, and where to go to connect it.
+async function mailStatus(env, email, url) {
+  const asked = url.searchParams.get("next");
+  const next = asked ? safeNext(asked) : "/#sign";
+  const connected = mailReady(env)
+    && !!(await env.DB.prepare("SELECT 1 AS yes FROM mail_tokens WHERE email = ?").bind(String(email).toLowerCase()).first());
+  return json({ connected, connect_url: `/auth/login?mail=1&next=${encodeURIComponent(next)}` });
+}
+
+// Sends one email from senderEmail's own mailbox: swaps their refresh token for an access token (keeping the new
+// refresh token Microsoft returns), then Graph /me/sendMail. Graph takes one body, so `text` (the same words) is
+// not sent. -> {ok: true}, or {error}: "connect" when the person must connect Outlook (again), else a short reason.
+async function sendMail(env, senderEmail, { to, toName, subject, html, attachment }) {
+  if (!mailReady(env)) return { error: NO_MAIL };
+  const email = String(senderEmail || "").trim().toLowerCase();
+  if (!email) return { error: "connect" };
+  const row = await env.DB.prepare("SELECT refresh_token FROM mail_tokens WHERE email = ?").bind(email).first();
+  if (!row) return { error: "connect" };
+  const forget = () => env.DB.prepare("DELETE FROM mail_tokens WHERE email = ?").bind(email).run();
+  let refresh;
+  try { refresh = await openToken(env, row.refresh_token); }
+  catch {
+    console.error(`desk worker: an Outlook connection could not be read (MAIL_KEY changed?), account ${await fingerprint(email)}`);
+    await forget();
+    return { error: "connect" };
+  }
+
+  let r, body;
+  try {
+    r = await fetch(`${MS}/${encodeURIComponent(env.TENANT_ID)}/oauth2/v2.0/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: env.CLIENT_ID, client_secret: env.CLIENT_SECRET, grant_type: "refresh_token",
+        refresh_token: refresh, scope: MAIL_SCOPE }),
+    });
+    body = await r.json().catch(() => null);
+  } catch (err) {
+    console.error("desk worker: Outlook token request failed:", err?.message || err);
+    return { error: "Microsoft could not be reached. Try again in a minute." };
+  }
+  if (body?.error === "invalid_grant") {        // revoked, expired or consent withdrawn: connect again
+    console.error(`desk worker: Outlook connection refused (invalid_grant), removed: account ${await fingerprint(email)}`);
+    await forget();
+    return { error: "connect" };
+  }
+  if (!r.ok || !body?.access_token) {
+    console.error(`desk worker: Outlook token request failed: ${r.status} ${body?.error || ""}`);
+    return { error: "Microsoft would not let the email be sent just now. Try again in a minute." };
+  }
+  if (typeof body.refresh_token === "string" && body.refresh_token && body.refresh_token !== refresh) {
+    try {
+      await env.DB.prepare("UPDATE mail_tokens SET refresh_token = ?, updated_at = ? WHERE email = ?")
+        .bind(await sealToken(env, body.refresh_token), new Date().toISOString(), email).run();
+    } catch (err) { console.error("desk worker: could not keep the new Outlook token:", err?.message || err); }
+  }
+
+  const message = { subject, body: { contentType: "HTML", content: html },
+    toRecipients: [{ emailAddress: { address: to, name: toName } }] };
+  if (attachment) {
+    message.attachments = [{ "@odata.type": "#microsoft.graph.fileAttachment", name: attachment.name,
+      contentType: "application/pdf", contentBytes: attachment.contentBytes }];
+  }
+  let s;
+  try {
+    s = await fetch(`${G}/me/sendMail`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${body.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ message, saveToSentItems: true }),
+    });
+  } catch (err) {
+    console.error("desk worker: sendMail failed:", err?.message || err);
+    return { error: "Outlook could not be reached. Try again in a minute." };
+  }
+  if (s.status === 202) return { ok: true };
+  const said = await s.json().catch(() => null);
+  console.error(`desk worker: sendMail failed: ${s.status} ${said?.error?.code || ""}`);
+  return { error: s.status === 400 ? "Outlook would not accept the email. Check the signer's email address."
+    : s.status === 401 || s.status === 403 ? "Outlook would not let the email be sent from your mailbox."
+    : s.status === 413 ? "The email was too big for Outlook."
+    : s.status === 429 || s.status >= 500 ? "Outlook is busy. Try again in a minute."
+    : "Outlook could not send the email." };
+}
+
+// The signing email, as plain text and as HTML with the same words (every value escaped in the HTML).
+const UK_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" });
+const andList = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+function signingEmail({ name, title, link, expires, sender, signedBefore, attached }) {
+  const first = String(name).trim().split(/\s+/)[0];
+  const date = UK_DATE.format(new Date(expires));
+  const words = (v, linked) => [
+    `Hi ${v(first)},`,
+    (attached ? `Please find attached ${v(title)} from Banks Chartered Surveyors for your signature.`
+      : `Please find ${v(title)} from Banks Chartered Surveyors ready for your signature.`)
+      + (signedBefore.length ? ` ${v(andList(signedBefore))} ${signedBefore.length === 1 ? "has" : "have"} signed; it is now your turn.` : ""),
+    `You can read and sign it online here: ${linked}`,
+    "It only takes a couple of minutes: read the document, tick to confirm, type your name and, if you like, "
+      + `draw your signature. The link is personal to you, so please do not forward it. It works until ${v(date)}.`,
+    "If anything needs changing, or you have any questions, just reply to this email.",
+    "Kind regards,",
+    [v(sender), "Banks Chartered Surveyors"],
+  ];
+  const text = words(String, link).map((p) => (Array.isArray(p) ? p.join("\n") : p)).join("\n\n");
+  const html = words(esc, `<a href="${esc(link)}">${esc(link)}</a>`)
+    .map((p) => `<p>${Array.isArray(p) ? p.join("<br>") : p}</p>`).join("\n");
+  return { subject: `Please sign: ${title}`, text, html };
+}
+
+// base64 of up to 2 MB within the free plan's CPU: String.fromCharCode on 32 KB slices, then one btoa.
+function base64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+// Emails signer `position` of agreement `id`, only when the agreement was sent with notify email, is out and in
+// date, and it is that signer's turn (waiting, everyone before them signed). Records the try on the signer
+// (emailed_at, or email_error) and in the audit trail (emailed / email_failed, who = the signer).
+// -> {ok: true}, {error}, or {skipped: true} when it is not theirs to get.
+async function emailSigner(env, id, position) {
+  const e = await env.DB.prepare("SELECT * FROM envelopes WHERE id = ?").bind(id).first();
+  if (!e) return { skipped: true };
+  const { results: list } = await env.DB.prepare("SELECT position, name, email, status FROM signers WHERE envelope_id = ? ORDER BY position")
+    .bind(id).all();
+  const s = list.find((x) => x.position === position);
+  if (e.notify !== "email" || e.status !== "out" || !(Date.parse(e.expires_at) > Date.now()) || !s || s.status !== "waiting"
+    || list.some((x) => x.position < position && x.status !== "signed")) return { skipped: true };
+
+  let result;
+  try {
+    if (!s.email) result = { error: "This signer has no email address." };
+    else {
+      let attachment = null;
+      if (Number(e.file_size) <= MAX_ATTACH) {
+        const pdf = await env.FILES.get(`pdf:${id}`, "arrayBuffer");
+        if (pdf && pdf.byteLength <= MAX_ATTACH) {
+          const name = String(e.file_name || "agreement.pdf");
+          attachment = { name: /\.pdf$/i.test(name) ? name : `${name}.pdf`, contentBytes: base64(new Uint8Array(pdf)) };
+        }
+      }
+      const mail = signingEmail({ name: s.name, title: e.title, link: await signerLink(env, id, position), expires: e.expires_at,
+        sender: e.created_by, signedBefore: list.filter((x) => x.position < position).map((x) => x.name), attached: !!attachment });
+      result = await sendMail(env, e.sender_email, { to: s.email, toName: s.name, ...mail, attachment });
+    }
+  } catch (err) {
+    console.error(`desk worker: emailing signer ${position} of ${id} failed:`, err?.message || err);
+    result = { error: "The email could not be sent. Try again in a minute." };
+  }
+  const at = new Date().toISOString();
+  await env.DB.batch([
+    result.ok
+      ? env.DB.prepare("UPDATE signers SET emailed_at = ?, email_error = NULL WHERE envelope_id = ? AND position = ?").bind(at, id, position)
+      : env.DB.prepare("UPDATE signers SET email_error = ? WHERE envelope_id = ? AND position = ?").bind(result.error, id, position),
+    addEvent(env, id, at, s.name, result.ok ? "emailed" : "email_failed", null),
+  ]);
+  return result;
+}
+
+// ---------------------------------------------------------------- /internal (the sign Worker, no session)
+// POST /internal/next-signer {id} with X-Internal-Key = LINK_KEY, through the sign Worker's service binding: a
+// signer has signed and someone is still waiting, so email whoever's turn it now is. Anything else here, or
+// the wrong key, gets the same plain 404. The answer says nothing about the agreement.
+async function internal(request, env, path) {
+  const nothing = () => json({ error: "There is nothing at that address." }, 404);
+  if (path !== "/internal/next-signer" || request.method !== "POST") return nothing();
+  if (!env.DB || !env.FILES || String(env.LINK_KEY || "").length < 32) return nothing();
+  if (!(await sameSecret(request.headers.get("X-Internal-Key") || "", env.LINK_KEY))) return nothing();
+  const body = await readBody(request, 1024);
+  if (typeof body.id !== "string" || !UUID.test(body.id)) throw new HttpError(400, "That change could not be read.");
+  let emailed = false;
+  try {
+    const { results } = await env.DB.prepare("SELECT position, status FROM signers WHERE envelope_id = ? ORDER BY position").bind(body.id).all();
+    const next = results.find((s) => s.status !== "signed");
+    if (next?.status === "waiting") emailed = (await emailSigner(env, body.id, next.position)).ok === true;
+  } catch (err) { console.error(`desk worker: next-signer for ${body.id} failed:`, err?.message || err); }
+  return json({ ok: true, emailed });
+}
+
+// Compares two secrets in constant time (their SHA-256s, byte by byte, always all 32).
+async function sameSecret(a, b) {
+  const [x, y] = await Promise.all([a, b].map(async (v) => new Uint8Array(await crypto.subtle.digest("SHA-256", enc(String(v))))));
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
 }
 
 // ---------------------------------------------------------------- the page's files

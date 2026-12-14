@@ -83,3 +83,70 @@ original PDF's SHA-256). The record that counts is the database and the original
 - PDF up to 10 MB, `%PDF-` at the start. 1 to 10 signers. Title up to 150 characters, names up to 120.
 - Drawn signature: a PNG data URL up to 200 KB.
 - Links last 30 days.
+
+## Emailing signers (decided by Maxwell, 14 Dec 2026)
+
+BanksSign emails each signer when it is their turn, from the Outlook of the staff member who sent the agreement,
+using that person's own Microsoft sign-in (delegated `Mail.Send`; never an application permission, never any
+other mailbox). It shows in their Sent items, and replies come back to them.
+
+### Connecting Outlook (once per person)
+
+- `GET /auth/login?mail=1&next=...` asks Microsoft for `openid profile email offline_access
+  https://graph.microsoft.com/Mail.Send`. Ordinary sign-ins keep asking for `openid profile email` only.
+- On the callback, when the token answer has a `refresh_token` and its `scope` includes `Mail.Send`, the desk Worker
+  stores it in D1 `mail_tokens` for the signed-in email (lowercase), encrypted with AES-GCM under the secret
+  `MAIL_KEY` (32+ characters, desk Worker only): `"{base64url iv}.{base64url ciphertext}"`. The sign-in still
+  needs the person on `STAFF`, as now.
+- To send, the Worker swaps the refresh token for an access token (`grant_type=refresh_token`, same scopes) and
+  stores the new refresh token Microsoft returns. If that fails with `invalid_grant`, the row is deleted and the
+  person must connect again.
+- Entra (Maxwell): the app registration needs the delegated Microsoft Graph permissions `Mail.Send` and
+  `offline_access`, consented for the organisation.
+
+### Staff API additions
+
+| call | body | answer |
+|---|---|---|
+| `GET /api/mail` | | `{connected: boolean, connect_url: "/auth/login?mail=1&next=..."}` for the signed-in person |
+| `POST /api/agreements` | new form field `notify`: `email` (default) or `none` | as before; with `email` every signer needs an email, else 400. Signer 1 is emailed straight away. The answer's signer rows carry `emailed_at` / `email_error` |
+| `POST /api/agreements/{id}/email/{position}` | JSON `{}` | (re)send that signer's email: only when it is their turn (`turn` true). `{agreement}` |
+
+When the sender has not connected Outlook (or the token was refused), the agreement is still created; the signer's
+`email_error` is `"connect"` and the page offers "Connect your Outlook", then "Email {name} now".
+Other failures put a short plain reason in `email_error` (event `email_failed`); success sets `emailed_at`,
+clears `email_error` (event `emailed`). The page always keeps "Copy link" as the fallback.
+
+### The next signer
+
+When a signer signs and someone is still waiting, the sign Worker calls the desk Worker through a Cloudflare
+service binding `BOARD` (service `banks-job-board`): `POST https://board.internal/internal/next-signer` with JSON
+`{id}` and header `X-Internal-Key: {LINK_KEY}` (constant-time check). The desk Worker emails whoever's turn it now
+is, if `notify = 'email'`, from `sender_email`'s Outlook. It answers `{ok}`; the sign Worker never waits on it for
+the signer's own answer (`ctx.waitUntil`) and a failure never undoes a signature. `/internal/*` is refused (404)
+without the right key and never needs a staff session.
+
+### The email
+
+From: the sender's own mailbox. Subject: `Please sign: {title}`. HTML and plain text, same words:
+
+    Hi {first name},
+
+    Please find attached {title} from Banks Chartered Surveyors for your signature.
+
+    You can read and sign it online here: {link}
+
+    It only takes a couple of minutes: read the document, tick to confirm, type your name and, if you like,
+    draw your signature. The link is personal to you, so please do not forward it. It works until {date}.
+
+    If anything needs changing, or you have any questions, just reply to this email.
+
+    Kind regards,
+
+    {sender name}
+    Banks Chartered Surveyors
+
+The PDF is attached when it is 2 MB or less (bigger ones: the line says "attached" becomes "ready for your
+signature" and the link is the only way in), to stay inside Graph's 4 MB message limit and the free plan's CPU.
+For signer 2 onwards the first line adds who has already signed: "{name} has signed; it is now your turn." (two or more: "A and B have signed; ...")
+Every value put into the HTML is escaped.

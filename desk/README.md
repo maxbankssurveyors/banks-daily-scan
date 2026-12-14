@@ -99,6 +99,7 @@ are plain settings.
 | `GET /api/board` | reads the `_board` header item for the day, then every task with that `BoardDate`, in `Rank` order. Before the first morning run it answers 503 "The board has not been built yet." |
 | `GET /api/jobs` | every job's short row for "All jobs", from the `_jobs|n` items (BoardDate `_jobs`). 503 before the first morning run writes them |
 | `GET /api/jobs/{ref}` | one job's card (what its "00 Job card" PDF shows), from the `_job|<ref>` item |
+| `POST /api/jobs/{ref}/priority` | "make this job today's priority", from All jobs; JSON `{}`, see below |
 | `POST /api/tasks/{id}` | the actions in the table above. It reads the task with its eTag and saves with `If-Match`. If someone else saved the task at the same moment, it reads again and retries, up to 3 times |
 | anything else | the page's files from `public/`. `/` and `/index.html` are switched to live mode |
 
@@ -106,7 +107,28 @@ Checks on every change: JSON only (so another site cannot post a form), same-sit
 A note is up to 2,000 characters; "what happened" up to 500. A snooze date cannot be in the past.
 Undo (`restore`) puts back only the fields it is sent (claim, pin, snooze, done), and is refused (409) if any field in
 `expect` has changed since; it never rewrites the notes.
-The Worker never writes the `Task` column; only the morning run does.
+The Worker never writes the `Task` column; only the morning run does. The one exception is the staff-made
+priority task below.
+
+### Today's priority (`POST /api/jobs/{ref}/priority`)
+
+Body `{}` (JSON). Staff only, same-site only, like every change; who asked comes from the sign-in.
+
+- Unknown job (no `_job|<ref>` item): 404. Today's board not up (no `_board` item or no `BoardDate`): 409
+  "Today's board is not up yet."
+- If the job has tasks on today's board (`BoardDate` = the `_board` item's) that are not done and not snoozed
+  past today, the one with the lowest `Rank` is pinned, with a note "Made today's priority from All jobs".
+  Answer 200 `{task_id, created: false}`.
+- Otherwise the Worker writes its own task: `TaskId` `<ref>|priority|staff`, `Title` "Today's priority: <Job in
+  short>", `BoardDate` today's, `Rank` 0, pinned, claimed by the person who asked, `Done` and `SnoozedUntil`
+  cleared, and `Task` in `page_task`'s shape with `kind` "priority", `title` "Work on <Job in short>",
+  `why` "Made today's priority by <name>.", `effort_h` 1, `due` the job's Deadline, `on_board` true. If that
+  item is already in the List (earlier today, or an old day), it is updated, never duplicated.
+  Answer 201 `{task_id, created: true}`.
+
+The morning run never computes a `|priority|staff` id, so next morning the item keeps yesterday's `BoardDate`
+and leaves the board by itself: a priority lasts for the day. On the board it is a task like any other
+(claim, note, done, snooze, pin and undo all work), and its done ticks and notes reach the Timeline as usual.
 Errors reach the page as a plain sentence. What Microsoft said goes to the Worker's log, never to the page.
 
 ### Agreements (e-signing)
@@ -120,6 +142,15 @@ Uploads are PDFs up to 10 MB, checked by their first bytes only: the Worker neve
 Until `DB`, `FILES` and `LINK_KEY` are set, `/api/agreements` answers 503 "E-signing is not set up yet. Ask
 Maxwell." and the rest of the board works as before. The whole contract, the rules and the limits are in
 [`sign/README.md`](sign/README.md).
+
+Signers are emailed when it is their turn (form field `notify`, `email` by default), from the Outlook of the
+person who sent the agreement, with their own delegated `Mail.Send`: they connect once through
+`/auth/login?mail=1` (`GET /api/mail` says whether they have), and the Worker keeps their refresh token in D1
+`mail_tokens`, encrypted with `MAIL_KEY`. Signer 1 is emailed when the agreement is sent; each next signer when
+the sign Worker calls `POST /internal/next-signer` (service binding, `X-Internal-Key` = `LINK_KEY`, no session;
+anything else under `/internal` is 404). `POST /api/agreements/{id}/email/{n}` sends again. PDFs up to 2 MB go
+attached, bigger ones by link only. A failed email never stops an agreement: the signer's `email_error` says why
+(`connect` when the sender must connect Outlook first), and "Copy link" still works.
 
 ### Settings
 
@@ -137,6 +168,7 @@ Secrets, set with `wrangler secret put <NAME>` from `desk/worker` (never in git)
 | `STAFF` | JSON `{"sign-in name": "Name"}` (the UPN, the same as the email here) for everyone who may use the board. Names match the morning run's team |
 | `SESSION_KEY` | at least 32 random characters, to sign the sign-in cookies. Changing it signs everyone out |
 | `LINK_KEY` | e-signing: at least 32 random characters, the key for signers' links; the same value as the sign Worker's. Changing it breaks every link already sent |
+| `MAIL_KEY` | e-signing emails: at least 32 random characters, desk Worker only, encrypts the stored Outlook refresh tokens. Changing it means everyone connects Outlook again; without it signers are not emailed |
 
 To make a `SESSION_KEY`: `openssl rand -base64 32`, or in PowerShell
 `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`.

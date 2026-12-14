@@ -15,7 +15,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const LOCAL = ["localhost", "127.0.0.1", "[::1]", ""].includes(location.hostname);
 const API = $('meta[name="board-api"]')?.content || (LOCAL && new URLSearchParams(location.search).get("api")) || "";
 const POLL_MS = 30_000;
-const KIND = { reply: "Reply", chase: "Chase", bill: "Bill", check: "Check", review: "Check a draft", draft: "Write", setup: "Set up", admin: "Admin" };
+const KIND = { priority: "Priority", reply: "Reply", chase: "Chase", bill: "Bill", check: "Check", review: "Check a draft", draft: "Write", setup: "Set up", admin: "Admin" };
 
 const state = { board: null, me: "", filter: "all", q: "", open: null, showSnoozed: false, undo: null, view: "today", report: null };
 const els = new Map();   // task id -> card <li>, reused so focus survives a refresh
@@ -30,6 +30,7 @@ function demoStore() {
     async load() {
       const b = await (await fetch("demo-board.json", { cache: "no-store" })).json();
       const saved = JSON.parse(localStorage.getItem(key(b)) || "{}");
+      for (const p of JSON.parse(localStorage.getItem(`${key(b)}-priority`) || "[]")) if (!b.tasks.some((t) => t.id === p.id)) b.tasks.push(p);
       for (const t of b.tasks) Object.assign(t, saved[t.id] || {});
       const packs = JSON.parse(localStorage.getItem(`${key(b)}-reports`) || "{}");
       for (const r of b.reports || []) if (packs[r.id]) r.pack_state = packs[r.id];
@@ -50,6 +51,23 @@ function demoStore() {
       all[r.id] = r.pack_state;
       try { localStorage.setItem(k, JSON.stringify(all)); }
       catch { throw new Error("This browser is out of room for the demo's photos. Take some out and try again."); }
+    },
+    // demo of POST /api/jobs/{ref}/priority: pin the job's card on today's board, or add a card for today only
+    async priority(ref) {
+      const b = state.board, me = b.me || state.me || "You";
+      const on = b.tasks.filter((t) => t.job_ref === ref && onToday(t) && !t.done && !isSnoozed(t)).sort((x, y) => (x.rank ?? 99) - (y.rank ?? 99))[0];
+      if (on) { on.pinned = true; await this.act(on); return { task_id: on.id, created: false }; }
+      const j = (b.jobs || []).find((x) => x["Job ref"] === ref);
+      if (!j) throw new Error(`There is no job ${ref}.`);
+      const what = j["Job in short"] || ref, id = `${ref}|priority|staff`;
+      const t = { id, kind: "priority", title: `Work on ${what}`, job_ref: ref, score: 0, effort_h: 1, due: j.Deadline || null, value: null,
+        why: `Made today's priority by ${me}.`, about_task: [j["In plain English"], j["Next action"] && `Next action on the job card: ${j["Next action"]}`].filter(Boolean),
+        you_need: [], client: { name: j.Client }, job: what, words: [], steps: [], done_looks_like: "", links: [], email: null,
+        ask: j.Surveyor || "Luke", person: me, detail: "", on_board: true, rank: 0, pinned: true, claimed_by: me, notes: [], done: null, snoozed_until: null };
+      const k = `${key(b)}-priority`, kept = JSON.parse(localStorage.getItem(k) || "[]").filter((x) => x.id !== id);
+      localStorage.setItem(k, JSON.stringify([...kept, t]));
+      b.tasks = b.tasks.filter((x) => x.id !== id).concat(t); await this.act(t);
+      return { task_id: id, created: true };
     },
     async act(t) {
       const all = JSON.parse(localStorage.getItem(key(state.board)) || "{}");
@@ -98,6 +116,15 @@ function liveStore() {
       const body = await r.json().catch(() => null);
       if (!r.ok) throw new Error(body?.error || `The jobs could not be loaded (${r.status}).`);
       return body.jobs || [];
+    },
+    async priority(ref) {   // make the job today's priority: {task_id, created}
+      const r = await fetch(`${API}/jobs/${encodeURIComponent(ref)}/priority`, {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: "{}",
+      });
+      signIn(r);
+      const body = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(body?.error || `It was not made today's priority (${r.status}). Try again.`);
+      return body;
     },
     async job(ref) {        // one job's card
       const r = await fetch(`${API}/jobs/${encodeURIComponent(ref)}`, { credentials: "include", cache: "no-store" });
@@ -203,10 +230,11 @@ function order() {
   const ts = state.board.tasks.slice();
   if (!API) {   // demo: number the tasks by score. Live: the morning run's Rank, from the Worker, is the order
     ts.sort((a, b) => b.score - a.score);
-    ts.forEach((t, i) => (t.rank = i + 1));
+    ts.filter((t) => t.kind !== "priority").forEach((t, i) => (t.rank = i + 1));
   }
   const rank = (t) => t.rank ?? Infinity;   // the morning order is fixed; pinning only lifts a task to the top
-  return ts.sort((a, b) => (!!a.done - !!b.done) || (b.pinned - a.pinned) || (rank(a) - rank(b) || 0));
+  const top = (t) => (t.kind === "priority" ? 1 : 0);   // a job made today's priority goes above everything
+  return ts.sort((a, b) => (!!a.done - !!b.done) || (top(b) - top(a)) || (b.pinned - a.pinned) || (rank(a) - rank(b) || 0));
 }
 
 function visible(t) {
@@ -236,7 +264,7 @@ function render() {
     $("#hello").textContent = onReports ? "Reports" : onSign ? "BanksSign" : "All jobs";
     $("#hello-sum").textContent = onReports
       ? "Answer the questions and add the photos for each report. Once everything is in, press Draft report."
-      : onSign ? "Send any agreement to be signed online. Each person signs in turn, from their own link that you send them."
+      : onSign ? "Send any agreement to be signed online. Each person signs in turn: BanksSign emails them their link from your Outlook when it's their turn."
       : "Every job on the master. Search for anything, then open a job to see its job card.";
   }
   if (onReports || onJobs || onSign) {
@@ -318,15 +346,25 @@ function render() {
   if (state.open) { const t = task(state.open); t ? fillSheet(t) : closeSheet(); }
 }
 
+let footN = 0;
+// a job ref that opens the job's page (its job card)
+function refLink(ref) {
+  const a = el("a", "ref-link"); a.href = `#job=${encodeURIComponent(ref)}`; a.title = `Open the job page for ${ref}`;
+  a.innerHTML = svg("ref"); a.append(ref); return a;
+}
+
 function build(t) {
   const id = t.id, T = () => task(id) || t;   // the live board is reloaded every 30 s, so always look the task up again
   const li = el("li", "card"); li.dataset.id = id;
   const open = el("button", "card-open"); open.type = "button"; open.setAttribute("aria-haspopup", "dialog");
-  open.append(el("span", "card-top"), el("span", "card-title"), el("span", "card-foot"));
+  open.append(el("span", "card-top"), el("span", "card-title"));
+  // the footer sits outside the button, so its job ref can be a link; clicking the rest of it still opens the task
+  const foot = el("div", "card-foot"); foot.id = `card-foot-${++footN}`; open.setAttribute("aria-describedby", foot.id);
   const who = el("div", "card-who");
   const pin = el("button", "pin"); pin.type = "button"; pin.innerHTML = svg("star");
-  li.append(open, who, pin);
+  li.append(open, foot, who, pin);
   open.onclick = () => openSheet(id);
+  li.onclick = (e) => { if (!e.target.closest("a, button, .card-who")) openSheet(id); };
   pin.onclick = () => act(T(), T().pinned ? "unpin" : "pin");
   return li;
 }
@@ -340,7 +378,8 @@ function update(t) {
   const top = $(".card-top", li); top.replaceChildren();
   if (t.done) { const m = el("span", "done-mark"); m.innerHTML = svg("tick"); top.append(m); }
   top.append(el("span", `tag t-${t.kind}`, KIND[t.kind] || t.kind));
-  if (t.rank != null && onToday(t)) top.append(el("span", "rank", `#${t.rank}`));
+  if (t.kind === "priority" && onToday(t)) top.append(el("span", "rank", "Today's priority"));
+  else if (t.rank != null && onToday(t)) top.append(el("span", "rank", `#${t.rank}`));
   else if (!onToday(t)) top.append(el("span", "rank", "not on today's board"));
   if (t.value?.amount) {
     const m = el("span", "money", money(t.value.amount));
@@ -352,7 +391,8 @@ function update(t) {
   const foot = $(".card-foot", li); foot.replaceChildren(fact("client", t.client.name));
   if (t.done) foot.append(fact("tick", `Done by ${t.done.by === state.me ? "you" : t.done.by} at ${timeOf(t.done.at)}`));
   else {
-    foot.append(fact("ref", t.job_ref)); const due = dueFact(t); if (due) foot.append(due); foot.append(fact("time", hours(t.effort_h)));
+    if (t.job_ref) foot.append(refLink(t.job_ref));
+    const due = dueFact(t); if (due) foot.append(due); foot.append(fact("time", hours(t.effort_h)));
     const rep = reportFor(t), pr = rep && packProgress(rep);
     if (pr) foot.append(drafting(rep) ? fact("ok", "Drafting asked for", "pack-ready") : pr.ready ? fact("ok", "Ready to draft: press Draft report", "pack-ready") : fact("need", `Report pack: questions ${pr.qDone}/${pr.qAll}, photos ${pr.pDone}/${pr.pAll}`, "pack-wait"));
   }
@@ -381,14 +421,61 @@ const hashId = () => { const m = location.hash.match(/^#task=(.+)$/); return m ?
 
 function openSheet(id, push = true) {
   const t = task(id); if (!t) return;
-  const was = state.open; state.open = id;
-  if (was !== id) { $("#s-done-form").hidden = true; $("#s-buttons").hidden = false; $("#s-snooze-menu").hidden = true; $("#s-note").value = ""; sheet.dataset.notes = ""; }
+  const was = state.open, switching = !!was && sheet.open && !sheet.classList.contains("closing");
+  state.open = id;
+  if (was !== id) {
+    $("#s-done-form").hidden = true; $("#s-buttons").hidden = false; $("#s-snooze-menu").hidden = true; $("#s-note").value = ""; sheet.dataset.notes = "";
+    $("#s-ctx-inline").open = false;   // narrower screens: the context file starts folded for each task
+  }
   fillSheet(t);
   clearTimeout(closeTimer); sheet.classList.remove("closing");   // reopened (Back, then Forward) while it was still closing
   if (!sheet.open) sheet.showModal();
   $(".s-body", sheet).scrollTop = 0;
   const h = `#task=${encodeURIComponent(id)}`;
-  if (push && location.hash !== h) history.pushState({ task: id }, "", h);
+  // moving from one task to another inside the sheet replaces the address, so Back and Close still leave the sheet
+  if (push && location.hash !== h) {
+    if (switching) history.replaceState(history.state?.task ? { task: id } : null, "", h);
+    else history.pushState({ task: id }, "", h);
+  }
+}
+
+// ---------------- the job's context file beside the task ----------------
+// Each job's card is read once per visit. Wide screens show it in a panel on the left of the sheet; narrower
+// screens fold it into the sheet, under the task's header. One card, moved between the two places.
+const ctxJobs = new Map();                      // job ref -> promise of the job's card
+const ctxCard = el("div", "s-ctx-card");
+const wide = matchMedia("(min-width: 1100px)");  // keep in step with board.css
+let ctxKey = null, ctxRef = null;
+function placeCtx() { (wide.matches ? $("#s-ctx-slot") : $("#s-ctx-inline-slot")).append(ctxCard); }
+wide.addEventListener("change", placeCtx);
+placeCtx();
+
+function showCtx(t) {
+  const ref = t.job_ref || null;
+  sheet.classList.toggle("has-ctx", !!ref);
+  $("#s-ctx").hidden = $("#s-ctx-inline").hidden = !ref;
+  const key = ref && `${ref}|${t.id}`;
+  if (key === ctxKey) return;   // already showing (the board is redrawn on every poll and change)
+  ctxKey = key;
+  if (!ref) { ctxRef = null; ctxCard.replaceChildren(); return; }
+  for (const s of sheet.querySelectorAll(".s-ctx-ref")) s.textContent = ` · ${ref}`;
+  if (ref !== ctxRef) { ctxRef = ref; ctxCard.replaceChildren(el("p", "s-ctx-msg", "Loading the context file…")); $("#s-ctx-slot").scrollTop = 0; }
+  if (!ctxJobs.has(ref)) ctxJobs.set(ref, store.job(ref));
+  ctxJobs.get(ref).then((r) => {
+    if (ctxKey !== key) return;   // another task was opened while it loaded
+    if (!r) return ctxCard.replaceChildren(el("p", "s-ctx-msg", `There is no context file for ${ref} yet.`));
+    renderJob(ctxCard, r, {
+      compact: true,
+      notes: r._notes || [],
+      reports: reports().filter((x) => x.job_ref === ref),
+      tasks: state.board.tasks.filter((x) => x.job_ref === ref && !x.done && x.id !== t.id),
+    });
+  }, (err) => {
+    ctxJobs.delete(ref);
+    if (ctxKey !== key) return;
+    ctxKey = ctxRef = null;   // tried again the next time the sheet is drawn
+    ctxCard.replaceChildren(el("p", "s-ctx-msg", `The context file could not be loaded. ${err.message}`));
+  });
 }
 
 // ---------------- reports: one pack per report, what the drafter needs ----------------
@@ -469,6 +556,20 @@ function drawSign() {
   signPage($("#sign-view"), agreements, { jobs: () => loadJobs(), onCount: showSignCount });
 }
 
+// Today's priority, from All jobs or a job's page: pin the job's card on today's board (or add one for today),
+// then show today's board with that card open
+function onBoard(ref) {   // the job's best card on today's board, or null
+  return (state.board?.tasks || []).filter((t) => t.job_ref === ref && onToday(t) && !t.done && !isSnoozed(t))
+    .sort((x, y) => (y.pinned ? 1 : 0) - (x.pinned ? 1 : 0) || (x.rank ?? 99) - (y.rank ?? 99))[0] || null;
+}
+async function makePriority(ref) {
+  const { task_id } = await store.priority(ref);
+  state.board = await store.load();
+  els.clear(); $("#cards").replaceChildren(); $("#cards-done").replaceChildren();
+  history.pushState(null, "", "#today"); route();
+  openSheet(task_id);
+}
+
 // the jobs list is read once and kept for 10 minutes; a job's card is read each time it is opened
 const demoNotes = {};
 let jobsCache = null, jobsAt = 0;
@@ -489,7 +590,7 @@ async function drawJobs() {
   }
   if (`${state.job}` !== want || state.view !== "jobs") return;     // moved on while it loaded
   if (!r) {
-    renderJobs(root, jobs, (ref) => (location.hash = `job=${encodeURIComponent(ref)}`));
+    renderJobs(root, jobs, (ref) => (location.hash = `job=${encodeURIComponent(ref)}`), undefined, { onBoard, priority: makePriority });
     if (state.job) root.prepend(Object.assign(document.createElement("p"), { className: "jobs-count", textContent: `There is no job ${state.job}.` }));
     return;
   }
@@ -498,6 +599,7 @@ async function drawJobs() {
     tasks: state.board.tasks.filter((t) => t.job_ref === r["Job ref"] && !t.done),
     notes: r._notes || [],
     addNote: (text) => store.addNote(r["Job ref"], text),
+    onBoard: onBoard(r["Job ref"]), priority: makePriority,
     agreements,
   });
 }
@@ -517,7 +619,11 @@ function closeSheet(fromHistory = false) {
 function fillSheet(t) {
   const mine = t.claimed_by === state.me;
   const tag = $("#s-tag"); tag.className = `tag t-${t.kind}`; tag.textContent = KIND[t.kind] || t.kind;
-  $("#s-ref").textContent = t.rank != null ? `${t.job_ref}, number ${t.rank} on today's board` : t.job_ref;
+  const sref = $("#s-ref"); sref.replaceChildren();
+  if (t.job_ref) { const a = el("a", null, t.job_ref); a.href = `#job=${encodeURIComponent(t.job_ref)}`; a.title = `Open the job page for ${t.job_ref}`; sref.append(a); }
+  if (t.kind === "priority") sref.append(`${t.job_ref ? ", " : ""}today's priority`);
+  else if (t.rank != null) sref.append(`${t.job_ref ? ", " : ""}number ${t.rank} on today's board`);
+  showCtx(t);
   $("#s-title").textContent = typeof t.detail === "string" && t.detail.trim() ? t.detail : t.title;   // the full line when the card title was cut short
   const f = $("#s-facts"); f.replaceChildren(fact("client", t.client.name));
   if (t.value?.amount) {
@@ -621,6 +727,15 @@ sheet.addEventListener("cancel", (e) => { e.preventDefault(); if (!$("#s-snooze-
 sheet.addEventListener("click", (e) => {
   if (e.target === sheet) return closeSheet();   // the dimmed backdrop
   if (!e.target.closest(".menu-wrap")) { $("#s-snooze-menu").hidden = true; $("#s-snooze").setAttribute("aria-expanded", false); }
+});
+// links inside the sheet and its context file: another task opens in the sheet; any other page closes it first
+sheet.addEventListener("click", (e) => {
+  const a = e.target.closest('a[href^="#"]');
+  if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  const h = a.getAttribute("href"), m = h.match(/^#task=(.+)$/);
+  if (m) { const id = decodeURIComponent(m[1]); if (task(id)) { openSheet(id); $("#s-close").focus({ preventScroll: true }); } return; }
+  closeSheet(); setTimeout(() => (location.hash = h.slice(1)), 200);
 });
 $("#s-claim").onclick = () => { const t = cur(); act(t, t.claimed_by === state.me ? "unclaim" : "claim"); };
 const showDoneForm = (on) => { $("#s-done-form").hidden = !on; $("#s-buttons").hidden = on; };

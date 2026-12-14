@@ -17,7 +17,9 @@ CREATE TABLE IF NOT EXISTS envelopes (
   completed_at TEXT,
   voided_by    TEXT,
   voided_at    TEXT,
-  void_reason  TEXT
+  void_reason  TEXT,
+  notify       TEXT NOT NULL DEFAULT 'none', -- email: each signer is emailed in turn; none: staff send links
+  sender_email TEXT                         -- whose Outlook sends the emails: the staff sign-in of created_by
 );
 CREATE INDEX IF NOT EXISTS envelopes_job ON envelopes (job_ref);
 CREATE INDEX IF NOT EXISTS envelopes_status ON envelopes (status);
@@ -38,6 +40,8 @@ CREATE TABLE IF NOT EXISTS signers (
   user_agent     TEXT,
   country        TEXT,               -- request.cf.country
   decline_reason TEXT,
+  emailed_at     TEXT,               -- last time the signing email went to them
+  email_error    TEXT,               -- why the last try failed, in plain words; NULL once sent
   PRIMARY KEY (envelope_id, position)
 );
 
@@ -48,6 +52,15 @@ CREATE TABLE IF NOT EXISTS events (
   at          TEXT NOT NULL,
   who         TEXT NOT NULL,         -- staff name or signer name
   what        TEXT NOT NULL,         -- created | viewed | signed | declined | completed | voided | downloaded
+                                     -- | emailed | email_failed (who = the signer it was for)
   ip          TEXT
 );
 CREATE INDEX IF NOT EXISTS events_envelope ON events (envelope_id);
+
+-- Staff who connected their Outlook so BanksSign can email from their own mailbox (delegated Mail.Send).
+CREATE TABLE IF NOT EXISTS mail_tokens (
+  email         TEXT PRIMARY KEY,    -- staff sign-in (UPN), lowercase
+  name          TEXT NOT NULL,       -- as on the STAFF list
+  refresh_token TEXT NOT NULL,       -- AES-GCM with MAIL_KEY: "{base64url iv}.{base64url ciphertext}"
+  updated_at    TEXT NOT NULL
+);

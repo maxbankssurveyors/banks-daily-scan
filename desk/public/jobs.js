@@ -60,7 +60,8 @@ const refKey = (r) => { const m = String(r["Job ref"]).match(/^C(\d+)-(\d+)/); r
 
 export const jobsUI = { q: "", status: "Active", service: "", who: "", phase: "", sort: "phase", dir: 1 };
 
-export function renderJobs(root, jobs, open, today) {
+// opts.onBoard(ref): the job's card on today's board or null; opts.priority(ref): make the job today's priority
+export function renderJobs(root, jobs, open, today, opts = {}) {
   root.replaceChildren();
   for (const j of jobs) Object.defineProperty(j, "_phase", { value: phaseOf(j, today), configurable: true, enumerable: false });
   const ui = jobsUI;
@@ -88,6 +89,7 @@ export function renderJobs(root, jobs, open, today) {
     b.onclick = () => { ui.dir = ui.sort === key ? -ui.dir : key === "Last activity" || key === "Fee £" ? -1 : 1; ui.sort = key; draw(); };
     th.append(b); tr.append(th);
   }
+  if (opts.priority) { const th = el("th", null, "Today"); th.scope = "col"; tr.append(th); }
   thead.append(tr);
   const tbody = el("tbody");
   table.append(thead, tbody); wrap.append(table);
@@ -114,6 +116,7 @@ export function renderJobs(root, jobs, open, today) {
       return (typeof x === "number" ? x - y : String(x || "").localeCompare(String(y || ""))) * ui.dir;
     });
     for (const th of thead.querySelectorAll("th")) {
+      if (!COLS[th.cellIndex]) continue;   // the Today column does not sort
       const k = COLS[th.cellIndex][0];
       th.setAttribute("aria-sort", k === ui.sort ? (ui.dir > 0 ? "ascending" : "descending") : "none");
     }
@@ -127,22 +130,46 @@ export function renderJobs(root, jobs, open, today) {
         money(r["Fee £"]), uk(r.Deadline), uk(r["Last activity"]),
       ];
       cells.forEach((c, i) => { const td = el("td"); td.dataset.col = COLS[i][1]; c instanceof Node ? td.append(c) : (td.textContent = c || ""); row.append(td); });
+      if (opts.priority) row.append(todayCell(r["Job ref"], opts));
       row.style.setProperty("--phase", PHASES[r._phase].col);
       if (r._phase === "done" || r._phase === "hold") row.classList.add("is-quiet");
       return row;
     }));
-    if (!rows.length) { const e = el("tr"), td = el("td", "jobs-empty", "No job matches. Try fewer words, or set Status to All."); td.colSpan = COLS.length; e.append(td); tbody.append(e); }
+    if (!rows.length) { const e = el("tr"), td = el("td", "jobs-empty", "No job matches. Try fewer words, or set Status to All."); td.colSpan = COLS.length + (opts.priority ? 1 : 0); e.append(td); tbody.append(e); }
   }
   draw();
   if (ui.q) q.focus();
 }
 
+// the Today cell: open the job's card on today's board, or make the job today's priority
+function todayCell(ref, opts) {
+  const td = el("td", "jobs-today"); td.dataset.col = "Today";
+  const t = opts.onBoard?.(ref);
+  td.append(priorityButton(ref, t, opts.priority, true));
+  td.onclick = (e) => e.stopPropagation();   // the button, not the row
+  td.onkeydown = (e) => e.stopPropagation();
+  return td;
+}
+function priorityButton(ref, t, make, small) {
+  const b = el("button", "btn" + (small ? " btn-small" : "") + (t?.pinned ? "" : " btn-priority"), t?.pinned ? "Today's priority" : t ? "On today's board" : "Make today's priority");
+  b.type = "button";
+  b.title = t ? `Open it on today's board${t.pinned ? "" : ", pinned to the top"}` : "Put this job at the top of today's board, claimed by you";
+  b.onclick = async () => {
+    if (t && !t.pinned) b.textContent = "Pinning…"; else if (!t) b.textContent = "Adding…";
+    b.disabled = true;
+    try { if (t?.pinned) location.hash = `task=${encodeURIComponent(t.id)}`; else await make(ref); }
+    catch (err) { b.disabled = false; b.textContent = "Try again"; b.title = err.message; alert(err.message); }
+  };
+  return b;
+}
+
 // ---------------- one job: the job card, as on the PDF ----------------
+// extra.compact: the card beside a task on the board. No back link, no agreements, and the notes read only;
+// "Open full job page" leads to the job's own page instead.
 export function renderJob(root, r, extra = {}, today) {
   root.replaceChildren();
   const ref = r["Job ref"];
-  const back = el("a", "back-link", "All jobs"); back.href = "#jobs";
-  root.append(back);
+  if (!extra.compact) { const back = el("a", "back-link", "All jobs"); back.href = "#jobs"; root.append(back); }
 
   // 1. the job reference, big; what the job is beside it; client details small
   const top = el("header", "jc-top");
@@ -160,16 +187,18 @@ export function renderJob(root, r, extra = {}, today) {
 
   // links: the PDF itself, the folder, the board's tasks and any report pack for this job
   const links = el("div", "jc-links");
+  if (extra.compact) { const a = el("a", "btn btn-primary", "Open full job page"); a.href = `#job=${encodeURIComponent(ref)}`; links.append(a); }
   const fold = safeHref(r.folder);
   const pdf = safeHref(r.pdf);
   if (pdf) { const a = el("a", "btn", "Open the job card PDF"); a.href = pdf; a.target = "_blank"; a.rel = "noopener"; links.append(a); }
   if (fold) { const a = el("a", "btn", "Open the client folder"); a.href = fold; a.target = "_blank"; a.rel = "noopener"; links.append(a); }
   for (const rep of extra.reports || []) { const a = el("a", "btn btn-primary", `Report pack: ${rep.report}`); a.href = `#report=${encodeURIComponent(rep.id)}`; links.append(a); }
+  if (extra.priority && !extra.compact) links.prepend(priorityButton(ref, extra.onBoard, extra.priority, false));
   for (const t of extra.tasks || []) { const a = el("a", "btn", `On the board: ${t.title}`); a.href = `#task=${encodeURIComponent(t.id)}`; links.append(a); }
   root.append(links);
 
   if (r["Human note"]) root.append(el("p", "jc-note", `Note from staff: ${r["Human note"]}`));
-  if (extra.addNote) root.append(notesBox(extra.notes || [], extra.addNote));
+  if (extra.addNote || (extra.compact && extra.notes?.length)) root.append(notesBox(extra.notes || [], extra.addNote));
 
   // 2. where we are: every stage, done / now / still to come
   const steps = lines(r.Steps).map((l) => {
@@ -212,7 +241,7 @@ export function renderJob(root, r, extra = {}, today) {
   root.append(card);
 
   // agreements sent for signing from this job (agreements.js)
-  if (extra.agreements) root.append(agreementsSection(ref, extra.agreements));
+  if (extra.agreements && !extra.compact) root.append(agreementsSection(ref, extra.agreements));
 
   // 4. the timeline, every point of contact
   const tl = lines(r["Card timeline"]).map((l) => { const p = l.split(" · "); return p.length >= 3 ? { d: p[0], k: kind(p[1]), t: p.slice(2).join(" · ") } : { d: "", k: "NOTE", t: l }; });
@@ -257,7 +286,8 @@ export function renderJob(root, r, extra = {}, today) {
     for (const l of refs.concat(cl ? [`Client: ${cl}`] : [])) more.append(el("p", "jc-small", l));
   }
   const conf = String(r.Confidence || "").toLowerCase();
-  more.append(el("p", "jc-foot-note", `Written ${uk(r["Card updated"])} from the job's emails, calls, files and Monday.com. ${CONFIDENCE[conf] || ""} To correct it, add a note at the top of this page.`));
+  more.append(el("p", "jc-foot-note", `Written ${uk(r["Card updated"])} from the job's emails, calls, files and Monday.com. ${CONFIDENCE[conf] || ""} `
+    + (extra.compact ? "To correct it, add a note on the full job page." : "To correct it, add a note at the top of this page.")));
   const checks = lines(r.Checks).filter((l) => !l.startsWith("wording:"));
   if (checks.length) more.append(el("p", "jc-foot-note", `Points for staff to double-check: ${checks.join("; ")}`));
   root.append(more);
@@ -265,6 +295,7 @@ export function renderJob(root, r, extra = {}, today) {
 
 // Notes on this job's context file: anyone signed in can add one; they are never edited or removed here.
 // The morning run reads them into the job card, so the next step is rewritten with them.
+// Without addNote (the card beside a task) the notes are shown, with no form.
 function notesBox(notes, addNote) {
   const box = el("section", "jc-notes");
   box.append(head("Notes"));
@@ -280,6 +311,7 @@ function notesBox(notes, addNote) {
     list.hidden = !ns.length;
   };
   draw(notes);
+  if (!addNote) { box.append(list); return box; }
   const form = el("form", "jc-notes-form");
   const lab = el("label", "sr", "New note"); lab.htmlFor = "jc-note-new";
   const ta = el("textarea"); ta.id = "jc-note-new"; ta.rows = 3; ta.maxLength = 2000;
