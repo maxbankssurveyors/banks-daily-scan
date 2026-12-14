@@ -2,6 +2,8 @@
 // "00 Job card - <ref>.pdf" (the job context file in the job folder, cards/render.py). Rows use the master's own
 // column names, so the live Worker can pass the Job cards row through unchanged.
 
+import { agreementsSection } from "./agreements.js";
+
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const lines = (v) => String(v || "").split("\n").map((l) => l.trim()).filter(Boolean);
 // a YYYY-MM-DD date (or a date-time) -> a Date; anything else (the timeline's "Mar 2026", "early 2025") -> null
@@ -208,6 +210,9 @@ export function renderJob(root, r, extra = {}, today) {
     card.append(mid, foot);
   }
   root.append(card);
+
+  // agreements sent for signing from this job (agreements.js)
+  if (extra.agreements) root.append(agreementsSection(ref, extra.agreements));
 
   // 4. the timeline, every point of contact
   const tl = lines(r["Card timeline"]).map((l) => { const p = l.split(" · "); return p.length >= 3 ? { d: p[0], k: kind(p[1]), t: p.slice(2).join(" · ") } : { d: "", k: "NOTE", t: l }; });

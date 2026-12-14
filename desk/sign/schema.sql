@@ -1,0 +1,53 @@
+-- E-signing (our DocuSign): one D1 database, "banks-sign", bound as DB in both the sign Worker
+-- (desk/sign) and the desk Worker (desk/worker). The PDFs themselves are in KV (binding FILES),
+-- key "pdf:{envelope id}". Times are ISO 8601 UTC strings.
+
+-- One agreement sent for signing.
+CREATE TABLE IF NOT EXISTS envelopes (
+  id           TEXT PRIMARY KEY,     -- crypto.randomUUID()
+  job_ref      TEXT NOT NULL,        -- the master's job ref, e.g. C12-3
+  title        TEXT NOT NULL,        -- what the signer sees, e.g. "Farm business tenancy, Glebe Farm"
+  file_name    TEXT NOT NULL,        -- the uploaded file's name, e.g. "FBT Glebe Farm.pdf"
+  file_sha256  TEXT NOT NULL,        -- lowercase hex SHA-256 of the original PDF, as uploaded
+  file_size    INTEGER NOT NULL,     -- bytes
+  status       TEXT NOT NULL,        -- out | completed | declined | voided
+  created_by   TEXT NOT NULL,        -- staff name, from the sign-in
+  created_at   TEXT NOT NULL,
+  expires_at   TEXT NOT NULL,        -- created_at + 30 days: links stop working after this
+  completed_at TEXT,
+  voided_by    TEXT,
+  voided_at    TEXT,
+  void_reason  TEXT
+);
+CREATE INDEX IF NOT EXISTS envelopes_job ON envelopes (job_ref);
+CREATE INDEX IF NOT EXISTS envelopes_status ON envelopes (status);
+
+-- The people who sign it, in order: position 1 signs first.
+CREATE TABLE IF NOT EXISTS signers (
+  envelope_id    TEXT NOT NULL REFERENCES envelopes (id),
+  position       INTEGER NOT NULL,   -- 1..10, the signing order
+  name           TEXT NOT NULL,      -- as staff typed it
+  email          TEXT,               -- optional, for staff only; nothing is emailed
+  role           TEXT,               -- optional, e.g. Landlord, Tenant, For Banks
+  status         TEXT NOT NULL,      -- waiting | signed | declined
+  viewed_at      TEXT,               -- first time the link was opened
+  signed_at      TEXT,
+  typed_name     TEXT,               -- the name the signer typed when signing
+  signature      TEXT,               -- data:image/png;base64,... of the drawn signature; NULL when typed only
+  ip             TEXT,               -- CF-Connecting-IP when they signed or declined
+  user_agent     TEXT,
+  country        TEXT,               -- request.cf.country
+  decline_reason TEXT,
+  PRIMARY KEY (envelope_id, position)
+);
+
+-- The audit trail, shown on the signing certificate.
+CREATE TABLE IF NOT EXISTS events (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  envelope_id TEXT NOT NULL,
+  at          TEXT NOT NULL,
+  who         TEXT NOT NULL,         -- staff name or signer name
+  what        TEXT NOT NULL,         -- created | viewed | signed | declined | completed | voided | downloaded
+  ip          TEXT
+);
+CREATE INDEX IF NOT EXISTS events_envelope ON events (envelope_id);

@@ -1,0 +1,537 @@
+// Agreements: e-signing on each job's page. desk/sign/README.md is the contract.
+// Staff send a PDF for signing. Each signer gets a private link, which staff copy and send themselves (nothing is
+// emailed from here). Signers sign in order. When everyone has signed, "Download signed PDF" builds the signed copy
+// in this browser (signed-pdf.js) and staff save it in the job folder.
+// Two modes, as the rest of the page:
+//   live: GET/POST {api}/agreements..., the desk Worker
+//   demo: made-up agreements for job C150-4, kept in this browser only (localStorage)
+
+import { buildSignedPdf, loadPdfLib } from "./signed-pdf.js";
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const MAX_BYTES = 10 * 1024 * 1024, MAX_SIGNERS = 10;
+const TZ = "Europe/London";
+const when = (iso) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: TZ, day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
+const dayOf = (iso) => (iso ? new Date(iso).toLocaleDateString("en-GB", { timeZone: TZ, day: "numeric", month: "short", year: "numeric" }) : "");
+const expired = (a) => a.status === "out" && !!a.expires_at && new Date(a.expires_at) < new Date();
+const CHIP = { out: "Out for signing", completed: "Signed", declined: "Declined", voided: "Withdrawn", expired: "Expired" };
+const chipKey = (a) => (expired(a) ? "expired" : CHIP[a.status] ? a.status : "out");
+const firstName = (n) => String(n || "").trim().split(/\s+/)[0] || "them";
+const sizeOf = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+const signedName = (fileName) => `${String(fileName || "Agreement").replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]+/g, "-").trim() || "Agreement"} - signed.pdf`;
+
+// ---------------- data ----------------
+export function agreementStore(api, me = () => "") {
+  return api ? liveAgreements(api) : demoAgreements(me);
+}
+
+function liveAgreements(api) {
+  const call = async (path, init = {}) => {
+    const r = await fetch(`${api}/agreements${path}`, { credentials: "include", cache: "no-store", ...init });
+    if (r.status === 401) {   // the sign-in ran out: go through Microsoft sign-in and come back, as the board does
+      location.href = "/auth/login?next=" + encodeURIComponent(location.pathname + location.search);
+      throw new Error("Signing you in again.");
+    }
+    return r;
+  };
+  const json = async (r, fail) => {
+    const body = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(body?.error || `${fail} (${r.status}). Try again.`);
+    return body || {};
+  };
+  const post = (path, body) => call(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const one = (id) => `/${encodeURIComponent(id)}`;
+  return {
+    demo: false,
+    async list(ref) { return (await json(await call(`?job=${encodeURIComponent(ref)}`), "The agreements could not be loaded")).agreements || []; },
+    async detail(id) { return json(await call(one(id)), "The agreement could not be loaded"); },
+    async document(id) {
+      const r = await call(`${one(id)}/document.pdf`);
+      if (!r.ok) await json(r, "The original PDF could not be loaded");
+      return new Uint8Array(await r.arrayBuffer());
+    },
+    async send(form) { return (await json(await call("", { method: "POST", body: form }), "The agreement was not sent")).agreement; },
+    async withdraw(id, reason) { return (await json(await post(`${one(id)}/void`, { reason }), "It was not withdrawn")).agreement; },
+    async downloaded(id) { await json(await post(`${one(id)}/downloaded`, {}), "The download was not recorded"); },
+  };
+}
+
+// ---------------- demo: this browser only ----------------
+const DEMO_JOB = "C150-4";
+const DEMO_KEY = "banks-board-demo-agreements";
+const DEMO_SIGN = "https://sign.banks-surveyors.co.uk";
+const DEMO_BROWSER = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+
+function demoAgreements(me) {
+  const files = new Map();   // envelope id -> PDF bytes, for this tab
+  let all = null;
+  const save = () => { try { localStorage.setItem(DEMO_KEY, JSON.stringify(all)); } catch { /* full: the demo keeps going in this tab */ } };
+  const load = () => {
+    if (all) return all;
+    try { all = JSON.parse(localStorage.getItem(DEMO_KEY) || "null"); } catch { all = null; }
+    if (!Array.isArray(all)) { all = demoSeed(); save(); }
+    return all;
+  };
+  const find = (id) => { const e = load().find((x) => x.id === id); if (!e) throw new Error("There is no such agreement."); return e; };
+  const now = () => new Date().toISOString();
+  const who = () => me() || "You";
+  const event = (e, who, what, ip = null) => e.events.push({ at: now(), who, what, ip });
+
+  async function pdfOf(e) {
+    if (files.has(e.id)) return files.get(e.id);
+    const kept = localStorage.getItem(`${DEMO_KEY}-pdf-${e.id}`);
+    if (kept) { const b = fromBase64(kept); files.set(e.id, b); return b; }
+    if (!e.made_up) throw new Error("The demo keeps a large PDF only until the page is reloaded. Send it again to try this.");
+    // a made-up one-page agreement; the "uploaded" file's hash and size are its own
+    const b = await demoPdf(e);
+    files.set(e.id, b);
+    e.file_sha256 = await sha256(b); e.file_size = b.length; save();
+    return b;
+  }
+
+  return {
+    demo: true,
+    async list(ref) { return load().filter((e) => e.job_ref === ref).sort((x, y) => y.created_at.localeCompare(x.created_at)).map((e) => view(e, false)); },
+    async detail(id) { const e = find(id); await pdfOf(e); return { agreement: view(e, true), events: e.events.map((x) => ({ ...x })) }; },
+    async document(id) { return pdfOf(find(id)); },
+    async send(form) {
+      const file = form.get("file"), signers = JSON.parse(form.get("signers"));
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const at = now(), id = crypto.randomUUID ? crypto.randomUUID() : `demo-${Date.now().toString(16)}`;
+      const e = {
+        id, job_ref: form.get("job"), title: form.get("title"), file_name: file.name, file_sha256: await sha256(bytes), file_size: bytes.length,
+        status: "out", created_by: who(), created_at: at, expires_at: new Date(Date.parse(at) + 30 * 864e5).toISOString(),
+        completed_at: null, voided_by: null, voided_at: null, void_reason: null,
+        signers: signers.map((s, i) => ({ position: i + 1, name: s.name, email: s.email || null, role: s.role || null, status: "waiting" })),
+        events: [{ at, who: who(), what: "created", ip: null }],
+      };
+      files.set(id, bytes);
+      if (bytes.length < 1.5e6) { try { localStorage.setItem(`${DEMO_KEY}-pdf-${id}`, toBase64(bytes)); } catch { /* this tab only */ } }
+      load().push(e); save();
+      return view(e, false);
+    },
+    async withdraw(id, reason) {
+      const e = find(id);
+      if (!["out", "declined"].includes(e.status)) throw new Error("Only an agreement out for signing, or declined, can be withdrawn.");
+      Object.assign(e, { status: "voided", voided_by: who(), voided_at: now(), void_reason: reason });
+      event(e, who(), "voided"); save();
+      return view(e, false);
+    },
+    async downloaded(id) { event(find(id), who(), "downloaded"); save(); },
+    // demo only: play the signer whose turn it is
+    async demoSign(id) {
+      const e = find(id), s = view(e, false).signers.find((x) => x.turn);
+      if (!s) throw new Error("Nobody can sign this one now.");
+      const row = e.signers.find((x) => x.position === s.position), at = now(), ip = "203.0.113.50";
+      Object.assign(row, { status: "signed", viewed_at: row.viewed_at || at, signed_at: at, typed_name: row.name, ip, country: "GB", user_agent: DEMO_BROWSER });
+      if (row.position === 2) row.signature = demoSignature(row.name);
+      event(e, row.name, "viewed", ip); event(e, row.name, "signed", ip);
+      if (e.signers.every((x) => x.status === "signed")) { e.status = "completed"; e.completed_at = at; event(e, row.name, "completed"); }
+      save();
+      return view(e, false);
+    },
+  };
+}
+
+// an envelope as the API gives it: signers in order with link and turn, signature only in the detail
+function view(env, withSignature) {
+  const { events, made_up, ...a } = env;
+  const live = a.status === "out" && !expired(a);
+  let before = true;
+  a.signers = [...env.signers].sort((x, y) => x.position - y.position).map((s) => {
+    const x = { ...s };
+    if (!withSignature) delete x.signature;
+    x.link = s.status === "waiting" && a.status === "out" ? `${DEMO_SIGN}/s/${a.id}/${s.position}/demo-only-not-a-real-link` : null;
+    x.turn = live && s.status === "waiting" && before;
+    if (s.status !== "signed") before = false;
+    return x;
+  });
+  return a;
+}
+
+function demoSeed() {
+  const t = Date.now(), ago = (days, hours = 0) => new Date(t - days * 864e5 - hours * 36e5).toISOString();
+  const plus30 = (iso) => new Date(Date.parse(iso) + 30 * 864e5).toISOString();
+  const sentA = ago(3, 4), signedA = ago(2, 20), sentB = ago(12, 2), viewB = ago(11, 23), signB1 = ago(11, 22), signB2 = ago(11, 3);
+  const ipA = "203.0.113.24", ipB = "198.51.100.7";
+  return [
+    {
+      id: "6f1c2b9e-0d4a-4c1e-9b7a-2f3e4d5c6b01", job_ref: DEMO_JOB, made_up: true,
+      title: "Terms of engagement: farm shop and café planning", file_name: "Terms of engagement - Bleasdale.pdf",
+      file_sha256: "", file_size: 0, status: "out", created_by: "Luke", created_at: sentA, expires_at: plus30(sentA),
+      completed_at: null, voided_by: null, voided_at: null, void_reason: null,
+      signers: [
+        { position: 1, name: "John Bleasdale", role: "Client", email: "bleasdale@example.com", status: "signed", viewed_at: signedA, signed_at: signedA, typed_name: "John Bleasdale", signature: null, ip: ipA, country: "GB", user_agent: DEMO_BROWSER },
+        { position: 2, name: "Mary Bleasdale", role: "Client", email: "bleasdale@example.com", status: "waiting" },
+        { position: 3, name: "Luke", role: "For Banks", email: null, status: "waiting" },
+      ],
+      events: [
+        { at: sentA, who: "Luke", what: "created", ip: null },
+        { at: signedA, who: "John Bleasdale", what: "viewed", ip: ipA },
+        { at: signedA, who: "John Bleasdale", what: "signed", ip: ipA },
+      ],
+    },
+    {
+      id: "a83d5e10-7b2c-4f6a-8e91-3c4d5e6f7a02", job_ref: DEMO_JOB, made_up: true,
+      title: "Access licence for the site survey", file_name: "Access licence - Bleasdale Farm.pdf",
+      file_sha256: "", file_size: 0, status: "completed", created_by: "Maxwell", created_at: sentB, expires_at: plus30(sentB),
+      completed_at: signB2, voided_by: null, voided_at: null, void_reason: null,
+      signers: [
+        { position: 1, name: "John Bleasdale", role: "Landowner", email: "bleasdale@example.com", status: "signed", viewed_at: viewB, signed_at: signB1, typed_name: "John Bleasdale", signature: demoSignature("John Bleasdale"), ip: ipA, country: "GB", user_agent: DEMO_BROWSER },
+        { position: 2, name: "Luke", role: "For Banks", email: null, status: "signed", viewed_at: signB2, signed_at: signB2, typed_name: "Luke", signature: null, ip: ipB, country: "GB", user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" },
+      ],
+      events: [
+        { at: sentB, who: "Maxwell", what: "created", ip: null },
+        { at: viewB, who: "John Bleasdale", what: "viewed", ip: ipA },
+        { at: signB1, who: "John Bleasdale", what: "signed", ip: ipA },
+        { at: signB2, who: "Luke", what: "viewed", ip: ipB },
+        { at: signB2, who: "Luke", what: "signed", ip: ipB },
+        { at: signB2, who: "Luke", what: "completed", ip: null },
+      ],
+    },
+  ];
+}
+
+// a small drawn signature: a few strokes on a see-through PNG, as the signing page makes
+function demoSignature(name) {
+  const c = document.createElement("canvas"); c.width = 360; c.height = 110;
+  const g = c.getContext("2d");
+  g.strokeStyle = "#170E45"; g.lineWidth = 3.2; g.lineCap = "round"; g.lineJoin = "round";
+  let seed = [...String(name)].reduce((s, ch) => s + ch.charCodeAt(0), 7);
+  const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+  g.beginPath(); g.moveTo(18, 76);
+  for (let x = 18; x < 300; x += 34) g.bezierCurveTo(x + 8, 10 + rnd() * 30, x + 22, 90 + rnd() * 10, x + 34, 50 + rnd() * 30);
+  g.stroke();
+  g.beginPath(); g.moveTo(40, 92); g.quadraticCurveTo(180, 80, 330, 96); g.stroke();
+  return c.toDataURL("image/png");
+}
+
+// a made-up one-page agreement for the demo
+async function demoPdf(e) {
+  const { PDFDocument, StandardFonts, rgb } = await loadPdfLib();
+  const d = await PDFDocument.create({ updateMetadata: false });
+  const f = await d.embedFont(StandardFonts.Helvetica), b = await d.embedFont(StandardFonts.HelveticaBold);
+  const p = d.addPage([595.28, 841.89]);
+  const navy = rgb(0x17 / 255, 0x0e / 255, 0x45 / 255);
+  let y = 770;
+  const line = (t, size = 11, font = f, gap = 6) => { p.drawText(t, { x: 64, y, size, font, color: navy }); y -= size + gap; };
+  line("Banks Chartered Surveyors", 10, b);
+  line("DEMO DOCUMENT: MADE UP FOR TRYING THE JOB BOARD", 9, f, 20);
+  line(e.title.replace(/[^\x20-\x7e]/g, "e"), 18, b, 18);
+  for (const t of [
+    "This is a made-up agreement for the demo. Nothing in it is real.",
+    "1. The landowner lets Banks Chartered Surveyors and its staff onto the land at",
+    "   Bleasdale Farm, Bleasdale, Preston, to survey the lambing shed and car park area.",
+    "2. Visits are on weekdays between 9am and 5pm, with a day's notice by phone.",
+    "3. Gates are left as found and dogs are kept on leads near stock.",
+    "4. Banks Chartered Surveyors holds public liability insurance for the visits.",
+    "5. This licence ends when the planning application is decided.",
+  ]) line(t);
+  y -= 30;
+  for (const s of e.signers) { line(`Signed: ____________________________   ${s.role}: ${s.name}`, 11, f, 22); }
+  return d.save();
+}
+
+async function sha256(bytes) {
+  if (!crypto.subtle) return "";
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function toBase64(bytes) { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); }
+function fromBase64(b64) { const s = atob(b64), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; }
+
+// ---------------- the section on the job's page ----------------
+export function agreementsSection(ref, store) {
+  const box = el("section", "ag");
+  box.setAttribute("aria-labelledby", "ag-h");
+  const h = el("h3", "jc-h", "Agreements"); h.id = "ag-h";
+  box.append(h, el("p", "ag-intro", "Send a PDF to be signed online. Each person signs in turn, from their own link that you send them."));
+  if (store.demo) box.append(el("p", "ag-demo", "Demo: these agreements are made up and kept in this browser only. Nothing is sent to anyone."));
+
+  const status = el("p", "ag-msg"); status.setAttribute("role", "status");
+  const list = el("ol", "ag-list");
+  const openBtn = el("button", "btn btn-primary", "Send an agreement for signing"); openBtn.type = "button";
+  openBtn.setAttribute("aria-expanded", "false"); openBtn.setAttribute("aria-controls", `ag-form-${ref}`);
+  const form = sendForm(ref, store, {
+    sent: (a) => { envs.unshift(a); closeForm(); draw({ focus: `copy-${a.id}`, fresh: a.id }); status.textContent = `Sent. Copy the link for ${firstName(a.signers[0]?.name)} and send it to them.`; },
+    cancel: () => { closeForm(); openBtn.focus(); },
+  });
+  form.id = `ag-form-${ref}`; form.hidden = true;
+  const closeForm = () => { form.hidden = true; openBtn.hidden = false; openBtn.setAttribute("aria-expanded", "false"); };
+  openBtn.onclick = () => { form.hidden = false; openBtn.hidden = true; openBtn.setAttribute("aria-expanded", "true"); form.querySelector("input")?.focus(); };
+  box.append(status, list, openBtn, form);
+
+  let envs = [];
+  const draw = ({ focus, fresh } = {}) => {
+    list.replaceChildren(...envs.map((a) => envelopeItem(a, store, {
+      replace: (b, f) => { envs = envs.map((x) => (x.id === b.id ? b : x)); draw({ focus: f }); },
+      say: (t) => (status.textContent = t),
+    }, a.id === fresh)));
+    list.hidden = !envs.length;
+    if (!envs.length) status.textContent = "No agreements for this job yet.";
+    if (focus) list.querySelector(`[data-key="${focus}"]`)?.focus();
+  };
+  status.textContent = "Loading agreements…";
+  store.list(ref).then((a) => { envs = a; status.textContent = ""; draw(); }).catch((err) => { status.textContent = err.message; status.classList.add("ag-err"); });
+  return box;
+}
+
+function envelopeItem(a, store, { replace, say }, fresh) {
+  const k = chipKey(a), live = k === "out";
+  const li = el("li", "ag-env" + (fresh ? " is-new" : ""));
+  const head = el("div", "ag-env-head");
+  head.append(el("h4", null, a.title), el("span", `ag-chip ag-chip-${k}`, CHIP[k]));
+  li.append(head);
+  li.append(el("p", "ag-meta", `Sent by ${a.created_by || "someone"} on ${when(a.created_at)}${a.file_name ? `  ·  ${a.file_name}` : ""}`));
+  const note = {
+    out: `The links work until ${dayOf(a.expires_at)}.`,
+    expired: `The links stopped working on ${dayOf(a.expires_at)}. Withdraw it and send it again.`,
+    completed: `Everyone signed. Finished ${when(a.completed_at)}.`,
+    declined: "Someone declined, so it cannot be finished. Withdraw it, sort out what is needed, then send it again.",
+    voided: `Withdrawn by ${a.voided_by || "someone"} on ${when(a.voided_at)}${a.void_reason ? `: ${a.void_reason}` : "."}`,
+  }[k];
+  if (note) li.append(el("p", "ag-meta", note));
+
+  const ol = el("ol", "ag-signers");
+  ol.setAttribute("aria-label", "Who signs, in order");
+  for (const s of a.signers || []) {
+    const row = el("li", "ag-signer" + (s.turn ? " is-turn" : ""));
+    row.append(el("span", "ag-pos", String(s.position)));
+    const who = el("span", "ag-who"); who.append(el("strong", null, s.name));
+    if (s.role) who.append(el("span", "ag-role", s.role));
+    const st = s.status === "signed" ? ["signed", `Signed ${when(s.signed_at)}`]
+      : s.status === "declined" ? ["declined", `Declined${s.decline_reason ? `: ${s.decline_reason}` : ""}`]
+      : s.turn ? ["turn", "Their turn"] : live ? ["waiting", "Waiting"] : ["waiting", "Not signed"];
+    row.append(who, el("span", `ag-state ag-state-${st[0]}`, st[1]));
+    if (s.turn && s.link && live) row.append(turnTools(a, s, store, replace, say));
+    ol.append(row);
+  }
+  li.append(ol);
+
+  const acts = el("div", "ag-actions");
+  const msg = el("p", "ag-msg"); msg.setAttribute("role", "status");
+  if (a.status === "completed") {
+    const dl = el("button", "btn btn-primary", "Download signed PDF"); dl.type = "button"; dl.dataset.key = `dl-${a.id}`;
+    dl.onclick = () => download(a, store, dl, msg);
+    acts.append(dl, el("p", "ag-msg ag-remind", "Save it in the job folder."));
+  }
+  if (a.status === "out" || a.status === "declined") {
+    const w = el("button", "btn", "Withdraw"); w.type = "button"; w.dataset.key = `void-${a.id}`;
+    const vf = voidForm(a, store, { done: (b) => { replace(b, `env-${b.id}`); say(`Withdrawn: ${b.title}. Its links no longer work.`); }, cancel: () => { vf.hidden = true; w.hidden = false; w.focus(); } });
+    vf.hidden = true;
+    w.onclick = () => { vf.hidden = false; w.hidden = true; vf.querySelector("textarea").focus(); };
+    acts.append(w);
+    li.append(acts, vf, msg);
+  } else li.append(acts, msg);
+  if (!acts.children.length) acts.hidden = true;
+  li.tabIndex = -1; li.dataset.key = `env-${a.id}`;
+  return li;
+}
+
+// the signer whose turn it is: copy their link, and send it to them yourself
+function turnTools(a, s, store, replace, say) {
+  const wrap = el("div", "ag-turn");
+  const copy = el("button", "btn btn-small", "Copy link"); copy.type = "button"; copy.dataset.key = `copy-${a.id}`;
+  copy.setAttribute("aria-label", `Copy the signing link for ${s.name}`);
+  const box = el("input", "ag-linkbox"); box.type = "text"; box.readOnly = true; box.value = s.link; box.hidden = true;
+  box.setAttribute("aria-label", `Signing link for ${s.name}`);
+  const done = el("span", "ag-copied"); done.setAttribute("role", "status");
+  copy.onclick = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(s.link);
+      done.textContent = "Link copied.";
+    } catch {
+      box.hidden = false; box.focus(); box.select();
+      done.textContent = "Copy the link from the box (Ctrl+C, or long-press on a phone).";
+    }
+  };
+  wrap.append(copy, done, box, el("p", "ag-hint", `Send this link to ${s.name} yourself, by email or text. It works for 30 days, until ${dayOf(a.expires_at)}.`));
+  if (store.demoSign) {
+    const play = el("button", "btn btn-small btn-quiet", `Demo: sign as ${s.name}`); play.type = "button";
+    play.onclick = async () => {
+      try { const b = await store.demoSign(a.id); replace(b, b.status === "completed" ? `dl-${b.id}` : `copy-${b.id}`); say(b.status === "completed" ? `Everyone has signed ${b.title}.` : `${s.name} has signed (demo).`); }
+      catch (err) { say(err.message); }
+    };
+    wrap.append(play);
+  }
+  return wrap;
+}
+
+function voidForm(a, store, { done, cancel }) {
+  const f = el("form", "ag-void");
+  const id = `ag-void-${a.id}`;
+  const lab = el("label", null, "Why are you withdrawing it? The signers will see that it was withdrawn."); lab.htmlFor = id;
+  const ta = el("textarea"); ta.id = id; ta.rows = 2; ta.maxLength = 500; ta.required = true;
+  ta.placeholder = "For example: the rent was wrong, a new copy is being sent";
+  const yes = el("button", "btn btn-primary", "Withdraw it"); yes.type = "submit";
+  const no = el("button", "btn btn-quiet", "Keep it"); no.type = "button"; no.onclick = cancel;
+  const err = el("p", "ag-msg ag-err"); err.setAttribute("role", "alert");
+  const row = el("div", "ag-actions"); row.append(yes, no);
+  f.append(lab, ta, row, err);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const reason = ta.value.trim();
+    if (!reason) { err.textContent = "Say why, so the team knows later."; ta.focus(); return; }
+    yes.disabled = true; err.textContent = "";
+    try { done(await store.withdraw(a.id, reason)); }
+    catch (x) { err.textContent = x.message; yes.disabled = false; }
+  };
+  return f;
+}
+
+async function download(a, store, btn, msg) {
+  btn.disabled = true; msg.classList.remove("ag-err");
+  msg.textContent = "Making the signed PDF…";
+  try {
+    const [{ agreement, events }, bytes] = await Promise.all([store.detail(a.id), store.document(a.id)]);
+    const out = await buildSignedPdf(bytes, agreement, events);
+    const name = signedName(agreement.file_name || a.file_name);
+    const url = URL.createObjectURL(new Blob([out], { type: "application/pdf" }));
+    const link = el("a"); link.href = url; link.download = name; link.hidden = true;
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    msg.textContent = `Saved as "${name}" in your Downloads. Now save it in the job folder.`;
+    store.downloaded(a.id).catch(() => { /* the PDF is made; only the audit line was missed */ });
+  } catch (err) {
+    msg.textContent = err.message; msg.classList.add("ag-err");
+  }
+  btn.disabled = false;
+}
+
+// ---------------- "Send an agreement for signing" ----------------
+function sendForm(ref, store, { sent, cancel }) {
+  const f = el("form", "ag-form");
+  f.append(el("h4", null, "Send an agreement for signing"));
+  let file = null, rows = [{ name: "", role: "", email: "" }];
+
+  // what it is
+  const tId = `ag-title-${ref}`;
+  const tl = el("label", "ag-label", "What is it called? Signers see this."); tl.htmlFor = tId;
+  const title = el("input"); title.id = tId; title.type = "text"; title.maxLength = 150; title.required = true; title.autocomplete = "off";
+  title.placeholder = "For example: Farm business tenancy, Glebe Farm";
+  f.append(el("div", "ag-field", null)); f.lastChild.append(tl, title);
+
+  // the PDF: picker or drop
+  const pick = el("input"); pick.type = "file"; pick.accept = "application/pdf,.pdf"; pick.hidden = true; pick.id = `ag-file-${ref}`;
+  const drop = el("div", "ag-drop");
+  const choose = el("button", "btn btn-small", "Choose a PDF"); choose.type = "button";
+  choose.setAttribute("aria-describedby", `ag-file-help-${ref}`);
+  const fileLine = el("p", "ag-file");
+  const fileHelp = el("p", "ag-hint", "Or drop it here. One PDF, up to 10 MB."); fileHelp.id = `ag-file-help-${ref}`;
+  const fileErr = el("p", "ag-msg ag-err"); fileErr.setAttribute("role", "alert");
+  drop.append(choose, fileHelp, fileLine, pick);
+  const fileField = el("div", "ag-field");
+  fileField.append(el("span", "ag-label", "The PDF to sign"), drop, fileErr);
+  f.append(fileField);
+  const showFile = () => {
+    fileLine.replaceChildren();
+    if (!file) { choose.textContent = "Choose a PDF"; return; }
+    choose.textContent = "Choose a different PDF";
+    fileLine.append(el("strong", null, file.name), ` (${sizeOf(file.size)}) `);
+    const rm = el("button", "ag-textbtn", "Remove"); rm.type = "button";
+    rm.setAttribute("aria-label", `Remove ${file.name}`);
+    rm.onclick = () => { file = null; pick.value = ""; showFile(); choose.focus(); };
+    fileLine.append(rm);
+  };
+  const take = async (f0) => {
+    fileErr.textContent = "";
+    if (!f0) return;
+    const why = await badPdf(f0);
+    if (why) { fileErr.textContent = why; return; }
+    file = f0;
+    if (!title.value.trim()) title.value = f0.name.replace(/\.pdf$/i, "").slice(0, 150);
+    showFile();
+  };
+  choose.onclick = () => pick.click();
+  pick.onchange = () => take(pick.files[0]);
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("is-over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("is-over"));
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault(); drop.classList.remove("is-over");
+    const fs = [...(e.dataTransfer?.files || [])];
+    if (fs.length > 1) { fileErr.textContent = "Drop one PDF at a time."; return; }
+    take(fs[0]);
+  });
+
+  // who signs, in order
+  const fs = el("fieldset", "ag-signers-edit");
+  fs.append(el("legend", null, "Who signs, in order"), el("p", "ag-hint", "The first person signs first. The next person can sign only after them. Email is for your notes: nothing is emailed."));
+  const ol = el("ol", "ag-rows");
+  const add = el("button", "btn btn-small", "Add another signer"); add.type = "button";
+  fs.append(ol, add);
+  f.append(fs);
+  const drawRows = (focus) => {
+    ol.replaceChildren(...rows.map((r, i) => {
+      const li = el("li", "ag-row");
+      li.append(el("span", "ag-pos", String(i + 1)));
+      const field = (key, label, attrs) => {
+        const id = `ag-${ref}-${key}-${i}`;
+        const w = el("div", "ag-cell");
+        const l = el("label", "ag-label", label); l.htmlFor = id;
+        const inp = el("input"); inp.id = id; Object.assign(inp, attrs); inp.value = r[key];
+        inp.oninput = () => { r[key] = inp.value; };
+        w.append(l, inp); return w;
+      };
+      li.append(
+        field("name", `Signer ${i + 1}: name`, { type: "text", required: true, maxLength: 120, autocomplete: "off" }),
+        field("role", "Role (optional)", { type: "text", maxLength: 60, placeholder: i === 0 ? "For example: Landlord" : "", autocomplete: "off" }),
+        field("email", "Email (optional)", { type: "email", maxLength: 200, autocomplete: "off" }),
+      );
+      const tools = el("div", "ag-row-tools");
+      const mk = (label, aria, key, onClick, disabled) => {
+        const b = el("button", "ag-iconbtn", label); b.type = "button"; b.setAttribute("aria-label", aria); b.title = aria;
+        b.dataset.key = `${key}-${i}`; b.disabled = disabled; b.onclick = onClick; return b;
+      };
+      tools.append(
+        mk("↑", `Move signer ${i + 1} up`, "up", () => { [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; drawRows(i - 1 > 0 ? `up-${i - 1}` : `down-${i - 1}`); }, i === 0),
+        mk("↓", `Move signer ${i + 1} down`, "down", () => { [rows[i + 1], rows[i]] = [rows[i], rows[i + 1]]; drawRows(i + 1 < rows.length - 1 ? `down-${i + 1}` : `up-${i + 1}`); }, i === rows.length - 1),
+        mk("✕", `Remove signer ${i + 1}`, "rm", () => { rows.splice(i, 1); drawRows(rows.length ? `name-${Math.min(i, rows.length - 1)}` : null); }, rows.length === 1),
+      );
+      li.append(tools);
+      return li;
+    }));
+    add.hidden = rows.length >= MAX_SIGNERS;
+    if (focus?.startsWith("name-")) document.getElementById(`ag-${ref}-name-${focus.slice(5)}`)?.focus();
+    else if (focus) ol.querySelector(`[data-key="${focus}"]`)?.focus();
+  };
+  add.onclick = () => { if (rows.length < MAX_SIGNERS) { rows.push({ name: "", role: "", email: "" }); drawRows(`name-${rows.length - 1}`); } };
+  drawRows();
+
+  // send
+  const send = el("button", "btn btn-primary", "Send for signing"); send.type = "submit";
+  const back = el("button", "btn btn-quiet", "Cancel"); back.type = "button";
+  const msg = el("p", "ag-msg"); msg.setAttribute("role", "status");
+  const row = el("div", "ag-actions"); row.append(send, back);
+  f.append(row, msg);
+  const reset = () => { f.reset(); file = null; pick.value = ""; rows = [{ name: "", role: "", email: "" }]; showFile(); drawRows(); fileErr.textContent = ""; msg.textContent = ""; };
+  back.onclick = () => { reset(); cancel(); };
+
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    msg.classList.remove("ag-err"); msg.textContent = "";
+    if (!file) { fileErr.textContent = "Choose the PDF to be signed."; choose.focus(); return; }
+    const signers = rows.map((r) => ({ name: r.name.trim(), role: r.role.trim(), email: r.email.trim() }));
+    const blank = signers.findIndex((s) => !s.name);
+    if (blank >= 0) { document.getElementById(`ag-${ref}-name-${blank}`)?.focus(); msg.textContent = `Signer ${blank + 1} needs a name.`; msg.classList.add("ag-err"); return; }
+    const fd = new FormData();
+    fd.append("job", ref);
+    fd.append("title", title.value.trim());
+    fd.append("file", file, file.name);
+    fd.append("signers", JSON.stringify(signers.map((s) => ({ name: s.name, ...(s.role ? { role: s.role } : {}), ...(s.email ? { email: s.email } : {}) }))));
+    send.disabled = true; msg.textContent = "Sending…";
+    try { const a = await store.send(fd); reset(); sent(a); }
+    catch (err) { msg.textContent = err.message; msg.classList.add("ag-err"); }
+    send.disabled = false;
+  };
+  return f;
+}
+
+// why a file cannot be sent, or "" if it can
+async function badPdf(file) {
+  if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") return `"${file.name}" is not a PDF. Save it as a PDF first (in Word: File, Save As, PDF).`;
+  if (!file.size) return `"${file.name}" is empty.`;
+  if (file.size > MAX_BYTES) return `"${file.name}" is ${sizeOf(file.size)}. The most is 10 MB: save it again with a smaller file size.`;
+  try { if ((await file.slice(0, 5).text()) !== "%PDF-") return `"${file.name}" does not look like a real PDF. Save it as a PDF again and choose that.`; }
+  catch { return `"${file.name}" could not be read.`; }
+  return "";
+}

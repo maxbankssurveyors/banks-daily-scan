@@ -10,6 +10,11 @@
 //   GET  /api/jobs         every job's short row, for "All jobs"; /api/jobs/{ref} one job's card and notes
 //   POST /api/jobs/{ref}/notes   add a note to a job's context file {text}
 //   POST /api/tasks/{id}   {action, ...}: claim, unclaim, note, done, undone, snooze, pin, unpin, restore
+//   GET  /api/agreements   e-signing (desk/sign/README.md): ?job={ref} one job's, else those out or declined
+//   POST /api/agreements   send one for signing: form with job, title, file (the PDF), signers (JSON)
+//   GET  /api/agreements/{id}               one agreement, its signatures and its audit trail
+//   GET  /api/agreements/{id}/document.pdf  the original PDF
+//   POST /api/agreements/{id}/void          withdraw it {reason}; /downloaded notes that the signed PDF was saved
 //   anything else          the page's files; "/" and "/index.html" are switched to live mode
 //
 // Everything but sign-in needs a signed session cookie, and the person must still be on the STAFF list.
@@ -115,6 +120,7 @@ async function handle(request, env) {
     if (request.method !== "POST") throw new HttpError(405, "Use POST to change a task.");
     return changeTask(request, env, me, path.slice("/api/tasks/".length));
   }
+  if (path === "/api/agreements" || path.startsWith("/api/agreements/")) return agreements(request, env, me, url);
   throw new HttpError(404, "There is nothing at that address.");
 }
 
@@ -629,7 +635,17 @@ async function changeTask(request, env, me, rawId) {
 
 // Reads at most MAX_BODY bytes, whatever Content-Length says (or if it is missing), then stops.
 async function readBody(request, max = MAX_BODY) {
-  const tooBig = () => new HttpError(413, "That change is too big to save.");
+  const buf = await readBytes(request, max, "That change is too big to save.");
+  let body;
+  try { body = JSON.parse(utf8(buf)); } catch { throw new HttpError(400, "That change could not be read."); }
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "That change could not be read.");
+  return body;
+}
+
+// The request's bytes, at most `max` of them: refused at once if Content-Length says more, and reading
+// stops as soon as it passes `max` (Content-Length can be missing or wrong).
+async function readBytes(request, max, tooBigText) {
+  const tooBig = () => new HttpError(413, tooBigText);
   if (Number(request.headers.get("Content-Length")) > max) throw tooBig();
   const chunks = [];
   let size = 0;
@@ -646,10 +662,7 @@ async function readBody(request, max = MAX_BODY) {
   const buf = new Uint8Array(size);
   let at = 0;
   for (const c of chunks) { buf.set(c, at); at += c.byteLength; }
-  let body;
-  try { body = JSON.parse(utf8(buf)); } catch { throw new HttpError(400, "That change could not be read."); }
-  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "That change could not be read.");
-  return body;
+  return buf;
 }
 
 const isDay = (s) => {
@@ -743,6 +756,230 @@ function restoreFields(body, env) {
   };
   const keys = Object.keys(same).filter((k) => Object.prototype.hasOwnProperty.call(want, k));
   return { fields: out, expect: (s) => keys.every((k) => same[k](s, want[k])) };
+}
+
+// ---------------------------------------------------------------- /api/agreements (e-signing)
+// The staff side of e-signing; desk/sign/README.md is the whole contract. Agreements ("envelopes"), their
+// signers and the audit trail are in D1 (DB, desk/sign/schema.sql); each original PDF is in KV (FILES) as
+// "pdf:{id}" and is never changed. Signers sign on the sign Worker at SIGN_ORIGIN; this Worker only makes
+// their private links. It never reads inside a PDF (the free plan allows 10 ms of CPU a request): the job
+// page builds the signed copy in the browser. Who did it always comes from the sign-in.
+// Without DB, FILES or LINK_KEY these addresses answer 503 and the rest of the board carries on.
+const SIGN_SITE = "https://sign.banks-surveyors.co.uk";   // env.SIGN_ORIGIN overrides it (tests)
+const NO_SIGNING = "E-signing is not set up yet. Ask Maxwell.";
+const NO_AGREEMENT = "There is no agreement at that address.";
+const MAX_PDF = 10 * 1024 * 1024;
+const MAX_UPLOAD = 11 * 1024 * 1024;   // the PDF plus the rest of the form
+const MAX_SIGNERS = 10;
+const LINK_DAYS = 30;                  // links stop working 30 days after sending
+const LIST_MAX = 200;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Every signers column but `signature`, which only GET /api/agreements/{id} sends (it can be 200 KB each).
+const SIGNER_COLS = "envelope_id, position, name, email, role, status, viewed_at, signed_at, typed_name, ip, user_agent, country, decline_reason";
+
+const mediaType = (request) => (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+const staffIp = (request) => request.headers.get("CF-Connecting-IP") || null;
+const addEvent = (env, id, at, who, what, ip) => env.DB.prepare(
+  "INSERT INTO events (envelope_id, at, who, what, ip) VALUES (?, ?, ?, ?, ?)").bind(id, at, who, what, ip);
+
+async function agreements(request, env, me, url) {
+  if (!env.DB || !env.FILES || !env.LINK_KEY || String(env.LINK_KEY).length < 32) {
+    console.error("desk worker: e-signing not set up: needs DB, FILES and LINK_KEY (at least 32 characters)");
+    throw new HttpError(503, NO_SIGNING);
+  }
+  const rest = url.pathname.slice("/api/agreements".length);   // "", "/{id}", "/{id}/void", ...
+  if (!rest) {
+    if (request.method === "GET") return listAgreements(env, url);
+    if (request.method === "POST") return createAgreement(request, env, me);
+    throw new HttpError(405, "Use GET to read agreements, or POST to send one.");
+  }
+  const m = /^\/([^/]+)(?:\/(document\.pdf|void|downloaded))?$/.exec(rest);
+  if (!m || !UUID.test(m[1])) throw new HttpError(404, NO_AGREEMENT);
+  const [, id, what] = m;
+  if (!what || what === "document.pdf") {
+    if (request.method !== "GET") throw new HttpError(405, "Use GET to read an agreement.");
+    return what ? agreementPdf(env, id) : readAgreement(env, id);
+  }
+  if (request.method !== "POST") throw new HttpError(405, "Use POST to change an agreement.");
+  return what === "void" ? voidAgreement(request, env, me, id) : downloadedAgreement(request, env, me, id);
+}
+
+// A signer's private link: {SIGN_ORIGIN}/s/{id}/{position}/{mac}, mac = base64url(HMAC-SHA256(LINK_KEY,
+// "{id}/{position}")) cut to 32 characters. Nothing about it is stored; the sign Worker checks it the same way.
+let linkHmac = { raw: null, key: null };
+async function signerLink(env, id, position) {
+  if (linkHmac.raw !== env.LINK_KEY) {
+    linkHmac = { raw: env.LINK_KEY, key: await crypto.subtle.importKey("raw", enc(env.LINK_KEY),
+      { name: "HMAC", hash: "SHA-256" }, false, ["sign"]) };
+  }
+  const mac = toB64url(await crypto.subtle.sign("HMAC", linkHmac.key, enc(`${id}/${position}`))).slice(0, 32);
+  return `${String(env.SIGN_ORIGIN || SIGN_SITE).replace(/\/+$/, "")}/s/${id}/${position}/${mac}`;
+}
+
+// envelopes rows + their signers rows -> the Envelope shape: each envelope with `expired` and its signers in
+// order, each signer with `turn` (the first one still waiting, while the agreement is out and in date) and
+// `link` (while they are waiting and the agreement is out and in date; otherwise null).
+async function envelopes(env, rows, signerRows) {
+  const by = new Map(rows.map((r) => [r.id, []]));
+  for (const s of signerRows) by.get(s.envelope_id)?.push(s);
+  const now = Date.now();
+  return Promise.all(rows.map(async (e) => {
+    const expired = !(Date.parse(e.expires_at) >= now);
+    const open = e.status === "out" && !expired;
+    const list = by.get(e.id).sort((a, b) => a.position - b.position);
+    const next = open ? list.find((s) => s.status === "waiting") : null;
+    const signers = await Promise.all(list.map(async (s) => ({ ...s, turn: s === next,
+      link: open && s.status === "waiting" ? await signerLink(env, e.id, s.position) : null })));
+    return { ...e, expired, signers };
+  }));
+}
+
+// One agreement in the Envelope shape (with `signature` when `full`), or 404.
+async function oneAgreement(env, id, full = false) {
+  const row = await env.DB.prepare("SELECT * FROM envelopes WHERE id = ?").bind(id).first();
+  if (!row) throw new HttpError(404, NO_AGREEMENT);
+  const { results } = await env.DB.prepare(`SELECT ${full ? "*" : SIGNER_COLS} FROM signers WHERE envelope_id = ? ORDER BY position`).bind(id).all();
+  return (await envelopes(env, [row], results))[0];
+}
+
+// GET /api/agreements?job={ref}: that job's, newest first. Without ?job: every one out or declined (the ones
+// staff still need to act on), newest first, at most 200. Two queries, whatever the number of agreements.
+async function listAgreements(env, url) {
+  let where = "status IN ('out', 'declined')", args = [];
+  if (url.searchParams.has("job")) {
+    const job = url.searchParams.get("job").trim();
+    if (!job || job.length > 40) throw new HttpError(400, "That job reference is not valid.");
+    where = "job_ref = ?"; args = [job];
+  }
+  const pick = `FROM envelopes WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ${LIST_MAX}`;
+  const [rows, signers] = await Promise.all([
+    env.DB.prepare(`SELECT * ${pick}`).bind(...args).all(),
+    env.DB.prepare(`SELECT ${SIGNER_COLS} FROM signers WHERE envelope_id IN (SELECT id ${pick}) ORDER BY envelope_id, position`).bind(...args).all(),
+  ]);
+  return json({ agreements: await envelopes(env, rows.results, signers.results) });
+}
+
+// GET /api/agreements/{id}: the agreement with each signature, and its audit trail in order.
+async function readAgreement(env, id) {
+  const agreement = await oneAgreement(env, id, true);
+  const { results } = await env.DB.prepare("SELECT at, who, what, ip FROM events WHERE envelope_id = ? ORDER BY id").bind(id).all();
+  return json({ agreement, events: results });
+}
+
+// GET /api/agreements/{id}/document.pdf: the original PDF, exactly as uploaded, as a download.
+async function agreementPdf(env, id) {
+  const row = await env.DB.prepare("SELECT file_name FROM envelopes WHERE id = ?").bind(id).first();
+  if (!row) throw new HttpError(404, NO_AGREEMENT);
+  const pdf = await env.FILES.get(`pdf:${id}`, "arrayBuffer");
+  if (!pdf) {
+    console.error(`desk worker: agreement ${id} has no PDF in FILES`);
+    throw new HttpError(503, "The agreement's PDF could not be found just now. Try again in a minute, or ask Maxwell.");
+  }
+  // A plain ASCII name only, so nothing in the uploaded name can break the header.
+  const base = String(row.file_name || "").replace(/\.pdf$/i, "").replace(/[^A-Za-z0-9 ._-]+/g, "_")
+    .replace(/^[ ._]+|[ ._]+$/g, "").slice(0, 100) || "agreement";
+  return new Response(pdf, { headers: { "Content-Type": "application/pdf",
+    "Content-Disposition": `attachment; filename="${base}.pdf"`, "Cache-Control": "private, no-store" } });
+}
+
+// POST /api/agreements: a multipart form with job, title, file (the PDF) and signers (JSON
+// [{name, email?, role?}] in signing order). The PDF goes into KV first, then the agreement, its signers and
+// the "created" event go into D1 in one batch, so an agreement never points at a missing PDF.
+async function createAgreement(request, env, me) {
+  if (mediaType(request) !== "multipart/form-data") throw new HttpError(415, "Send the agreement as a form with the PDF in it.");
+  const bytes = await readBytes(request, MAX_UPLOAD, "That PDF is too big. An agreement can be up to 10 MB.");
+  let form;
+  try { form = await new Response(bytes, { headers: { "Content-Type": request.headers.get("Content-Type") } }).formData(); }
+  catch { throw new HttpError(400, "That form could not be read."); }
+  const text = (k) => { const v = form.get(k); return typeof v === "string" ? v.trim() : ""; };
+  const job = text("job"), title = text("title");
+  if (!job || job.length > 40) throw new HttpError(400, "Say which job the agreement is for.");
+  if (!title || title.length > 150) throw new HttpError(400, "Give the agreement a title, up to 150 characters.");
+  const signers = readSigners(form.get("signers"));
+  const file = form.get("file");
+  if (!file || typeof file === "string" || typeof file.arrayBuffer !== "function") throw new HttpError(400, "Attach the agreement as a PDF.");
+  if (file.size > MAX_PDF) throw new HttpError(413, "That PDF is too big. An agreement can be up to 10 MB.");
+  const pdf = new Uint8Array(await file.arrayBuffer());
+  if (pdf.length < 5 || utf8(pdf.subarray(0, 5)) !== "%PDF-") throw new HttpError(400, "That file is not a PDF. Save it as a PDF and try again.");
+  const fileName = String(file.name || "").replace(/[\x00-\x1f\x7f]/g, "").split(/[\\/]/).pop().trim().slice(0, 200) || "agreement.pdf";
+
+  const id = crypto.randomUUID();
+  const sha256 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", pdf))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const now = new Date(), at = now.toISOString();
+  const expires = new Date(now.getTime() + LINK_DAYS * 864e5).toISOString();
+  await env.FILES.put(`pdf:${id}`, pdf);
+  try {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO envelopes (id, job_ref, title, file_name, file_sha256, file_size, status, created_by, created_at, expires_at) "
+        + "VALUES (?, ?, ?, ?, ?, ?, 'out', ?, ?, ?)").bind(id, job, title, fileName, sha256, pdf.length, me, at, expires),
+      ...signers.map((s) => env.DB.prepare("INSERT INTO signers (envelope_id, position, name, email, role, status) VALUES (?, ?, ?, ?, ?, 'waiting')")
+        .bind(id, s.position, s.name, s.email, s.role)),
+      addEvent(env, id, at, me, "created", staffIp(request)),
+    ]);
+  } catch (err) {
+    await env.FILES.delete(`pdf:${id}`).catch(() => {});   // nothing points at it: do not keep it
+    throw err;
+  }
+  return json({ agreement: await oneAgreement(env, id) }, 201);
+}
+
+// The signers field -> [{position, name, email, role}] in signing order, or a 400 that says which one is wrong.
+function readSigners(raw) {
+  const bad = (t) => new HttpError(400, t);
+  let list;
+  try { list = JSON.parse(typeof raw === "string" ? raw : ""); } catch { throw bad("The signers could not be read."); }
+  if (!Array.isArray(list) || !list.length) throw bad("Add at least one signer.");
+  if (list.length > MAX_SIGNERS) throw bad(`An agreement can have up to ${MAX_SIGNERS} signers.`);
+  return list.map((s, i) => {
+    const n = i + 1;
+    if (!obj(s)) throw bad(`Signer ${n} could not be read.`);
+    const field = (v) => (v == null ? "" : typeof v === "string" ? v.trim() : null);   // null: not text
+    const name = field(s.name), email = field(s.email), role = field(s.role);
+    if (!name || name.length > 120) throw bad(`Give signer ${n} a name, up to 120 characters.`);
+    if (email === null || email.length > 200 || (email && !EMAIL.test(email))) throw bad(`Signer ${n}'s email does not look right.`);
+    if (role === null || role.length > 60) throw bad(`Signer ${n}'s role can be up to 60 characters.`);
+    return { position: n, name, email: email || null, role: role || null };
+  });
+}
+
+// POST /api/agreements/{id}/void {reason}: withdraw an agreement that is out or declined. The update only
+// counts if it is still out or declined at that moment (a signer may have just finished), and the "voided"
+// event is added in the same batch only when the update happened.
+async function voidAgreement(request, env, me, id) {
+  if (mediaType(request) !== "application/json") throw new HttpError(415, "Send the change as JSON.");
+  const body = await readBody(request);
+  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+  if (!reason) throw new HttpError(400, "Say why the agreement is being withdrawn.");
+  if (reason.length > 500) throw new HttpError(400, "Keep the reason under 500 characters.");
+  const row = await env.DB.prepare("SELECT status FROM envelopes WHERE id = ?").bind(id).first();
+  if (!row) throw new HttpError(404, NO_AGREEMENT);
+  const CHANGED = "This agreement changed just now. Reload and try again.";
+  if (!["out", "declined"].includes(row.status)) {
+    throw new HttpError(409, row.status === "completed" ? "This agreement has been signed by everyone, so it cannot be withdrawn."
+      : row.status === "voided" ? "This agreement has already been withdrawn." : CHANGED);
+  }
+  const at = new Date().toISOString();
+  const [done] = await env.DB.batch([
+    env.DB.prepare("UPDATE envelopes SET status = 'voided', voided_by = ?, voided_at = ?, void_reason = ? WHERE id = ? AND status IN ('out', 'declined')")
+      .bind(me, at, reason, id),
+    env.DB.prepare("INSERT INTO events (envelope_id, at, who, what, ip) SELECT ?, ?, ?, 'voided', ? "
+      + "WHERE EXISTS (SELECT 1 FROM envelopes WHERE id = ? AND status = 'voided' AND voided_at = ? AND voided_by = ?)")
+      .bind(id, at, me, staffIp(request), id, at, me),
+  ]);
+  if (!done?.meta?.changes) throw new HttpError(409, CHANGED);
+  return json({ agreement: await oneAgreement(env, id) });
+}
+
+// POST /api/agreements/{id}/downloaded {}: staff saved the signed PDF; noted in the audit trail.
+async function downloadedAgreement(request, env, me, id) {
+  if (mediaType(request) !== "application/json") throw new HttpError(415, "Send the change as JSON.");
+  await readBody(request);
+  const row = await env.DB.prepare("SELECT status FROM envelopes WHERE id = ?").bind(id).first();
+  if (!row) throw new HttpError(404, NO_AGREEMENT);
+  if (row.status !== "completed") throw new HttpError(409, "Only an agreement signed by everyone can be saved as signed.");
+  await addEvent(env, id, new Date().toISOString(), me, "downloaded", staffIp(request)).run();
+  return json({ ok: true });
 }
 
 // ---------------------------------------------------------------- the page's files

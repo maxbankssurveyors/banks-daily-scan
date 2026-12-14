@@ -7,6 +7,7 @@
 import { icon } from "./icons.js";
 import { renderPack, packProgress, drafting } from "./pack.js";
 import { renderJobs, renderJob } from "./jobs.js";
+import { agreementStore } from "./agreements.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 // The Worker sets the meta tag when it serves the page, and then ?api= is ignored. Otherwise ?api= is only for
@@ -21,6 +22,7 @@ const els = new Map();   // task id -> card <li>, reused so focus survives a ref
 
 // ---------------- data ----------------
 const store = API ? liveStore() : demoStore();
+const agreements = agreementStore(API, () => state.me);   // e-signing on each job's page (agreements.js)
 
 function demoStore() {
   const key = (b) => `banks-board-demo-${b.date}`;
@@ -487,6 +489,7 @@ async function drawJobs() {
     tasks: state.board.tasks.filter((t) => t.job_ref === r["Job ref"] && !t.done),
     notes: r._notes || [],
     addNote: (text) => store.addNote(r["Job ref"], text),
+    agreements,
   });
 }
 

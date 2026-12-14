@@ -14,6 +14,9 @@
 #                  Make one with `openssl rand -base64 32`, or in PowerShell:
 #                  [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
 #                  Changing it signs everyone out.
+#   LINK_KEY       at least 32 random characters, the key for signers' private links (e-signing). It must be the
+#                  same value as the sign Worker's LINK_KEY (desk/sign). Made the same way as SESSION_KEY.
+#                  Changing it breaks every link already sent.
 #
 # In Entra (App registrations > the app > Authentication), add the Web redirect URI
 #   https://board.banks-surveyors.co.uk/auth/callback
@@ -37,3 +40,18 @@ run_worker_first = true   # every request, the page and its files too, passes th
 # They must be ids: the app can only reach the one List, so it cannot look the site up by its path.
 SITE_ID = "bankssurveyors.sharepoint.com,ec348c44-e4c6-40a0-866a-669b177568f8,9706c6b0-4904-4551-8c40-cd0296e68f7c"
 LIST_ID = "4973de74-2165-49e1-b672-889f185baf7b"
+# E-signing (desk/sign/README.md): where signers' links point. Tests override it.
+SIGN_ORIGIN = "https://sign.banks-surveyors.co.uk"
+
+# E-signing storage, shared with the sign Worker: agreements, signers and the audit trail in D1
+# (desk/sign/schema.sql), the PDFs in KV. Both are on the free plan. Fill in the ids once Maxwell OKs creating
+# them (`wrangler d1 create banks-sign`, `wrangler kv namespace create FILES`); a deploy fails until then.
+# Without LINK_KEY, /api/agreements answers 503 "E-signing is not set up yet" and the rest of the board works.
+[[d1_databases]]
+binding = "DB"
+database_name = "banks-sign"
+database_id = "REPLACE_WITH_D1_ID"
+
+[[kv_namespaces]]
+binding = "FILES"
+id = "REPLACE_WITH_KV_ID"

@@ -4,6 +4,7 @@
 // Run from the repo folder: node desk/worker/test.mjs
 import { readFileSync } from "node:fs";
 import { webcrypto as crypto, createHmac, createHash } from "node:crypto";
+import { fakeD1, fakeKV } from "../sign/fakes.mjs";
 
 const HERE = new URL(".", import.meta.url);
 let ok = true;
@@ -543,6 +544,190 @@ check("pack for an unknown report: 404; odd address: 400", (await rp("C7-1|class
   && (await rp("../x", { action: "pack", pack_state: {} })).status === 400);
 check("pack too big: 413", (await rp("C5-1|class_q", { action: "pack", pack_state: { answers: { a: { answer: "x".repeat(70000) } } } })).status === 413);
 check("report items cannot be changed as tasks", (await call("/api/tasks/_report%7CC5-1%7Cclass_q", { method: "POST", body: { action: "claim" }, w: worker })).status === 400);
+
+// ---------------------------------------------------------------- agreements (e-signing, desk/sign/README.md)
+const NO_SIGNING = "E-signing is not set up yet. Ask Maxwell.";
+r = await call("/api/agreements", { w: worker });
+check("e-signing without DB, FILES, LINK_KEY: 503 with the plain message", r.status === 503 && r.json?.error === NO_SIGNING
+  && (await call("/api/agreements/00000000-0000-4000-8000-000000000000", { w: worker })).status === 503);
+check("e-signing not set up: the rest of the board still works", (await call("/api/board", { w: worker })).status === 200
+  && (await call("/", { w: worker })).status === 200);
+env.DB = fakeD1(); env.FILES = fakeKV(); env.LINK_KEY = "short";
+check("LINK_KEY under 32 characters: still 503", (await call("/api/agreements", { w: worker })).status === 503);
+const LINK_KEY = "link-key-for-tests-".repeat(3), SIGN = "https://sign.example.test";
+env.LINK_KEY = LINK_KEY; env.SIGN_ORIGIN = SIGN;
+const sql = env.DB.sqlite;
+const rows = (q, ...a) => sql.prepare(q).all(...a);
+
+const PDF = new TextEncoder().encode("%PDF-1.7\n1 0 obj << >> endobj\n%%EOF\n" + "x".repeat(2000));
+const SIGNERS = [{ name: "Lyn Landlord", email: "lyn@example.test", role: "Landlord" }, { name: "Tom Tenant", role: "Tenant" },
+  { name: "Ann", email: "", role: "For Banks" }];
+function agreementForm({ job = "C12-3", title = "Farm business tenancy, Glebe Farm", file = PDF, name = "FBT Glebe Farm.pdf", signers = SIGNERS } = {}) {
+  const f = new FormData();
+  if (job != null) f.set("job", job);
+  if (title != null) f.set("title", title);
+  if (file != null) f.set("file", new Blob([file], { type: "application/pdf" }), name);
+  if (signers != null) f.set("signers", typeof signers === "string" ? signers : JSON.stringify(signers));
+  return f;
+}
+const send = (opts = {}, extra = {}) => call("/api/agreements", { method: "POST", raw: agreementForm(opts), type: null, w: worker, ...extra });
+const mac = (id, pos) => createHmac("sha256", LINK_KEY).update(`${id}/${pos}`).digest("base64url").slice(0, 32);
+const counts = () => `${rows("SELECT COUNT(*) AS n FROM envelopes")[0].n}/${env.FILES.map.size}`;
+
+r = await send();
+const A = r.json?.agreement, AID = A?.id;
+check("upload: 201 with the Envelope", r.status === 201 && /^[0-9a-f-]{36}$/.test(AID) && A.status === "out" && A.job_ref === "C12-3"
+  && A.title === "Farm business tenancy, Glebe Farm" && A.file_name === "FBT Glebe Farm.pdf" && A.file_size === PDF.length
+  && A.created_by === "Ann" && A.expired === false && A.completed_at === null && A.voided_by === null);
+check("upload: SHA-256 of the exact bytes", A?.file_sha256 === createHash("sha256").update(PDF).digest("hex"));
+check("upload: KV holds the PDF bytes as pdf:{id}", Buffer.from(env.FILES.map.get(`pdf:${AID}`) || []).equals(Buffer.from(PDF)));
+check("upload: links last 30 days", Math.abs(Date.parse(A?.expires_at) - Date.parse(A?.created_at) - 30 * 864e5) < 1000);
+const dbSigners = rows("SELECT * FROM signers WHERE envelope_id = ? ORDER BY position", AID);
+check("upload: signers stored in order, waiting; empty email stored as null", dbSigners.length === 3
+  && dbSigners.map((s) => s.name).join("|") === "Lyn Landlord|Tom Tenant|Ann" && dbSigners.every((s) => s.status === "waiting")
+  && dbSigners[0].email === "lyn@example.test" && dbSigners[1].email === null && dbSigners[2].email === null && dbSigners[1].role === "Tenant");
+const ev = rows("SELECT * FROM events WHERE envelope_id = ?", AID);
+check("upload: a 'created' event by the signed-in person", ev.length === 1 && ev[0].what === "created" && ev[0].who === "Ann");
+const linkRe = (pos) => new RegExp(`^${SIGN}/s/${AID}/${pos}/[A-Za-z0-9_-]{32}$`);
+check("upload: every waiting signer has a link in the agreed format", A?.signers.length === 3 && A.signers.every((s) => linkRe(s.position).test(s.link)));
+check("upload: each link's mac is HMAC-SHA256(LINK_KEY, id/position), base64url, 32 characters",
+  A?.signers.every((s) => s.link.endsWith(`/${mac(AID, s.position)}`)) && A.signers[0].link !== A.signers[1].link);
+check("upload: only signer 1's turn", JSON.stringify(A?.signers.map((s) => s.turn)) === "[true,false,false]");
+check("upload: signers carry no signature column", A?.signers.every((s) => !("signature" in s)));
+
+const before = counts();
+check("not a PDF: 400, nothing stored", (await send({ file: new TextEncoder().encode("hello, not a pdf"), name: "x.pdf" })).status === 400 && counts() === before);
+check("no file: 400", (await send({ file: null })).status === 400);
+const eleven = Array.from({ length: 11 }, (_, i) => ({ name: `Signer ${i + 1}` }));
+check("11 signers: 400; no signers: 400", (await send({ signers: eleven })).status === 400 && (await send({ signers: [] })).status === 400
+  && (await send({ signers: "not json" })).status === 400 && (await send({ signers: null })).status === 400);
+check("a bad email: 400", (await send({ signers: [{ name: "Lyn", email: "lyn at example" }] })).status === 400
+  && (await send({ signers: [{ name: "Lyn", email: `${"a".repeat(200)}@x.test` }] })).status === 400);
+check("signer without a name, name over 120, role over 60: 400", (await send({ signers: [{ email: "a@b.test" }] })).status === 400
+  && (await send({ signers: [{ name: "n".repeat(121) }] })).status === 400 && (await send({ signers: [{ name: "Lyn", role: "r".repeat(61) }] })).status === 400);
+check("no job, job over 40, no title, title over 150: 400", (await send({ job: "" })).status === 400 && (await send({ job: "j".repeat(41) })).status === 400
+  && (await send({ title: null })).status === 400 && (await send({ title: "t".repeat(151) })).status === 400);
+const big = new Uint8Array(10 * 1024 * 1024 + 1).fill(32); big.set(new TextEncoder().encode("%PDF-"));
+check("PDF over 10 MB: 413", (await send({ file: big })).status === 413);
+check("not a form: 415", (await call("/api/agreements", { method: "POST", body: { job: "C12-3" }, w: worker })).status === 415);
+pulls = 0;
+const flood = new ReadableStream({ pull(c) { if (++pulls > 40) c.close(); else c.enqueue(new Uint8Array(1024 * 1024).fill(32)); } });
+const flooded = await worker.fetch(new Request(`${ORIGIN}/api/agreements`, { method: "POST", body: flood, duplex: "half",
+  headers: { "Content-Type": "multipart/form-data; boundary=x", Cookie: `__Host-board_session=${ANN}` } }), env);
+check("upload over 11 MB with no Content-Length: 413, stops reading", flooded.status === 413 && pulls <= 13);
+check("nothing stored by the refused uploads", counts() === before);
+
+check("signed out: 401", (await send({}, { session: null })).status === 401 && (await call("/api/agreements", { session: null, w: worker })).status === 401);
+env.STAFF = JSON.stringify({ "ann@example.test": "Ann", "bob@example.test": "Bob" });
+check("not on STAFF: 403", (await send({}, { session: CARA })).status === 403 && (await call(`/api/agreements/${AID}`, { session: CARA, w: worker })).status === 403);
+env.STAFF = JSON.stringify(STAFF);
+check("upload from another site: 403, nothing stored", (await send({}, { origin: "https://evil.example" })).status === 403 && counts() === before);
+check("void from another site: 403", (await call(`/api/agreements/${AID}/void`, { method: "POST", body: { reason: "x" }, origin: "https://evil.example", w: worker })).status === 403);
+
+// list: one job's (newest first), or everything out or declined
+const B = (await send({ title: "Licence, Glebe Farm", signers: [{ name: "Lyn Landlord" }] })).json?.agreement;
+const C = (await send({ job: "C99-1", title: "Other job", signers: [{ name: "Ola" }] })).json?.agreement;
+const D = (await send({ job: "C99-1", title: "Done one", signers: [{ name: "Pat" }] })).json?.agreement;
+sql.prepare("UPDATE envelopes SET status = 'completed', completed_at = ? WHERE id = ?").run(new Date().toISOString(), D.id);
+sql.prepare("UPDATE signers SET status = 'signed', signed_at = ?, typed_name = 'Pat', signature = 'data:image/png;base64,AAAA' WHERE envelope_id = ?").run(new Date().toISOString(), D.id);
+r = await call("/api/agreements?job=C12-3", { w: worker });
+check("list by job: that job's only, newest first, with signers", r.status === 200
+  && JSON.stringify(r.json?.agreements.map((a) => a.id)) === JSON.stringify([B.id, AID])
+  && r.json.agreements[1].signers.length === 3 && r.json.agreements[0].signers.length === 1);
+r = await call("/api/agreements?job=C99-1", { w: worker });
+check("list by job includes completed ones", JSON.stringify(r.json?.agreements.map((a) => a.id)) === JSON.stringify([D.id, C.id])
+  && r.json.agreements[0].signers.every((s) => !("signature" in s) && s.link === null && s.turn === false));
+r = await call("/api/agreements", { w: worker });
+check("default list: out or declined only, newest first", r.status === 200
+  && JSON.stringify(r.json?.agreements.map((a) => a.id)) === JSON.stringify([C.id, B.id, AID]));
+check("list: an empty job ref is refused", (await call("/api/agreements?job=", { w: worker })).status === 400);
+
+// one agreement: signatures and the audit trail
+sql.prepare("UPDATE signers SET status = 'signed', signed_at = ?, typed_name = 'Lyn Landlord', signature = 'data:image/png;base64,SIG1', ip = '203.0.113.9' WHERE envelope_id = ? AND position = 1").run(new Date().toISOString(), AID);
+sql.prepare("INSERT INTO events (envelope_id, at, who, what, ip) VALUES (?, ?, 'Lyn Landlord', 'signed', '203.0.113.9')").run(AID, new Date().toISOString());
+r = await call(`/api/agreements/${AID}`, { w: worker });
+const s1 = r.json?.agreement?.signers[0], s2 = r.json?.agreement?.signers[1];
+check("detail: signers include signature", r.status === 200 && s1?.signature === "data:image/png;base64,SIG1" && "signature" in s2 && s2.signature === null);
+check("detail: events in order, {at, who, what, ip}", JSON.stringify(r.json?.events.map((e) => e.what)) === '["created","signed"]'
+  && r.json.events[1].ip === "203.0.113.9" && Object.keys(r.json.events[0]).sort().join() === "at,ip,what,who");
+check("after signer 1 signs: turn moves to 2, signer 1 has no link", s1?.turn === false && s1?.link === null
+  && s2?.turn === true && linkRe(2).test(s2?.link) && r.json.agreement.signers[2].turn === false && linkRe(3).test(r.json.agreement.signers[2].link));
+check("detail: unknown or odd id 404", (await call("/api/agreements/00000000-0000-4000-8000-000000000000", { w: worker })).status === 404
+  && (await call("/api/agreements/not-a-uuid", { w: worker })).status === 404 && (await call(`/api/agreements/${AID}/nope`, { w: worker })).status === 404);
+check("wrong methods: 405", (await call("/api/agreements", { method: "DELETE", w: worker })).status === 405
+  && (await call(`/api/agreements/${AID}`, { method: "POST", body: {}, w: worker })).status === 405
+  && (await call(`/api/agreements/${AID}/void`, { w: worker })).status === 405);
+
+// the original PDF
+r = await worker.fetch(new Request(`${ORIGIN}/api/agreements/${AID}/document.pdf`, { headers: { Cookie: `__Host-board_session=${ANN}` } }), env);
+const got = Buffer.from(await r.arrayBuffer());
+check("document.pdf: the exact bytes, application/pdf, as an attachment with a safe name", r.status === 200 && got.equals(Buffer.from(PDF))
+  && r.headers.get("content-type") === "application/pdf" && r.headers.get("content-disposition") === 'attachment; filename="FBT Glebe Farm.pdf"'
+  && r.headers.get("x-content-type-options") === "nosniff");
+const E = (await send({ name: "bad\"name;\r\n../é.pdf", signers: [{ name: "Q" }] })).json?.agreement;
+r = await worker.fetch(new Request(`${ORIGIN}/api/agreements/${E.id}/document.pdf`, { headers: { Cookie: `__Host-board_session=${ANN}` } }), env);
+check("document.pdf: odd file names made safe", /^attachment; filename="[A-Za-z0-9 ._-]+\.pdf"$/.test(r.headers.get("content-disposition") || ""));
+env.FILES.map.delete(`pdf:${E.id}`);
+check("document.pdf missing from KV: 503", (await call(`/api/agreements/${E.id}/document.pdf`, { w: worker })).status === 503);
+
+// void
+const voidIt = (id, body) => call(`/api/agreements/${id}/void`, { method: "POST", body, w: worker });
+check("void needs a reason, up to 500", (await voidIt(B.id, {})).status === 400 && (await voidIt(B.id, { reason: "  " })).status === 400
+  && (await voidIt(B.id, { reason: "r".repeat(501) })).status === 400);
+r = await voidIt(B.id, { reason: "Wrong rent figure", by: "Mallory" });
+check("void: out -> voided, by the sign-in, links gone", r.status === 200 && r.json?.agreement.status === "voided"
+  && r.json.agreement.voided_by === "Ann" && r.json.agreement.void_reason === "Wrong rent figure" && r.json.agreement.voided_at
+  && r.json.agreement.signers.every((s) => s.link === null && s.turn === false));
+check("void: a 'voided' event", rows("SELECT who FROM events WHERE envelope_id = ? AND what = 'voided'", B.id).map((e) => e.who).join() === "Ann");
+check("void twice: 409", (await voidIt(B.id, { reason: "again" })).status === 409);
+check("void a completed agreement: 409, unchanged", (await voidIt(D.id, { reason: "no" })).status === 409
+  && rows("SELECT status FROM envelopes WHERE id = ?", D.id)[0].status === "completed");
+sql.prepare("UPDATE envelopes SET status = 'declined' WHERE id = ?").run(C.id);
+check("void a declined agreement: allowed", (await voidIt(C.id, { reason: "Tenant declined; sending a new one" })).json?.agreement?.status === "voided");
+check("void an unknown agreement: 404", (await voidIt("00000000-0000-4000-8000-000000000000", { reason: "x" })).status === 404);
+check("default list leaves voided ones out", JSON.stringify((await call("/api/agreements", { w: worker })).json?.agreements.map((a) => a.id)) === JSON.stringify([E.id, AID]));
+
+// downloaded
+const dl = (id) => call(`/api/agreements/${id}/downloaded`, { method: "POST", body: {}, w: worker });
+check("downloaded on an agreement not yet signed by everyone: 409", (await dl(AID)).status === 409 && (await dl(B.id)).status === 409);
+r = await dl(D.id);
+check("downloaded on a completed one: ok and a 'downloaded' event by the sign-in", r.status === 200 && r.json?.ok === true
+  && rows("SELECT who FROM events WHERE envelope_id = ? AND what = 'downloaded'", D.id).map((e) => e.who).join() === "Ann");
+check("downloaded needs JSON: 415", (await call(`/api/agreements/${D.id}/downloaded`, { method: "POST", raw: "x", type: "text/plain", w: worker })).status === 415);
+
+// expired: no links, nobody's turn
+sql.prepare("UPDATE envelopes SET expires_at = ? WHERE id = ?").run(new Date(Date.now() - 1000).toISOString(), AID);
+r = await call(`/api/agreements/${AID}`, { w: worker });
+check("past expires_at: expired, no links, nobody's turn", r.json?.agreement.expired === true
+  && r.json.agreement.signers.every((s) => s.link === null && s.turn === false));
+// end to end: the board sends an agreement, each signer signs through the sign Worker (desk/sign) using the
+// link the board gave, sharing the same D1, KV and LINK_KEY; the board then sees it completed
+{
+  const signWorker = (await import("../sign/src/index.js")).default;
+  const out = await send({ job: "C77-1", title: "End to end lease" });
+  const E = out.json?.agreement;
+  const viaSign = async (link, suffix = "", init = {}) => {
+    const u = new URL(link + suffix);
+    const req = new Request(u.href, { headers: { "CF-Connecting-IP": "198.51.100.9", "User-Agent": "E2E/1.0", ...(init.headers || {}) }, ...init });
+    Object.defineProperty(req, "cf", { value: { country: "GB" } });
+    return signWorker.fetch(req, env);
+  };
+  let allOk = !!E;
+  for (const s of E?.signers || []) {
+    const now = (await call(`/api/agreements/${E.id}`, { w: worker })).json.agreement.signers.find((x) => x.position === s.position);
+    const page = await viaSign(now.link);
+    const pdf = await viaSign(now.link, "/document.pdf");
+    const signed = await viaSign(now.link, "/sign", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ typed_name: s.name, read: true, consent: true, signature: null }) });
+    allOk &&= page.status === 200 && pdf.status === 200 && Buffer.from(await pdf.arrayBuffer()).equals(Buffer.from(PDF))
+      && signed.status === 200 && now.turn === true;
+  }
+  const done = (await call(`/api/agreements/${E?.id}`, { w: worker })).json;
+  check("end to end: board link opens on the sign Worker, everyone signs in turn, board shows it completed",
+    allOk && done?.agreement.status === "completed" && done.agreement.signers.every((s) => s.status === "signed" && s.link === null)
+    && done.events.filter((e) => e.what === "signed").length === 3 && done.events.some((e) => e.what === "completed"));
+}
+delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
 
 const saveKey = env.SESSION_KEY; env.SESSION_KEY = "too-short";
 check("SESSION_KEY missing or short: every request refused", (await call("/", { w: await load() })).status === 500);

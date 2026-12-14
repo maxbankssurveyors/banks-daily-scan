@@ -1,0 +1,39 @@
+# The sign Worker: the public e-signing page at sign.banks-surveyors.co.uk (see README.md in this folder).
+# Signers open their private link here, read the PDF and sign. It has no access to the board's sign-in,
+# SharePoint or the mailbox: only the D1 database and the KV namespace below, shared with the desk Worker.
+# Not deployed yet: deploying it, and creating the D1 database and KV namespace, needs Maxwell's OK.
+#
+# Secrets (never in git). Set with `wrangler secret put <NAME>` from desk/sign:
+#   LINK_KEY   at least 32 random characters, the SAME value as the desk Worker's LINK_KEY. It makes and checks
+#              the signers' links. Make one with `openssl rand -base64 32`, or in PowerShell:
+#              [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+#              Changing it breaks every link already sent.
+#
+# The Workers free plan allows 10 ms of CPU a request, so the Worker does no heavy work (no PDF parsing).
+# Load the tables once with `wrangler d1 execute banks-sign --remote --file schema.sql`.
+
+name = "banks-sign"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = false      # no workers.dev address: the only way in is the custom domain
+preview_urls = false     # no version preview URLs either
+routes = [
+  { pattern = "sign.banks-surveyors.co.uk", custom_domain = true },
+]
+
+[assets]
+directory = "public"     # the logo and the Carlito font
+binding = "ASSETS"
+run_worker_first = true  # every request goes through the Worker, so every response gets its security headers
+
+[[d1_databases]]
+binding = "DB"
+database_name = "banks-sign"
+database_id = "REPLACE_WITH_D1_ID"
+
+[[kv_namespaces]]
+binding = "FILES"        # the original PDFs, key "pdf:{envelope id}"
+id = "REPLACE_WITH_KV_ID"
+
+[vars]
+SIGN_ORIGIN = "https://sign.banks-surveyors.co.uk"

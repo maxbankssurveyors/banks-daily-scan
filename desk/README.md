@@ -109,9 +109,22 @@ Undo (`restore`) puts back only the fields it is sent (claim, pin, snooze, done)
 The Worker never writes the `Task` column; only the morning run does.
 Errors reach the page as a plain sentence. What Microsoft said goes to the Worker's log, never to the page.
 
+### Agreements (e-signing)
+
+Staff send agreements for signing from a job's page. The Worker's side is the staff API under `/api/agreements`
+(list, send, read one with its audit trail, the original PDF, withdraw, and noting that the signed PDF was saved),
+behind the same sign-in; who did it comes from the sign-in. It stores agreements in the D1 database `banks-sign`
+(binding `DB`) and the PDFs in KV (binding `FILES`), shared with the separate signing Worker, and makes each
+signer's private link with the secret `LINK_KEY` (the same value in both Workers) and the var `SIGN_ORIGIN`.
+Uploads are PDFs up to 10 MB, checked by their first bytes only: the Worker never reads inside a PDF.
+Until `DB`, `FILES` and `LINK_KEY` are set, `/api/agreements` answers 503 "E-signing is not set up yet. Ask
+Maxwell." and the rest of the board works as before. The whole contract, the rules and the limits are in
+[`sign/README.md`](sign/README.md).
+
 ### Settings
 
-In `worker/wrangler.toml` (not secret): `SITE_ID`, `LIST_ID`. `workers_dev = false` and `preview_urls = false`,
+In `worker/wrangler.toml` (not secret): `SITE_ID`, `LIST_ID`, `SIGN_ORIGIN`, and the `DB` and `FILES` bindings (their ids
+are placeholders until Maxwell OKs creating them). `workers_dev = false` and `preview_urls = false`,
 so the custom domain is the only way in.
 
 Secrets, set with `wrangler secret put <NAME>` from `desk/worker` (never in git):
@@ -123,6 +136,7 @@ Secrets, set with `wrangler secret put <NAME>` from `desk/worker` (never in git)
 | `CLIENT_SECRET` | the app registration's secret |
 | `STAFF` | JSON `{"sign-in name": "Name"}` (the UPN, the same as the email here) for everyone who may use the board. Names match the morning run's team |
 | `SESSION_KEY` | at least 32 random characters, to sign the sign-in cookies. Changing it signs everyone out |
+| `LINK_KEY` | e-signing: at least 32 random characters, the key for signers' links; the same value as the sign Worker's. Changing it breaks every link already sent |
 
 To make a `SESSION_KEY`: `openssl rand -base64 32`, or in PowerShell
 `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`.
