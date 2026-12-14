@@ -129,9 +129,27 @@ for i,(t,b) in enumerate(lines,1):
 ws.column_dimensions['A'].width=120
 nums=[('Client folders in SharePoint',len(folders)),('Monday contacts with a ref',sum(len(v) for v in clients.values())),('Refs present in both',len(set(folders)&set(clients))),('Folder but no monday ref',len(set(folders)-set(clients))),('Monday ref but no folder',len(set(clients)-set(folders))),('Jobs in monday',len(jobs)),('Jobs with a proper C#-# ref',sum(1 for j in jobs if j['jn'])),('Jobs with no ref at all',sum(1 for j in jobs if not j['ref'])),('Exceptions to resolve',len(exc))]
 for k,(a,b) in enumerate(nums,len(lines)+1): ws.cell(row=k,column=1,value=f'{a}: {b}').font=F
+# "please use accounts@... for invoices": what each client told us by email (daily_scan.py -> contact_updates.csv).
+# The newest email wins for each role; a later "please use" for an address undoes an earlier "no longer use" of it.
+told=collections.defaultdict(dict)   # client number -> {role: (address, date, who)}
+if os.path.exists('contact_updates.csv'):
+    import csv as _csv
+    for _u in sorted(_csv.DictReader(open('contact_updates.csv',encoding='utf-8')),key=lambda u:u['date']):
+        _m=re.fullmatch(r'C(\d+)',_u['client_ref'] or '')
+        if not _m: continue
+        _t=told[int(_m.group(1))]
+        for _k in [k for k,v in _t.items() if v[0]==_u['address']]: _t.pop(_k)   # an address has one role: the newest
+        _t[_u['role']]=(_u['address'],_u['date'],_u['frm_name'] or _u['frm'])
+ROLE_ORDER={'general':0,'accounts':1,'other':8,'stop using':9}
+def told_text(r):
+    t=told.get(r)
+    if not t: return None
+    last=max(v[1] for v in t.values()); who=next(v[2] for v in t.values() if v[1]==last)
+    parts=[f"{k}: {v[0]}" for k,v in sorted(t.items(),key=lambda kv:(ROLE_ORDER.get(kv[0],5),kv[0]))]
+    return '; '.join(parts)+f" ({who}, {datetime.date.fromisoformat(last):%d %b %Y})"
 wc=wb.create_sheet('Clients')
-cols=['Client ref','Folder name (SharePoint)','Monday name','Company','Client type (guess)','Other names (business, property, trading name, nickname)','Postcode','Address','Email','Phone','Billing address (latest invoice)','Total invoiced £','Last invoice','Contact people','Agents / third parties','SBI number(s)','Enterprise (from files)','Land area (from files)','Livestock (from files)','Tenure (from files)','Grant jobs: active/total','Next grant deadline','Role / contacts for this client','Monday group','Live jobs','Total jobs','Last job created','SharePoint folder','Monday contact','Flag','Notes']
-header(wc,cols,[10,30,26,22,20,36,10,40,30,16,40,12,11,26,30,20,22,18,18,20,12,34,30,16,9,9,13,40,30,24,30])
+cols=['Client ref','Folder name (SharePoint)','Monday name','Company','Client type (guess)','Other names (business, property, trading name, nickname)','Postcode','Address','Email','Phone','Billing address (latest invoice)','Total invoiced £','Last invoice','Contact people','Agents / third parties','SBI number(s)','Enterprise (from files)','Land area (from files)','Livestock (from files)','Tenure (from files)','Grant jobs: active/total','Next grant deadline','Role / contacts for this client','Monday group','Live jobs','Total jobs','Last job created','SharePoint folder','Monday contact','Flag','Notes','Emails by role (client told us)']
+header(wc,cols,[10,30,26,22,20,36,10,40,30,16,40,12,11,26,30,20,22,18,18,20,12,34,30,16,9,9,13,40,30,24,30,60])
 rn=2
 for r in allrefs:
     f=folders.get(r,[]); c=clients.get(r,[]); c0=c[0] if c else {}
@@ -163,6 +181,12 @@ for r in allrefs:
     for n in sorted(extra_names.get(r,[])):
         if norm(n) not in known and n not in other: other.append(n)
     email=email or extra_email.get(r) or email_fill.get(r)
+    if told.get(r):   # the client told us which address to use: the general one is the main email; one they stopped using is not
+        _g=told[r].get('general'); _stop=told[r].get('stop using')
+        if _g: email=_g[0]
+        elif _stop and email and email.lower()==_stop[0]:
+            email=next((v[0] for k,v in told[r].items() if k!='stop using'),None)
+        srcs.append('client email '+max(v[1] for v in told[r].values()))
     if not phone and phone_fill.get(r): phone=' / '.join(phone_fill[r][:2])
     elif phone and phone_fill.get(r): other.extend('alt phone: '+p for p in phone_fill[r][:2] if norm(p) not in norm(phone))
     pcv=postcode(addr) or pc_fill.get(r)
@@ -176,10 +200,10 @@ for r in allrefs:
     if r in inv_addr and norm(inv_addr[r][0]) not in known: other.append('billed as: '+inv_addr[r][0])
     if g_by.get(r): srcs.append('SharePoint grant list')
     if r in email_fill or r in phone_fill or r in pc_fill or contacts.get(r): srcs.append('email')
-    vals=[f'C{r}',' | '.join(f) or None,' | '.join(x['monday_name'] for x in c) or None,c0.get('company') or b.get('biz') or None,ct,'; '.join(other) or None,pcv,addr,email,phone,(f'{ba[0]}, {ba[1]}' if ba else None),tot_inv,(max(x['date'] for x in ivs) if ivs else None),', '.join(sorted(x for x in contacts.get(r,[]) if not re.fullmatch(r'(?i)\s*(talktalk|hotmail|gmail|outlook|btinternet|yahoo|sky|aol|icloud|admin|info|office|accounts?|enquiries)\s*',x))) or None,'; '.join(sorted(third.get(r,[]))) or None,', '.join(sorted(sbi.get(r,[]))) or None,*((lambda fsum: [fsum['enterprise'] or None,fsum['area'] or None,fsum['livestock'] or None,fsum['tenure'] or None])(fact_summary(r))),(f"{len(gs)}/{len(_gj)}" if _gj else None),(f"{nd[0]} {nd[1]}: {nd[2]}".strip() if nd else None),None,c0.get('group'),live,len(js),max((j['created'] for j in js),default=None),(SPBASE+f[0]) if f else None,f"https://banks-surveyors-squad.monday.com/boards/5097940492/pulses/{c0['monday_id']}" if c0 else None,', '.join(flag) or None,('; '.join(folder_notes.get(r,[]))+' | ' if folder_notes.get(r) else '')+'Sources: '+', '.join(x for x in srcs if x)]
+    vals=[f'C{r}',' | '.join(f) or None,' | '.join(x['monday_name'] for x in c) or None,c0.get('company') or b.get('biz') or None,ct,'; '.join(other) or None,pcv,addr,email,phone,(f'{ba[0]}, {ba[1]}' if ba else None),tot_inv,(max(x['date'] for x in ivs) if ivs else None),', '.join(sorted(x for x in contacts.get(r,[]) if not re.fullmatch(r'(?i)\s*(talktalk|hotmail|gmail|outlook|btinternet|yahoo|sky|aol|icloud|admin|info|office|accounts?|enquiries)\s*',x))) or None,'; '.join(sorted(third.get(r,[]))) or None,', '.join(sorted(sbi.get(r,[]))) or None,*((lambda fsum: [fsum['enterprise'] or None,fsum['area'] or None,fsum['livestock'] or None,fsum['tenure'] or None])(fact_summary(r))),(f"{len(gs)}/{len(_gj)}" if _gj else None),(f"{nd[0]} {nd[1]}: {nd[2]}".strip() if nd else None),None,c0.get('group'),live,len(js),max((j['created'] for j in js),default=None),(SPBASE+f[0]) if f else None,f"https://banks-surveyors-squad.monday.com/boards/5097940492/pulses/{c0['monday_id']}" if c0 else None,', '.join(flag) or None,('; '.join(folder_notes.get(r,[]))+' | ' if folder_notes.get(r) else '')+'Sources: '+', '.join(x for x in srcs if x),told_text(r)]
     for i,v in enumerate(vals,1): wc.cell(row=rn,column=i,value=v)
     rn+=1
-style_rows(wc,gen_cols=(5,11,12,13,17,18,19,20,21,22,25,26,27,30),in_cols=(6,23,31))
+style_rows(wc,gen_cols=(5,11,12,13,17,18,19,20,21,22,25,26,27,30,32),in_cols=(6,23,31))
 for _r in range(2,wc.max_row+1): wc.cell(row=_r,column=12).number_format='£#,##0'
 wj=wb.create_sheet('Jobs')
 cols=['Job ref','Client ref','Client (folder)','Instruction name','Job type','Service (standard)','Stage (monday)','Group (monday)','Fee / value £','Deadline','Owner','Contact','Created','Last updated (monday)','Stage (auto)','Stages reached (timeline)','Job status','Internal deadline','Invoiced £ (inc VAT)','Last invoice','Last file date (needs daily run)','Waiting on / whose court','Days since activity','Next action','Priority score','Flag','Notes','Monday link']

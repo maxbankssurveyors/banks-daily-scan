@@ -25,6 +25,7 @@ TIMELINE_KEY = ["Message id", "Job ref", "Date", "Event", "Detail"]
 NEXT_STEP = ["Next action (specific)", "Next action"]
 OWNER = ["Action owner", "Owner"]
 WAITING = ["Waiting on (who + why)", "Waiting on / whose court", "Ball in court (thread)"]
+CONTACT_COL = "Emails by role (client told us)"
 WATCH = NEXT_STEP + OWNER + WAITING + ["Job status", "Verified stage", "Stage (auto)", "Deadline", "Internal deadline",
                                         "External deadline (date | source)", "Next chase due", "Flag", "Needs human check"]
 # Columns that change most days by themselves (counters, timestamps): left out so the report shows real changes.
@@ -128,6 +129,13 @@ def compare(old, new, today=None):
                 if a != b:
                     ch["changed"].append({"tab": tab, "ref": k, "client": _s(r.get("Client ref")) if tab == "Jobs" else k,
                                           "field": c, "old": a, "new": b, "important": c in WATCH})
+    if old and "Clients" in new:   # a client told us which email addresses to use: someone updates Xero and monday
+        nh, nrows = new["Clients"]; oh, orows = old.get("Clients", ([], []))
+        if CONTACT_COL in nh and CONTACT_COL not in oh:   # first run with the column: what it holds is new
+            for r in nrows:
+                if _s(r.get(CONTACT_COL)) and _s(r.get("Client ref")):
+                    ch["changed"].append({"tab": "Clients", "ref": _s(r.get("Client ref")), "client": _s(r.get("Client ref")),
+                                          "field": CONTACT_COL, "old": "", "new": _s(r.get(CONTACT_COL)), "important": True})
     if "Timeline" in new and old.get("Timeline"):
         nh, nrows = new["Timeline"]; oh, orows = old["Timeline"]
         kc = [c for c in TIMELINE_KEY if c in nh and c in oh]
@@ -193,6 +201,10 @@ def render(ch, run, now=None):
     for ref, cs in sorted(by_ref.items()):
         bits = "; ".join(f"{c['field']}: {_short(c['old'], 70)} → {_short(c['new'], 90)}" for c in cs[:4])
         att.append(f"{ref} ({ch['client_of'].get(ref, '')}): {bits}")
+    for c in ch["changed"]:
+        if c["tab"] == "Clients" and c["field"] == CONTACT_COL and c["new"]:
+            att.append(f"{c['ref']} told us which email addresses to use: {_short(c['new'], 220)}. The register now uses them; "
+                       "update the contact in Xero and monday too")
     for ref in added.get("Jobs", []): att.append(f"New job {ref} ({ch['client_of'].get(ref, '')})")
     for ref in added.get("Clients", []): att.append(f"New client {ref}")
     if run.get("kept"): att.append(f"{len(run['kept'])} hand edits kept where the scan now finds something different (see below)")

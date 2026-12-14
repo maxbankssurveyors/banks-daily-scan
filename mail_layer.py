@@ -321,6 +321,56 @@ def phones(body):
         if d not in out and d not in OWN_NUMBERS: out.append(d)
     return out[:2]
 
+# ---------------------------------------------------------------- contact changes ("please use accounts@... for invoices")
+EMAIL_RX = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
+CONTACT_ASK_RX = re.compile(
+    r"\b(?:(?:please|kindly|could you|can you|would you)\b.{0,40}\b(?:amend|update|change|use|send|direct|copy|cc|address)\b"
+    r"|(?:amend|update|change)\b.{0,30}\be-?mail"
+    r"|new\s+e-?mail(?:\s+address(?:es)?)?\b|e-?mail\s+address(?:es)?\s+(?:has|have)\s+changed"
+    r"|(?:no longer|don'?t|do not|stop)\s+(?:use|using|send)\b"
+    r"|(?:for|regarding|re)\s+(?:accounts?|invoices?|billing|payments?)\b.{0,30}\b(?:use|e-?mail|contact|send)\b)", re.I | re.S)
+ROLE_WORDS = [  # (role, words in the text just before the address), first match wins
+    ("stop using", re.compile(r"\b(?:no longer|don'?t use|do not use|stop (?:using|sending)|old (?:e-?mail|address)|instead of)\b", re.I)),
+    ("accounts", re.compile(r"\b(?:accounts?|invoices?|invoicing|billing|payments?|remittances?|finance|statements?)\b", re.I)),
+    ("general", re.compile(r"\b(?:general|office|main|enquiries|correspondence|everything else|all other|day[- ]to[- ]day)\b", re.I)),
+]
+PERSON_RX = re.compile(r"\b(?:attention of|attn:?|f\.?a\.?o\.?|for|to reach|contact)\s+(?:mr\.?|mrs\.?|ms\.?|miss\s+)?([A-Z][a-z]+)\b(?!\s+(?:the|our|us|all|any))", re.I)
+NOT_NAMES = {"accounts", "account", "invoices", "invoice", "billing", "payments", "general", "office", "the", "all", "any", "us", "our",
+             "enquiries", "correspondence", "anything", "everything", "future", "now", "this", "that", "emails", "email", "post", "letters", "you"}
+ROLE_LOCAL = [("accounts", re.compile(r"^(?:accounts?|invoices?|billing|finance|payments?)$")), ("general", re.compile(r"^(?:office|info|admin|enquiries|mail|hello|contact|farm)$"))]
+
+def contact_requests(body, own):
+    """[(role, address, said)] when an email asks us to use (or stop using) particular email addresses, else [].
+    role: accounts, general, stop using, '<Name>' for one person, or other. said: the words that gave the role.
+    Needs an ask ("please can you amend/update/use...", "new email address", "no longer use") and an address that is not ours."""
+    b = (body or "")[:4000]
+    so = SIGN_RX.search("\n" + b)
+    if so: b = b[:max(0, so.start() - 1)]          # an address in the signature is who wrote, not an ask
+    found = [(m.start(), m.group(0).lower().strip(".'")) for m in EMAIL_RX.finditer(b)]
+    found = [(i, a) for i, a in found if not a.endswith("@" + own)]
+    if not found: return []
+    ask = CONTACT_ASK_RX.search(b[:found[-1][0]])
+    if not ask: return []
+    out, seen, prev, reach = [], set(), ask.start(), ask.end()
+    for i, a in found:
+        if i < ask.start() or i - reach > 250: continue   # an address far from the ask (or before it) is not part of it
+        reach = i + len(a)
+        if a in seen: prev = i + len(a); continue   # "accounts@x.ltd<mailto:accounts@x.ltd>": once
+        seen.add(a)
+        before = b[max(prev, i - 160):i]          # the words since the last address: "FOR ACCOUNTS, PLEASE USE"
+        said = re.sub(r"\s+", " ", before).strip(" :,-<>")[-90:]
+        role = next((r for r, rx in ROLE_WORDS if rx.search(before)), "")
+        if not role:
+            pm = [m.group(1) for m in PERSON_RX.finditer(before) if m.group(1).lower() not in NOT_NAMES]
+            if pm: role = pm[-1].capitalize()
+        if not role:
+            local = a.split("@")[0]
+            role = next((r for r, rx in ROLE_LOCAL if rx.match(local)), "")
+            if not role and re.fullmatch(r"[a-z]{3,12}", local) and not re.search(r"\d", local): role = local.capitalize()
+        out.append((role or "other", a, said))
+        prev = i + len(a)
+    return out
+
 # ---------------------------------------------------------------- main
 CHASE_MAX_AGE_DAYS = 60
 PLACEHOLDER_RX = re.compile(r"\[CONFIRM|\[gap|\[NEEDS LUKE|\[Luke to|delete before sending|\bXX\b|£\[", re.I)
@@ -365,6 +415,7 @@ def process(messages, jobs, clients, config, today, prev_queue=None, run_changes
     links = link_all(messages, ctx)
     # tables
     msg_rows, findings, drafts, unread, contacts, curated, kw_rows, dl_rows = [], [], [], [], {}, [], [], []
+    contact_rows = []   # "please use these addresses": one row per address, read by the register's Clients tab
     per = collections.defaultdict(lambda: dict(msgs=[], refs=set(), deadlines=[], kws=[], drafts=[], unread=[]))
     for mid, m in messages.items():
         j, c, rule, conf = links[mid]
@@ -379,6 +430,10 @@ def process(messages, jobs, clients, config, today, prev_queue=None, run_changes
                              direction="draft" if m.get("is_draft") else ("out" if out else "in"), frm=m.get("frm"), to=";".join(m.get("to") or []),
                              subject=(m.get("subject") or "")[:200], is_draft=m.get("is_draft"), is_read=m.get("is_read"), job_ref=j, client_ref=c,
                              link_rule=rule, link_confidence=conf, keywords=";".join(k[1] for k in kws), refs=";".join(v for _, v in refs), role=role_other))
+        if c and conf in ("high", "medium") and not out and not m.get("is_draft") and not str(mid).startswith("call:"):
+            for role_, addr_, said_ in contact_requests(m.get("body"), own):
+                contact_rows.append(dict(client_ref=c, job_ref=j or "", date=recv, frm=m.get("frm") or "", frm_name=m.get("frm_name") or "",
+                                         role=role_, address=addr_, said=said_, subject=(m.get("subject") or "")[:150], message_id=mid))
         if conf == "low" or (not j and c):
             findings.append(dict(message_id=mid, date=recv, subject=m.get("subject", "")[:150], frm=m.get("frm"), client_ref=c, link_rule=rule, link_confidence=conf))
         # drafts (from isDraft, never the sender field)
@@ -546,7 +601,8 @@ def process(messages, jobs, clients, config, today, prev_queue=None, run_changes
                         monday_updates=sorted(d.get("monday_updates", []), key=lambda u: u["date"])[-40:],
                         script_fields=sf, previous_deep_check=d.get("claude_fields", {}))
     return dict(learn_from=learn, messages=msg_rows, links=links, findings=findings, drafts=drafts, unread=unread, contacts=list(contacts.values()), curated=curated,
-                keywords=kw_rows, deadlines=dl_rows, references=ref_out, fields=fields, queue=queue + queued_now, packs=packs)
+                keywords=kw_rows, deadlines=dl_rows, references=ref_out, fields=fields, queue=queue + queued_now, packs=packs,
+                contact_updates=sorted(contact_rows, key=lambda r: (r["client_ref"], r["date"])))
 
 # columns of the job's register row that change every day without news (counts of days, run dates): left out of packs
 PACK_MOVING = ("days_since_activity", "days_since_client_contact", "last_refreshed", "last_evidence_update")
