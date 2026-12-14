@@ -7,7 +7,7 @@
 import { icon } from "./icons.js";
 import { renderPack, packProgress, drafting } from "./pack.js";
 import { renderJobs, renderJob } from "./jobs.js";
-import { agreementStore } from "./agreements.js";
+import { agreementStore, signPage, waitingCount } from "./agreements.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 // The Worker sets the meta tag when it serves the page, and then ?api= is ignored. Otherwise ?api= is only for
@@ -227,19 +227,21 @@ function render() {
   for (const a of document.querySelectorAll(".side-nav a")) {
     if (a.dataset.v === state.view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
-  const onReports = state.view === "reports", onJobs = state.view === "jobs";
-  $("#board-view").hidden = onReports || onJobs; $("#reports-view").hidden = !onReports; $("#jobs-view").hidden = !onJobs;
+  const onReports = state.view === "reports", onJobs = state.view === "jobs", onSign = state.view === "sign";
+  $("#board-view").hidden = onReports || onJobs || onSign; $("#reports-view").hidden = !onReports; $("#jobs-view").hidden = !onJobs;
+  $("#sign-view").hidden = !onSign;
   $("#ring").hidden = state.view !== "today";
   if (state.view !== "today") {
     $("#hello-date").textContent = dayName(state.board.date);
-    $("#hello").textContent = onReports ? "Reports" : "All jobs";
+    $("#hello").textContent = onReports ? "Reports" : onSign ? "BanksSign" : "All jobs";
     $("#hello-sum").textContent = onReports
       ? "Answer the questions and add the photos for each report. Once everything is in, press Draft report."
+      : onSign ? "Send any agreement to be signed online. Each person signs in turn, from their own link that you send them."
       : "Every job on the master. Search for anything, then open a job to see its job card.";
   }
-  if (onReports || onJobs) {
+  if (onReports || onJobs || onSign) {
     const k = `${state.view}|${state.report}|${state.job}`;
-    if (shownReports !== k) { shownReports = k; onReports ? renderReports() : drawJobs(); }
+    if (shownReports !== k) { shownReports = k; onReports ? renderReports() : onSign ? drawSign() : drawJobs(); }
     if (state.open) { const t = task(state.open); t ? fillSheet(t) : closeSheet(); }
     return;
   }
@@ -453,12 +455,19 @@ function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith("task=")) return;   // a task sheet opens over whichever view is showing
   const m = h.match(/^report=(.+)$/), j = h.match(/^job=(.+)$/);
-  state.view = m ? "reports" : j || h === "jobs" || h === "all" ? "jobs" : h === "reports" ? "reports" : "today";
+  state.view = m ? "reports" : j || h === "jobs" || h === "all" ? "jobs" : h === "reports" ? "reports" : h === "sign" ? "sign" : "today";
   state.report = m ? m[1] : null;
   state.job = j ? j[1] : null;
   if (state.board) { render(); scrollTo(0, 0); }
 }
 addEventListener("hashchange", route);
+
+// BanksSign: every agreement, read fresh each time the page is opened; the menu shows how many wait for signatures
+let signWaiting = "";
+const showSignCount = (n) => { signWaiting = n || ""; $("#n-sign").textContent = signWaiting; };
+function drawSign() {
+  signPage($("#sign-view"), agreements, { jobs: () => loadJobs(), onCount: showSignCount });
+}
 
 // the jobs list is read once and kept for 10 minutes; a job's card is read each time it is opened
 const demoNotes = {};
@@ -688,6 +697,7 @@ async function load() {
   }
   me.value = state.me;
   render();
+  waitingCount(agreements).then(showSignCount).catch(() => {});   // e-signing may not be set up yet: no count then
 }
 
 $("#me").onchange = (e) => {

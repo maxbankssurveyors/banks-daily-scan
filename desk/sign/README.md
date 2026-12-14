@@ -1,6 +1,6 @@
 # E-signing (our DocuSign)
 
-Staff send any agreement for signing from a job's page on the Job board. Each signer gets a private link to
+Staff send any agreement for signing from BanksSign, its own page in the Job board's menu, or from a job's page. Each signer gets a private link to
 sign.banks-surveyors.co.uk, where they read the PDF, tick that they agree to sign electronically, type their
 name and, if they like, draw a signature. Signers go in order. When the last one signs, the agreement is
 complete and staff download the signed PDF from the job page and save it in the job folder.
@@ -57,6 +57,7 @@ Who did it always comes from the sign-in. JSON errors are `{error}` like the res
 |---|---|---|
 | `GET /api/agreements?job={ref}` | | `{agreements: [Envelope]}` for that job, newest first |
 | `GET /api/agreements` | | `{agreements: [Envelope]}` that are `out` or `declined`, newest first, at most 200 |
+| `GET /api/agreements?status=all` | | every agreement, newest first, at most 200 (the BanksSign page) |
 | `POST /api/agreements` | multipart form: `job`, `title`, `file` (the PDF), `signers` (JSON `[{name, email?, role?}]`) | `{agreement: Envelope}`, status 201 |
 | `GET /api/agreements/{id}` | | `{agreement: Envelope, events: [{at, who, what, ip}]}`; signers here include `signature` |
 | `GET /api/agreements/{id}/document.pdf` | | the original PDF (`application/pdf`) |

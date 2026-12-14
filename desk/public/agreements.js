@@ -1,4 +1,4 @@
-// Agreements: e-signing on each job's page. desk/sign/README.md is the contract.
+// Agreements: e-signing on each job's page and on BanksSign, its own page in the menu. desk/sign/README.md is the contract.
 // Staff send a PDF for signing. Each signer gets a private link, which staff copy and send themselves (nothing is
 // emailed from here). Signers sign in order. When everyone has signed, "Download signed PDF" builds the signed copy
 // in this browser (signed-pdf.js) and staff save it in the job folder.
@@ -7,6 +7,7 @@
 //   demo: made-up agreements for job C150-4, kept in this browser only (localStorage)
 
 import { buildSignedPdf, loadPdfLib } from "./signed-pdf.js";
+import { icon } from "./icons.js";
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const MAX_BYTES = 10 * 1024 * 1024, MAX_SIGNERS = 10;
@@ -43,7 +44,8 @@ function liveAgreements(api) {
   const one = (id) => `/${encodeURIComponent(id)}`;
   return {
     demo: false,
-    async list(ref) { return (await json(await call(`?job=${encodeURIComponent(ref)}`), "The agreements could not be loaded")).agreements || []; },
+    // one job's agreements, or with no job every agreement (BanksSign)
+    async list(ref) { return (await json(await call(ref ? `?job=${encodeURIComponent(ref)}` : "?status=all"), "The agreements could not be loaded")).agreements || []; },
     async detail(id) { return json(await call(one(id)), "The agreement could not be loaded"); },
     async document(id) {
       const r = await call(`${one(id)}/document.pdf`);
@@ -91,7 +93,7 @@ function demoAgreements(me) {
 
   return {
     demo: true,
-    async list(ref) { return load().filter((e) => e.job_ref === ref).sort((x, y) => y.created_at.localeCompare(x.created_at)).map((e) => view(e, false)); },
+    async list(ref) { return load().filter((e) => !ref || e.job_ref === ref).sort((x, y) => y.created_at.localeCompare(x.created_at)).map((e) => view(e, false)); },
     async detail(id) { const e = find(id); await pdfOf(e); return { agreement: view(e, true), events: e.events.map((x) => ({ ...x })) }; },
     async document(id) { return pdfOf(find(id)); },
     async send(form) {
@@ -275,12 +277,17 @@ export function agreementsSection(ref, store) {
   return box;
 }
 
-function envelopeItem(a, store, { replace, say }, fresh) {
+function envelopeItem(a, store, { replace, say }, fresh, showJob = false) {
   const k = chipKey(a), live = k === "out";
   const li = el("li", "ag-env" + (fresh ? " is-new" : ""));
   const head = el("div", "ag-env-head");
   head.append(el("h4", null, a.title), el("span", `ag-chip ag-chip-${k}`, CHIP[k]));
   li.append(head);
+  if (showJob) {   // on BanksSign, which job it is for
+    const j = el("a", "ag-job", a.job_ref); j.href = `#job=${encodeURIComponent(a.job_ref)}`;
+    const p = el("p", "ag-meta"); p.append("Job ", j);
+    li.append(p);
+  }
   li.append(el("p", "ag-meta", `Sent by ${a.created_by || "someone"} on ${when(a.created_at)}${a.file_name ? `  ·  ${a.file_name}` : ""}`));
   const note = {
     out: `The links work until ${dayOf(a.expires_at)}.`,
@@ -399,25 +406,41 @@ async function download(a, store, btn, msg) {
 }
 
 // ---------------- "Send an agreement for signing" ----------------
-function sendForm(ref, store, { sent, cancel }) {
+function sendForm(ref, store, { sent, cancel }, jobs = null) {
+  const formKey = ref || "sign";   // for element ids; BanksSign has no job until one is picked
   const f = el("form", "ag-form");
   f.append(el("h4", null, "Send an agreement for signing"));
   let file = null, rows = [{ name: "", role: "", email: "" }];
 
+  // which job, on BanksSign (on a job's page it is that job)
+  let jobIn = null;
+  if (!ref) {
+    const jId = "ag-job-sign", listId = "ag-job-list";
+    const jl = el("label", "ag-label", "Which job is it for? Type the job ref or the client."); jl.htmlFor = jId;
+    jobIn = el("input"); jobIn.id = jId; jobIn.type = "text"; jobIn.maxLength = 40; jobIn.required = true; jobIn.autocomplete = "off";
+    jobIn.placeholder = "For example: C12-3"; jobIn.setAttribute("list", listId);
+    const dl = el("datalist"); dl.id = listId;
+    const fill = (all) => dl.replaceChildren(...(all || []).filter((j) => j["Job ref"]).map((j) => {
+      const o = el("option"); o.value = j["Job ref"]; o.label = [j["Client"], j["Job in short"]].filter(Boolean).join(" · "); return o;
+    }));
+    Promise.resolve(typeof jobs === "function" ? jobs() : jobs).then(fill).catch(() => {});
+    f.append(el("div", "ag-field", null)); f.lastChild.append(jl, jobIn, dl);
+  }
+
   // what it is
-  const tId = `ag-title-${ref}`;
+  const tId = `ag-title-${formKey}`;
   const tl = el("label", "ag-label", "What is it called? Signers see this."); tl.htmlFor = tId;
   const title = el("input"); title.id = tId; title.type = "text"; title.maxLength = 150; title.required = true; title.autocomplete = "off";
   title.placeholder = "For example: Farm business tenancy, Glebe Farm";
   f.append(el("div", "ag-field", null)); f.lastChild.append(tl, title);
 
   // the PDF: picker or drop
-  const pick = el("input"); pick.type = "file"; pick.accept = "application/pdf,.pdf"; pick.hidden = true; pick.id = `ag-file-${ref}`;
+  const pick = el("input"); pick.type = "file"; pick.accept = "application/pdf,.pdf"; pick.hidden = true; pick.id = `ag-file-${formKey}`;
   const drop = el("div", "ag-drop");
   const choose = el("button", "btn btn-small", "Choose a PDF"); choose.type = "button";
-  choose.setAttribute("aria-describedby", `ag-file-help-${ref}`);
+  choose.setAttribute("aria-describedby", `ag-file-help-${formKey}`);
   const fileLine = el("p", "ag-file");
-  const fileHelp = el("p", "ag-hint", "Or drop it here. One PDF, up to 10 MB."); fileHelp.id = `ag-file-help-${ref}`;
+  const fileHelp = el("p", "ag-hint", "Or drop it here. One PDF, up to 10 MB."); fileHelp.id = `ag-file-help-${formKey}`;
   const fileErr = el("p", "ag-msg ag-err"); fileErr.setAttribute("role", "alert");
   drop.append(choose, fileHelp, fileLine, pick);
   const fileField = el("div", "ag-field");
@@ -465,7 +488,7 @@ function sendForm(ref, store, { sent, cancel }) {
       const li = el("li", "ag-row");
       li.append(el("span", "ag-pos", String(i + 1)));
       const field = (key, label, attrs) => {
-        const id = `ag-${ref}-${key}-${i}`;
+        const id = `ag-${formKey}-${key}-${i}`;
         const w = el("div", "ag-cell");
         const l = el("label", "ag-label", label); l.htmlFor = id;
         const inp = el("input"); inp.id = id; Object.assign(inp, attrs); inp.value = r[key];
@@ -491,7 +514,7 @@ function sendForm(ref, store, { sent, cancel }) {
       return li;
     }));
     add.hidden = rows.length >= MAX_SIGNERS;
-    if (focus?.startsWith("name-")) document.getElementById(`ag-${ref}-name-${focus.slice(5)}`)?.focus();
+    if (focus?.startsWith("name-")) document.getElementById(`ag-${formKey}-name-${focus.slice(5)}`)?.focus();
     else if (focus) ol.querySelector(`[data-key="${focus}"]`)?.focus();
   };
   add.onclick = () => { if (rows.length < MAX_SIGNERS) { rows.push({ name: "", role: "", email: "" }); drawRows(`name-${rows.length - 1}`); } };
@@ -510,11 +533,13 @@ function sendForm(ref, store, { sent, cancel }) {
     e.preventDefault();
     msg.classList.remove("ag-err"); msg.textContent = "";
     if (!file) { fileErr.textContent = "Choose the PDF to be signed."; choose.focus(); return; }
+    const job = ref || jobIn.value.trim().split(/\s/)[0];
+    if (!job) { msg.textContent = "Say which job it is for."; msg.classList.add("ag-err"); jobIn.focus(); return; }
     const signers = rows.map((r) => ({ name: r.name.trim(), role: r.role.trim(), email: r.email.trim() }));
     const blank = signers.findIndex((s) => !s.name);
-    if (blank >= 0) { document.getElementById(`ag-${ref}-name-${blank}`)?.focus(); msg.textContent = `Signer ${blank + 1} needs a name.`; msg.classList.add("ag-err"); return; }
+    if (blank >= 0) { document.getElementById(`ag-${formKey}-name-${blank}`)?.focus(); msg.textContent = `Signer ${blank + 1} needs a name.`; msg.classList.add("ag-err"); return; }
     const fd = new FormData();
-    fd.append("job", ref);
+    fd.append("job", job);
     fd.append("title", title.value.trim());
     fd.append("file", file, file.name);
     fd.append("signers", JSON.stringify(signers.map((s) => ({ name: s.name, ...(s.role ? { role: s.role } : {}), ...(s.email ? { email: s.email } : {}) }))));
@@ -534,4 +559,78 @@ async function badPdf(file) {
   try { if ((await file.slice(0, 5).text()) !== "%PDF-") return `"${file.name}" does not look like a real PDF. Save it as a PDF again and choose that.`; }
   catch { return `"${file.name}" could not be read.`; }
   return "";
+}
+
+// ---------------- BanksSign: every agreement on one page ----------------
+// Filters: waiting for signatures (out, in date), signed, needs a look (declined or expired), withdrawn, all.
+const PAGE_FILTERS = [
+  ["waiting", "Waiting", (a) => chipKey(a) === "out"],
+  ["signed", "Signed", (a) => a.status === "completed"],
+  ["look", "Needs a look", (a) => ["declined", "expired"].includes(chipKey(a))],
+  ["withdrawn", "Withdrawn", (a) => a.status === "voided"],
+  ["all", "All", () => true],
+];
+const hay = (a) => [a.title, a.job_ref, a.file_name, a.created_by, ...(a.signers || []).flatMap((s) => [s.name, s.role, s.email])]
+  .filter(Boolean).join(" ").toLowerCase();
+
+export function signPage(root, store, { jobs, onCount } = {}) {
+  root.replaceChildren();
+  if (store.demo) root.append(el("p", "ag-demo", "Demo: these agreements are made up and kept in this browser only. Nothing is sent to anyone."));
+
+  // send a new one
+  const openBtn = el("button", "btn btn-primary", "Send an agreement for signing"); openBtn.type = "button";
+  openBtn.setAttribute("aria-expanded", "false"); openBtn.setAttribute("aria-controls", "ag-form-sign");
+  const status = el("p", "ag-msg"); status.setAttribute("role", "status");
+  const form = sendForm(null, store, {
+    sent: (a) => { envs.unshift(a); closeForm(); filter = "waiting"; draw({ focus: `copy-${a.id}`, fresh: a.id });
+      status.textContent = `Sent. Copy the link for ${firstName(a.signers[0]?.name)} and send it to them.`; },
+    cancel: () => { closeForm(); openBtn.focus(); },
+  }, jobs);
+  form.id = "ag-form-sign"; form.hidden = true;
+  const closeForm = () => { form.hidden = true; openBtn.hidden = false; openBtn.setAttribute("aria-expanded", "false"); };
+  openBtn.onclick = () => { form.hidden = false; openBtn.hidden = true; openBtn.setAttribute("aria-expanded", "true"); form.querySelector("input")?.focus(); };
+
+  // filters and search, like Today's board
+  const bar = el("nav", "filters"); bar.setAttribute("aria-label", "Show");
+  const pills = el("div", "pills"); pills.setAttribute("role", "tablist");
+  const search = el("label", "search");
+  const q = el("input"); q.type = "search"; q.placeholder = "Search agreements"; q.autocomplete = "off";
+  search.insertAdjacentHTML("afterbegin", icon("search"));   // a fixed icon from icons.js, no data in it
+  search.append(el("span", "sr", "Search"), q);
+  bar.append(pills, search);
+
+  const list = el("ol", "ag-list");
+  root.append(openBtn, form, bar, status, list);
+
+  let envs = [], filter = "waiting";
+  const draw = ({ focus, fresh } = {}) => {
+    pills.replaceChildren(...PAGE_FILTERS.map(([k, label, test]) => {
+      const b = el("button", null, label); b.type = "button"; b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(k === filter));
+      b.append(el("span", "n", String(envs.filter(test).length)));
+      b.onclick = () => { filter = k; draw(); };
+      return b;
+    }));
+    const test = PAGE_FILTERS.find(([k]) => k === filter)[2], words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = envs.filter((a) => test(a) && words.every((w) => hay(a).includes(w)));
+    list.replaceChildren(...shown.map((a) => envelopeItem(a, store, {
+      replace: (b, f) => { envs = envs.map((x) => (x.id === b.id ? b : x)); draw({ focus: f }); },
+      say: (t) => (status.textContent = t),
+    }, a.id === fresh, true)));
+    list.hidden = !shown.length;
+    if (!shown.length && !fresh) status.textContent = !envs.length ? "No agreements yet. Send one to get started."
+      : words.length ? "Nothing matches that search." : "Nothing here.";
+    else if (!fresh && !focus) status.textContent = "";
+    if (focus) list.querySelector(`[data-key="${focus}"]`)?.focus();
+    onCount?.(envs.filter(PAGE_FILTERS[0][2]).length);
+  };
+  q.oninput = () => draw();
+  status.textContent = "Loading agreements…";
+  store.list(null).then((a) => { envs = a; status.textContent = ""; draw(); })
+    .catch((err) => { status.textContent = err.message; status.classList.add("ag-err"); });
+}
+
+// how many agreements are waiting for signatures, for the menu
+export async function waitingCount(store) {
+  return (await store.list(null)).filter(PAGE_FILTERS[0][2]).length;
 }

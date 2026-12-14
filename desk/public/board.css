@@ -637,3 +637,9 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
   .ag-row .ag-cell, .ag-row-tools { grid-column: 2; }
   .ag-form { padding: 12px; }
 }
+
+/* ---------- BanksSign ---------- */
+.sign > .btn { margin-bottom: 18px; }
+.sign > .ag-form { margin-bottom: 18px; }
+.ag-job { font-weight: 700; color: var(--indigo); }
+.ag-job:hover { color: var(--plum); }

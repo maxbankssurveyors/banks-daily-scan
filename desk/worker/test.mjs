@@ -686,6 +686,12 @@ sql.prepare("UPDATE envelopes SET status = 'declined' WHERE id = ?").run(C.id);
 check("void a declined agreement: allowed", (await voidIt(C.id, { reason: "Tenant declined; sending a new one" })).json?.agreement?.status === "voided");
 check("void an unknown agreement: 404", (await voidIt("00000000-0000-4000-8000-000000000000", { reason: "x" })).status === 404);
 check("default list leaves voided ones out", JSON.stringify((await call("/api/agreements", { w: worker })).json?.agreements.map((a) => a.id)) === JSON.stringify([E.id, AID]));
+r = await call("/api/agreements?status=all", { w: worker });
+check("status=all (BanksSign): every agreement, voided and completed too, newest first", r.status === 200
+  && r.json?.agreements.length === rows("SELECT COUNT(*) AS n FROM envelopes")[0].n
+  && ["voided", "completed", "out"].every((st) => r.json.agreements.some((x) => x.status === st))
+  && r.json.agreements.every((x, k, all) => k === 0 || all[k - 1].created_at >= x.created_at));
+check("status=anything else: 400", (await call("/api/agreements?status=open", { w: worker })).status === 400);
 
 // downloaded
 const dl = (id) => call(`/api/agreements/${id}/downloaded`, { method: "POST", body: {}, w: worker });

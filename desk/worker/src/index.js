@@ -10,7 +10,8 @@
 //   GET  /api/jobs         every job's short row, for "All jobs"; /api/jobs/{ref} one job's card and notes
 //   POST /api/jobs/{ref}/notes   add a note to a job's context file {text}
 //   POST /api/tasks/{id}   {action, ...}: claim, unclaim, note, done, undone, snooze, pin, unpin, restore
-//   GET  /api/agreements   e-signing (desk/sign/README.md): ?job={ref} one job's, else those out or declined
+//   GET  /api/agreements   e-signing (desk/sign/README.md): ?job={ref} one job's, ?status=all every one
+//                          (BanksSign), else those out or declined
 //   POST /api/agreements   send one for signing: form with job, title, file (the PDF), signers (JSON)
 //   GET  /api/agreements/{id}               one agreement, its signatures and its audit trail
 //   GET  /api/agreements/{id}/document.pdf  the original PDF
@@ -851,6 +852,10 @@ async function listAgreements(env, url) {
     const job = url.searchParams.get("job").trim();
     if (!job || job.length > 40) throw new HttpError(400, "That job reference is not valid.");
     where = "job_ref = ?"; args = [job];
+  } else if (url.searchParams.has("status")) {
+    // BanksSign, the board's e-signing page: every agreement, whatever its state
+    if (url.searchParams.get("status") !== "all") throw new HttpError(400, "That list is not one the board knows.");
+    where = "1 = 1";
   }
   const pick = `FROM envelopes WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ${LIST_MAX}`;
   const [rows, signers] = await Promise.all([
