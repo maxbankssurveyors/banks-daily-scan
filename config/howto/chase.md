@@ -15,10 +15,9 @@
 - click: Say what we need and ask for it by a date about a week away. [check] Ask the job's owner if unsure of the date.
 - check: It names the thing we need and a date, in three sentences or fewer.
 
-## Step: Get it checked if it goes to a client, then send.
-- why: Chases to clients go out only after the job's owner or Luke has read them. [check] Luke to confirm which chases need his OK.
-- click: For a client: close it unsent (it stays in Drafts) and tell the person under "If stuck, ask".
-- click: Once approved, or straight away for a routine third-party chase, click "Send".
+## Step: Send it.
+- why: This how-to is for third parties (councils, the RPA, solicitors, agents, utilities). Clients are phoned and emailed personally, with their own how-to.
+- click: Click "Send".
 - check: It is in "Sent Items".
 
 ## Step: Record it.

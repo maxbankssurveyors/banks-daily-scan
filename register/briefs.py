@@ -189,6 +189,8 @@ def load_howto(kind, folder=None):
 
 def howto_kind(task):
     if task.get("source") == "service": return "service"
+    if task.get("kind") == "chase" and str(task.get("party") or "").strip().lower() in ("client", "client?"):
+        return "chase-client"   # clients are phoned and emailed by a person, never by the Chaser
     return HOWTO_FOR.get(task.get("kind"), "admin")
 
 
@@ -309,6 +311,8 @@ def gather(task, wb, glossary=None, staff=None, today=None):
                    "land_area": txt(client.get("Land area (from files)"), 200), "livestock": txt(client.get("Livestock (from files)"), 200),
                    "contact_people": txt(client.get("Contact people"), 300), "agents_third_parties": txt(client.get("Agents / third parties"), 300),
                    "first_on_record": (ix.first.get(cr) or "")[:4] or None,
+                   "phone": txt(client.get("Phone"), 120) if kind == "chase-client" else None,
+                   "email": txt(client.get("Email"), 200) if kind == "chase-client" else None,
                    "address": txt(client.get("Address"), 300) if kind == "bill" else None,
                    "billing_address": txt(client.get("Billing address (latest invoice)"), 300) if kind == "bill" else None,
                    "other_live_jobs": others},
@@ -357,6 +361,7 @@ def fixed_parts(task, facts, staff=None):
     if c.get("type"): about.append(f"{c['type']}.")
     if c.get("enterprise"): about.append(f"Farming or business: {c['enterprise']}.")
     if c.get("land_area"): about.append(f"Land: {c['land_area']}.")
+    if c.get("phone"): about.append(f"Phone: {c['phone']}.")
     client = {"name": c.get("name") or task.get("client") or "", "about": " ".join(about),
               "since": c.get("first_on_record") or "", "other_jobs": c.get("other_live_jobs", [])}
     if card.get("what_this_job_is"):
@@ -453,7 +458,7 @@ def task_lines(task, facts):
     kind = t.get("kind") or howto_kind(task)
     w = waiting(j.get("waiting_on_checked"))
     lines = []
-    if kind == "chase":
+    if kind in ("chase", "chase-client"):
         ours = facts.get("our_last_email")
         if w.get("cat") in THEM and w.get("who"):
             who, need = w["who"], w.get("need")
@@ -673,7 +678,7 @@ def build_prompt(task, facts, howto):
     kind = facts.get("task", {}).get("kind") or howto_kind(task)
     return "\n\n".join([RULES,
                         f"TASK ID: {task['id']}\nTASK: {task.get('task')}\nTASK KIND: {kind}"
-                        + ("\nWrite the \"draft\" (rule 9)." if kind in ("chase", "reply") else "\n\"draft\" is \"\"."),
+                        + ("\nWrite the \"draft\" (rule 9)." if kind in ("chase", "chase-client", "reply") else "\n\"draft\" is \"\"."),
                         "THIS TASK FROM THE MASTER (built from FACTS; make it clearer, never more general):\n"
                         + "\n".join(task_lines(task, facts)),
                         "HOW-TO (the firm's procedure for this kind of task):\n" + howto["text"],

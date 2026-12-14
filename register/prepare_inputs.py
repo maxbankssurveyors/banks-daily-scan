@@ -22,7 +22,9 @@ def prepare(out_dir: Path, work: Path, data: Path):
     def write(name, rows_, cols, delim=","):
         with open(work / name, "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=cols, delimiter=delim, extrasaction="ignore"); w.writeheader(); w.writerows(rows_)
-    for name in ("files_index.csv", "job_timeline.csv", "jobs_progress.csv", "facts.csv", "grant_docs.csv", "duplicates.csv"):
+    cad = out_dir.parent / "config" / "chase_cadence.csv"   # the one cadence table (Chase cadence tab), also used by jobcalc.py
+    if cad.exists(): shutil.copy(cad, work / "chase_cadence.csv")
+    for name in ("files_index.csv", "job_timeline.csv", "jobs_progress.csv", "facts.csv", "grant_docs.csv", "duplicates.csv", "chase_status.csv"):
         if (out_dir / name).exists(): shutil.copy(out_dir / name, work / name)
     # invoices -> invoices_clean.tsv (adds the client ref column)
     inv = rows("invoices.csv")

@@ -37,7 +37,10 @@ KEYS = {"Clients": ["Client ref"], "Jobs": ["Job ref", "Monday link", "Instructi
         "Email findings to check": ["Ref", "Field", "Value"], "Unmatched correspondents": ["Address"], "Email links to check": ["Message id"],
         "Calls to check": ["Call id"]}
 CONFIG_TABS = [("Ref aliases", "ref_aliases"), ("Keywords", "keywords"), ("Domain roles", "domain_roles"), ("Chase cadence", "chase_cadence"),
-               ("Settings", "settings"), ("Protected columns", "protected_columns"), ("Glossary", "glossary")]   # Glossary: plain meanings used on job cards
+               ("Settings", "settings"), ("Protected columns", "protected_columns"), ("Glossary", "glossary"),   # Glossary: plain meanings used on job cards
+               ("Chase wording", "chase_wording"), ("Chase senders", "chase_senders"), ("Do not chase", "do_not_chase")]   # automatic chasing (chasing/)
+CHASE_LOG_COLS = ["run_at", "mode", "job_ref", "mailbox", "to", "role", "chase_no", "first_unanswered", "send_at", "subject", "text", "note"]
+RED = PatternFill("solid", fgColor="F4CCCC")
 
 def headers(ws): return [c.value for c in next(ws.iter_rows(min_row=1, max_row=1))]
 def norm(v):
@@ -197,7 +200,15 @@ def finalise(built: Path, live: Path | None, out_dir: Path, cfg_dir: Path, gen_f
             c = wj.cell(row=r, column=base + i, value=clean(f.get(key, "") or None)); c.fill = GREY; c.font = F
         for i in range(1, len(CLAUDE_COLS) + 1):
             c = wj.cell(row=r, column=base + len(SCRIPT_COLS) + i); c.fill = GREY; c.font = F
-    style_header(wj, [wj.column_dimensions[get_column_letter(i)].width or 14 for i in range(1, base + 1)] + [24] * len(SCRIPT_COLS) + [30] * len(CLAUDE_COLS))
+    # automatic chasing: what the chaser did or will do (script), and a yellow column to pause it for a job (human)
+    chase = {r_["job_ref"]: r_["chasing"] for r_ in rows("chase_status.csv")}
+    ca = base + len(SCRIPT_COLS) + len(CLAUDE_COLS) + 1
+    wj.cell(row=1, column=ca, value="Auto chasing"); wj.cell(row=1, column=ca + 1, value="Pause chasing")
+    for r in range(2, wj.max_row + 1):
+        v = chase.get(norm(wj.cell(row=r, column=jr_col).value), "")
+        c = wj.cell(row=r, column=ca, value=clean(v) or None); c.font = F; c.fill = RED if "URGENT" in v else GREY
+        c = wj.cell(row=r, column=ca + 1); c.font = F; c.fill = YELLOW
+    style_header(wj, [wj.column_dimensions[get_column_letter(i)].width or 14 for i in range(1, base + 1)] + [24] * len(SCRIPT_COLS) + [30] * len(CLAUDE_COLS) + [44, 18])
     # 2. Timeline from the scan
     folder_of = {}
     for r in range(2, wb["Clients"].max_row + 1):
@@ -225,6 +236,8 @@ def finalise(built: Path, live: Path | None, out_dir: Path, cfg_dir: Path, gen_f
     q = rows("change_queue.csv")
     table_tab(wb, "Change Queue", ["run_date", "job_ref", "what_changed", "status", "processed_date"], q, [11, 10, 90, 10, 12], GREY, before)
     table_tab(wb, "Run log", ["start", "end", "messages_per_mailbox", "jobs_changed", "jobs_queued", "packs_written", "flags_by_type", "errors"], rows("run_log.csv"), [20, 20, 40, 10, 10, 10, 50, 40], GREY, before)
+    table_tab(wb, "Chase log", CHASE_LOG_COLS, sorted(rows("chase_log.csv"), key=lambda r_: r_.get("run_at", ""), reverse=True),
+              [18, 10, 10, 26, 30, 18, 8, 12, 18, 50, 80, 40], GREY, before)
     for title, name in CONFIG_TABS:
         p = cfg_dir / f"{name}.csv"
         if p.exists():

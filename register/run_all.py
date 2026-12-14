@@ -3,7 +3,7 @@ run_all.py - the whole daily run, in order. Read and record only.
   1. download the live register (with its version tag)
   2. bring the yellow config tables and Change Queue statuses back from it
   3. fetch monday (if MONDAY_TOKEN is set)
-  4. daily scan (files, mail, evidence layer, evidence packs)
+  4. daily scan (files, mail, evidence layer, evidence packs), then automatic chasing of third parties (chasing/)
   5. build the register from the scan, finalise it (protected columns carried across), then the job cards
      (Job cards tab; AI only for jobs whose evidence changed)
   6. validate, and the run report (what changed, what needs a person)
@@ -74,6 +74,11 @@ if not os.environ.get("RUN_ALL_SKIP_SCAN"): step("daily scan", scan)
 if (OUT / "scan_notes.json").exists():   # what the scan had to work around (a mailbox not fully read, a SharePoint re-list): goes in the run report
     try: notes += [str(n) for n in json.loads((OUT / "scan_notes.json").read_text(encoding="utf-8"))]
     except Exception: pass
+def chase():   # automatic chasing of third parties (chasing/README.md); before the build so its log goes on this register
+    sys.path.insert(0, str(HERE / "chasing")); import run_chase
+    return run_chase.chase_step(OUT, CFG, live if etag else None, cfg, token, log)
+chase_res = step("automatic chasing", chase)
+if chase_res and chase_res.get("failed"): notes.append(f"automatic chasing failed: {chase_res['failed']} chase(s) not sent (see the Chase log tab)")
 def build():
     w = WORK / "work"
     if w.exists(): shutil.rmtree(w)

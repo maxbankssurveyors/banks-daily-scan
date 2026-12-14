@@ -31,3 +31,4 @@ Jobs,Fee basis,agent:data
 Calls to check,Correct job ref,human
 Calls to check,Correct client ref,human
 Calls to check,Number belongs to,human
+Jobs,Pause chasing,human

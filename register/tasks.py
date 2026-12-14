@@ -114,6 +114,37 @@ def cadences(cfg_dir=CFG):
     with open(Path(cfg_dir) / "chase_cadence.csv", encoding="utf-8") as f:
         return {r["role"].strip().lower(): float(r["days"]) for r in csv.DictReader(f)}
 
+def chaser_mode(cfg_dir=CFG):
+    """The Settings tab's auto_chase (off | dry-run | on), as the run copied it into config/settings.csv."""
+    p = Path(cfg_dir) / "settings.csv"
+    if not p.exists(): return "dry-run"
+    with open(p, encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            if (r.get("setting") or "").strip() == "auto_chase": return (r.get("value") or "dry-run").strip().lower()
+    return "dry-run"
+
+CLIENT_PARTIES = ("client", "client?")
+
+def is_client(party):
+    return str(party or "").strip().lower() in CLIENT_PARTIES
+
+def chaser_covers(job, party, mode):
+    """True when the Chaser (chasing/) is sending this job's chase to that third party, so the board leaves it off:
+    no double chasing. Only when auto_chase is on, and only for a party the Jobs "Auto chasing" column shows it is
+    chasing (it leaves out a party with no address, a paused job, an invoice email and so on: those stay a person's
+    task). Clients are never covered: they are emailed and called by a person."""
+    if mode != "on" or is_client(party): return False
+    p = str(party or "").strip().lower()
+    for item in str(job.get("Auto chasing") or "").split(" | "):
+        low = item.strip().lower()
+        if not low or low.startswith(("paused", "urgent")): continue
+        if p in ("other", "others") or p.split(" ")[0] in low: return True
+    return False
+
+def chaser_urgent(job):
+    """The Chaser's "URGENT: phone ..." items: every chase went unanswered, so a person phones them."""
+    return [x.strip() for x in str(job.get("Auto chasing") or "").split(" | ") if x.strip().startswith("URGENT")]
+
 def team_hours(today, cfg_dir=CFG):
     key = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"][today.weekday()]
     with open(Path(cfg_dir) / "staff.csv", encoding="utf-8") as f:
@@ -390,7 +421,7 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
     billed, by_client, xj = invoiced(inv, xero or [])
     since = today - dt.timedelta(days=3 * 365)
     client_value = {c: sum(v for d, v in xs if d and d >= since) for c, xs in by_client.items()}
-    cad, out = cadences(cfg_dir), []
+    cad, out, mode = cadences(cfg_dir), [], chaser_mode(cfg_dir)
     staff, chain, roles = staff_names(cfg_dir), rules_chain(wb), staff_roles(cfg_dir)
     cards = {ref(c.get("Job ref")): c for c in rows(wb, "Job cards")}
 
@@ -444,9 +475,18 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
                 add("respond", titled(lambda n: f"Reply to {n}", names), "court", waited=waited, party=party)
         elif who == "them":
             c = cadence_for(party, cad)
-            if waited > c:
+            if waited > c and is_client(party):
+                # clients are never chased by the Chaser: a person phones them and follows up by email
+                add("chase", titled(lambda n: f"Call and email {n}: no reply in {int(waited)} days", names), "court",
+                    waited=waited, cadence=c, party=party)
+            elif waited > c and not chaser_covers(j, party, mode):
                 add("chase", titled(lambda n: f"Chase {n}: no reply in {int(waited)} days", names), "court",
                     waited=waited, cadence=c, party=party)
+        for i, u in enumerate(chaser_urgent(j)):
+            # every automatic chase went unanswered: a person phones them
+            m = re.match(r"URGENT: phone (\S+)", u)
+            add("chase", short(u.replace("URGENT: phone", "Phone", 1)), "chaser" + (str(i + 1) if i else ""), waited=waited,
+                party=m.group(1) if m else "other", reason="The Chaser's emails had no reply")
 
         # 2. the next task, with any due date: the job's deadline first, else the card's "(by ...)" date
         dl = due_from(j, service, today, pol)
@@ -454,6 +494,7 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
         if dl and not dl[3]: due_kw = dict(due=dl[0], loss=dl[1], due_label=dl[2])
         elif cdue: due_kw = dict(due=cdue, loss=pol.get("loss_card_target", pol["loss_internal"]), due_label="our target date")
         if src == "next" and nk == "chase" and who == "them": nk = None   # the court chase above is the same task
+        if nk == "chase" and chaser_covers(j, party, mode): nk = None    # the Chaser is emailing them
         if nk == "bill":
             xs = sorted(xj.get(jr, []), key=lambda x: x["date"] or dt.date.min)
             if xs:

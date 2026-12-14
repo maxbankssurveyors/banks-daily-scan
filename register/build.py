@@ -312,9 +312,7 @@ for k,v,note in [('Age: +% per 30 days since instruction',10,'Older job wins tie
     for ci,x in enumerate([k,v,note],1): wr.cell(row=rn,column=ci,value=x).font=F
     rn+=1
 rn+=1
-wr.cell(row=rn,column=1,value='CHASE CADENCE - days before a wait becomes a chase (edit)').font=B; rn+=1
-for p,dys in [('client',7),('tenant',7),('contractor',7),('solicitor',10),('council (planning)',21),('RPA',21),('utility company',14),('VOA',28),('PINS',28),('buyer / market',14),('default',10)]:
-    wr.cell(row=rn,column=1,value=p).font=F; wr.cell(row=rn,column=2,value=dys).font=F; rn+=1
+wr.cell(row=rn,column=1,value='CHASE CADENCE - see the Chase cadence tab: the one table for chase days, used by the scan, the priority score and automatic chasing').font=B; rn+=1
 import pickle;pickle.dump(dict(folders=folders,clients=clients,book=book,jobs=jobs,allrefs=allrefs,exc=exc),open('state.pkl','wb'))
 wb.move_sheet('Read me',offset=len(wb.sheetnames)-1)
 wb.active=wb.sheetnames.index('Clients')

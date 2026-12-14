@@ -42,6 +42,9 @@ for fn in ():   # Grant Hub is fake test data - not used
             if p_ and re.fullmatch(r'C\d+', p_[0].strip()): BOARD_CLIENT[p_[0].strip()].append((fn, p_))
             if p_ and re.fullmatch(r'C\d+-\d+', p_[0].strip()): BOARD[p_[0].strip()] = p_[2] if len(p_) > 2 else ''; BOARD_DL[p_[0].strip()] = ((p_[3] if len(p_) > 3 else ''), (p_[4] if len(p_) > 4 and not p_[4].strip().isdigit() else ''))
 SLA = [r for r in csv.DictReader(open('sla.tsv', encoding='utf-8'), delimiter='\t')] if __import__('os').path.exists('sla.tsv') else []
+# automatic chasing: a thread where every chase went unanswered becomes "URGENT: phone ..." (chasing/candidates.py)
+CHASE_URGENT = {r['job_ref']: [x for x in r['chasing'].split(' | ') if x.startswith('URGENT')]
+                for r in csv.DictReader(open('chase_status.csv', encoding='utf-8'))} if __import__('os').path.exists('chase_status.csv') else {}
 tl_in = list(csv.DictReader(open('job_timeline.csv', encoding='utf-8')))
 inv_svc = collections.defaultdict(list); inv_old = collections.defaultdict(list)   # inv_old: fee accounts from before Xero
 for r in csv.DictReader(open('invoices_clean.tsv', encoding='utf-8'), delimiter='\t'):
@@ -251,6 +254,7 @@ for jref, p, svc, reached, events, files in out_rows:
                     results.append((4 if left <= 14 else 1, dl, f"RPA DEADLINE {dl} ({left} days): {note or BOARD.get(jref, '')}"))
                 else:
                     results.append((1, dl, f"RPA deadline per Grant Hub {dl} ({left} days) - unconfirmed, check: {note or BOARD.get(jref, '')}"))
+        for u in CHASE_URGENT.get(jref, []): results.append((4, '', u))
         if results:
             sev, due, due_status = sorted(results, key=lambda x: (-x[0], 0 if x[2].startswith(('RPA DEADLINE','RPA deadline per Grant Hub','Submission not evidenced','OVERDUE','URGENT','PLANNING')) else 1, x[1] or '9'))[0]
     final_rows.append(dict(job_ref=jref, internal_due=due, due_status=due_status, client_ref=jref.split('-')[0], folder_name=' | '.join(sorted(jnames[jref])) or p.get('folder_name', ''),

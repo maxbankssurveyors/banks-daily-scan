@@ -2,6 +2,11 @@ fees=sorted(float(j['value']) for j in jobs if j['value'] and float(j['value'])>
 MED=fees[len(fees)//2] if fees else 1
 BASE={'build':100,'respond':90,'new instruction':85,'review':70,'chase':50,'admin':30,'wait':0,'none':0}
 CAD={'client':7,'RPA':21,'others':10}
+if __import__('os').path.exists('chase_cadence.csv'):   # the Chase cadence tab is the one cadence table
+    import csv as _cc
+    _cad={(r.get('role') or '').strip():(r.get('days') or '').strip() for r in _cc.DictReader(open('chase_cadence.csv',encoding='utf-8'))}
+    for _k,_src in (('client','client'),('RPA','RPA'),('others','default')):
+        if _cad.get(_src,'').isdigit(): CAD[_k]=int(_cad[_src])
 def jobcalc(j):
     g=grant_by_ref.get((j['ref'] or '').replace(' ',''))
     upd=_dt.date.fromisoformat(j['updated']); cre=_dt.date.fromisoformat(j['created'])

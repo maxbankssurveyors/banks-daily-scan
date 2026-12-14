@@ -2,3 +2,8 @@ setting,value
 deep_check_per_run,15
 mail_history_from,2024-01-01
 cards_ai_per_run,100
+auto_chase,dry-run
+chase_daily_cap,25
+chase_per_recipient_per_day,3
+chase_send_hour,9
+chase_lookback_days,120

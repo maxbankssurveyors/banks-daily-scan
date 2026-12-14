@@ -1,0 +1,21 @@
+role,chase_no,text
+default,1,"{greeting}
+
+I am following up my email of {date_sent} below. Could you let me know where this stands, or when we can expect to hear from you?
+
+Many thanks,"
+default,2,"{greeting}
+
+I have not yet had a reply to my email of {date_sent} below. Could you let me know when you will be able to respond? A short update would be very helpful, as our client is waiting on this.
+
+Kind regards,"
+default,3,"{greeting}
+
+I am sorry to chase again about my email of {date_sent} below. If I have not heard from you by {phone_by}, I will give you a call to discuss.
+
+Kind regards,"
+council,1,"{greeting}
+
+I am following up my email of {date_sent} below. Could you let me know the current position, or when we can expect a response?
+
+Many thanks,"

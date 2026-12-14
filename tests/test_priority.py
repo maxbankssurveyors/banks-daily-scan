@@ -229,7 +229,7 @@ check("a council chase names the officer and the council", [x["task"] for x in b
 check("nobody known: the other side", [x["task"] for x in by3["C919-1"]] == ["Chase the other side: no reply in 42 days"])
 check("our own staff and monday.com are never named", [x["task"] for x in by3["C920-1"]] == ["Reply to the other side"])
 check("a chase uses the card's name for who we wait on", [x["task"] for x in by3["C921-1"] if x["source"] == "court"]
-      == ["Chase Sam Sample (client): no reply in 42 days"])
+      == ["Call and email Sam Sample (client): no reply in 42 days"])
 check("every title is short", all(len(x["task"]) <= T.TITLE_MAX for x in tasks3))
 
 # who does it (Maxwell, 7 Dec 2026): surveying work is Luke's or Josh's, admin work is Jessica's
@@ -240,6 +240,41 @@ check("admin work goes to Jessica, even when the card names Luke", T.who_does("b
 check("surveying work goes to Luke or Josh; a card naming one of them keeps that one", T.who_does("respond", "", roles) == "Luke or Josh"
       and T.who_does("build", "Josh", roles) == "Josh" and T.who_does("review", "Jessica", roles) == "Luke or Josh")
 check("every task carries who does it", all(x.get("person") in ("Jessica", "Luke or Josh", "Luke", "Josh") for x in tasks3))
+
+# the Chaser (Maxwell, 14 Dec 2026): it emails councils, the RPA and every other third party by itself; clients are
+# always phoned and emailed by a person. Once auto_chase is on, a third-party chase it is sending leaves the board.
+def chase_master(auto):
+    w = openpyxl.Workbook(); w.remove(w.active)
+    ws = w.create_sheet("Jobs"); ws.append(["Job ref", "Client (folder)", "Service (standard)", "Fee / value £", "Job status",
+                                            "Waiting on / whose court", "Days since activity", "Auto chasing"])
+    for r in [["C930-1", "Test A", SV, 1000, "Active", "them (council)", 42, auto],
+              ["C931-1", "Test B", SV, 1000, "Active", "them (client)", 42, None],
+              ["C932-1", "Test C", SV, 1000, "Active", "them (solicitor)", 42, None],
+              ["C933-1", "Test D", SV, 1000, "Active", "them (RPA)", 42,
+               "URGENT: phone RPA (rpa@example.com) - 3 chases unanswered since 2026-09-01"]]: ws.append(r)
+    return w
+cfg = tmp / "cfg"; shutil.copytree(HERE / "config", cfg)
+def set_mode(m):
+    (cfg / "settings.csv").write_text("setting,value\nauto_chase," + m + "\n", encoding="utf-8")
+COVER = "Waiting on council (Testville) (planning@example.com): chase 2 of 3 due 2026-12-20"
+set_mode("on")
+tk, _ = T.build_tasks(chase_master(COVER), today2, [], cfg_dir=cfg)
+byc = {}
+for x in tk: byc.setdefault(x["job"], []).append(x["task"])
+check("Chaser on: a council chase it is sending is not on the board", not any(t.startswith("Chase") for t in byc.get("C930-1", [])))
+check("Chaser on: a client is still called and emailed by a person", any(t.startswith("Call and email") for t in byc["C931-1"]))
+check("Chaser on: a third party it is not chasing (no address, paused...) stays a person's task",
+      any(t.startswith("Chase") for t in byc["C932-1"]))
+check("all automatic chases unanswered: phone them", any(t.startswith("Phone RPA") for t in byc["C933-1"]))
+tk, _ = T.build_tasks(chase_master("Paused: council (Testville) not chased (client asked us to wait)"), today2, [], cfg_dir=cfg)
+check("paused on the master: the council chase is back on the board", any(x["task"].startswith("Chase") for x in tk if x["job"] == "C930-1"))
+set_mode("dry-run")
+tk, _ = T.build_tasks(chase_master(COVER), today2, [], cfg_dir=cfg)
+check("dry-run: nothing is sent, so the council chase stays on the board", any(x["task"].startswith("Chase") for x in tk if x["job"] == "C930-1"))
+from register import briefs as B
+hc = B.load_howto(B.howto_kind({"kind": "chase", "party": "client"}))
+check("a client chase uses the phone-and-email how-to", hc["kind"] == "chase-client" and hc["title"].startswith("Phone and email")
+      and B.howto_kind({"kind": "chase", "party": "council"}) == "chase")
 
 shutil.rmtree(tmp, ignore_errors=True)
 print("ALL PASS" if ok else "SOME FAILED")
