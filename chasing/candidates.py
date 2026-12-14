@@ -38,7 +38,7 @@ def day(v):
     except ValueError: return None
 
 def parts(v):
-    """'2026-11-09 | mail@floodflow.co.uk | drainage consultant' -> (date, address, role)"""
+    """'2026-11-09 | info@drainage.example | drainage consultant' -> (date, address, role)"""
     p = [x.strip() for x in str(v or "").split("|")]
     return (day(p[0]) if p else None, (p[1].lower() if len(p) > 1 else ""), (p[2] if len(p) > 2 else ""))
 
