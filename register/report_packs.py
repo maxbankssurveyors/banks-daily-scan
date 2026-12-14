@@ -171,6 +171,9 @@ def publish(lst, wanted_packs, existing=None, log=print, finished=lambda pid: Fa
     for pid, p in wanted_packs.items():
         tid, text = PREFIX + pid, json.dumps(p, ensure_ascii=False, separators=(",", ":"))
         if dismissed(existing.get(tid, {})): continue          # staff said "not needed": never brought back
+        if len(text) > TASK_JSON_MAX and p.get("research"):   # keep the answers, drop the raw research copy
+            p = dict(p, research={"fp": p["research"].get("fp"), "at": p["research"].get("at"), "answers": []})
+            text = json.dumps(p, ensure_ascii=False, separators=(",", ":"))
         if len(text) > TASK_JSON_MAX:
             log(f"Report packs: {pid} is too long for the List; left off"); continue
         cur = existing.get(tid, {})

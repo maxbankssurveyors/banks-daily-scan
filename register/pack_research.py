@@ -224,6 +224,12 @@ def research(packs, existing, wb, rows, ref, cfg, log=print, cap=40, today=None,
         try: old = (json.loads((existing.get("_report|" + pid) or {}).get("Task") or "{}") or {}).get("research") or {}
         except ValueError: pass
         fp = fingerprint(p, digests.get(p["job_ref"]))
+        if old.get("fp") == fp and not old.get("answers") and old.get("at"):   # trimmed copy: answers are in the questions
+            for q in (json.loads((existing.get("_report|" + pid) or {}).get("Task") or "{}").get("questions") or []):
+                mine = next((x for x in p["questions"] if x["id"] == q["id"]), None)
+                if mine is not None and q.get("source") and not mine.get("answer"):
+                    mine["answer"], mine["source"] = q.get("answer"), q["source"]
+            p["research"] = old; continue
         if old.get("fp") == fp or (old and p["job_ref"] not in digests):   # unchanged, or no evidence here to redo it
             apply(p, old); continue
         if old: apply(p, old)                       # keep the last answers until the new ones come
