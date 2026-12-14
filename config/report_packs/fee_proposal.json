@@ -1,0 +1,114 @@
+{
+  "type": "fee_proposal",
+  "report": "Fee proposal email",
+  "questions": [
+    {
+      "id": "job_ref_contact",
+      "group": "agent",
+      "q": "Job ref, client first name and email to send to",
+      "prefill": "client.email"
+    },
+    {
+      "id": "fee_on_file",
+      "group": "agent",
+      "q": "Fee a staff member already wrote to this client on this matter (word for word), or none"
+    },
+    {
+      "id": "meeting",
+      "group": "agent",
+      "q": "Meeting date, time and form (site visit, office or phone)"
+    },
+    {
+      "id": "last_contact",
+      "group": "agent",
+      "q": "Last contact with the client before this email: date and form"
+    },
+    {
+      "id": "same_day_email",
+      "group": "agent",
+      "q": "Has the surveyor already emailed the client on this matter today?"
+    },
+    {
+      "id": "business_or_private",
+      "group": "agent",
+      "q": "Is the client a business or a private individual?",
+      "prefill": "client.enterprise"
+    },
+    {
+      "id": "site_address",
+      "group": "agent",
+      "q": "Site name and address with postcode, from the client's own emails or a plan",
+      "prefill": "client.address"
+    },
+    {
+      "id": "service",
+      "group": "office",
+      "q": "Service the client asked for, in one line",
+      "prefill": "job.service"
+    },
+    {
+      "id": "route",
+      "group": "office",
+      "q": "One route, or price two (e.g. prior approval and full application)?"
+    },
+    {
+      "id": "fee",
+      "group": "office",
+      "q": "Surveyor to decide: the fee"
+    },
+    {
+      "id": "fee_basis_scope",
+      "group": "office",
+      "q": "Fee basis (fixed, per route, hourly, grant tariff) and what it includes"
+    },
+    {
+      "id": "already_told",
+      "group": "office",
+      "q": "What did you already tell the client about fee, timing or next steps?"
+    },
+    {
+      "id": "enclosures",
+      "group": "office",
+      "q": "What goes with the email besides the Standard Terms (drawings, plan, advice letter)?"
+    },
+    {
+      "id": "terms_sender",
+      "group": "office",
+      "q": "Do you attach the Standard Terms, or will admin issue them?"
+    },
+    {
+      "id": "not_included",
+      "group": "office",
+      "q": "List what is not included (council fee, Planning Portal charge, reports)?"
+    },
+    {
+      "id": "delay_reason",
+      "group": "office",
+      "q": "Reason for the delay, in one line",
+      "when": "sent more than a week after the meeting"
+    },
+    {
+      "id": "timing_point",
+      "group": "office",
+      "q": "Any timing point to raise (rule change, grant window, council deadline)?"
+    },
+    {
+      "id": "other_service",
+      "group": "office",
+      "q": "Any other service raised at the meeting to offer?"
+    },
+    {
+      "id": "building_size",
+      "group": "client",
+      "q": "Use and rough size of the proposed building (length, width, eaves height)",
+      "when": "building proposal"
+    },
+    {
+      "id": "floor_site_area",
+      "group": "client",
+      "q": "Gross floor area of the building and the site (red line) area",
+      "when": "council fee to be listed"
+    }
+  ],
+  "photos": []
+}

@@ -6,6 +6,7 @@
 //   GET  /auth/callback    where Microsoft sends people back; sets the __Host-board_session cookie
 //   GET  /auth/logout      clears the session, then shows /signed-out
 //   GET  /api/board        today's board: {date, built_at, team, me, tasks}
+//   GET  /api/reports      the report packs; POST /api/reports/{id} {action: "pack", pack_state} saves one
 //   GET  /api/jobs         every job's short row, for "All jobs"; /api/jobs/{ref} one job's card
 //   POST /api/tasks/{id}   {action, ...}: claim, unclaim, note, done, undone, snooze, pin, unpin, restore
 //   anything else          the page's files; "/" and "/index.html" are switched to live mode
@@ -96,6 +97,14 @@ async function handle(request, env) {
   if (path === "/api/jobs" || path.startsWith("/api/jobs/")) {
     if (request.method !== "GET") throw new HttpError(405, "Use GET to read jobs.");
     return path === "/api/jobs" ? readJobs(env) : readJob(env, decodeURIComponent(path.slice("/api/jobs/".length)));
+  }
+  if (path === "/api/reports") {
+    if (request.method !== "GET") throw new HttpError(405, "Use GET to read the reports.");
+    return readReports(env);
+  }
+  if (path.startsWith("/api/reports/")) {
+    if (request.method !== "POST") throw new HttpError(405, "Use POST to save a report pack.");
+    return savePack(request, env, me, path.slice("/api/reports/".length));
   }
   if (path.startsWith("/api/tasks/")) {
     if (request.method !== "POST") throw new HttpError(405, "Use POST to change a task.");
@@ -507,12 +516,59 @@ async function readJob(env, ref) {
   return json({ job: card });
 }
 
+// ---------------------------------------------------------------- GET /api/reports, POST /api/reports/{id}
+// The report packs (register/report_packs.py): the run writes each pack in Task ("_report|<job>|<type>",
+// BoardDate "_reports"); what staff fill in is kept here in Notes as JSON {answers, photos, draft}.
+const PACK_MAX = 60000;
+async function readReports(env) {
+  const reports = [];
+  for (const it of await itemsWhere(env, "BoardDate", "_reports")) {
+    const f = it.fields || {};
+    if (!String(f.TaskId || "").startsWith("_report|")) continue;
+    const p = obj(parseJson(f.Task, null));
+    if (!p || !Array.isArray(p.questions)) continue;
+    const st = obj(parseJson(f.Notes, null)) || {};
+    if (st.dismissed) continue;
+    reports.push({ ...p, id: String(f.TaskId).slice("_report|".length), pack_state: st });
+  }
+  reports.sort((a, b) => String(a.due || "9999").localeCompare(String(b.due || "9999")));
+  return json({ reports });
+}
+
+async function savePack(request, env, me, rawId) {
+  let id;
+  try { id = decodeURIComponent(rawId); } catch { throw new HttpError(400, "That report address is not valid."); }
+  if (!/^C\d{1,5}-\d{1,4}\|[a-z0-9_]{2,40}$/.test(id)) throw new HttpError(400, "That report address is not valid.");
+  const type = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  if (type !== "application/json") throw new HttpError(415, "Send the change as JSON.");
+  const body = await readBody(request, PACK_MAX + 1000);
+  if (body.action !== "pack" || !obj(body.pack_state)) throw new HttpError(400, "That change could not be read.");
+  const ps = body.pack_state;
+  const clean = { answers: obj(ps.answers) || {}, photos: obj(ps.photos) || {} };
+  for (let i = 0; i < TRIES; i++) {
+    const item = (await itemsWhere(env, "TaskId", `_report|${id}`))[0];
+    if (!item) throw new HttpError(404, "That report is not on the Reports page.");
+    const was = obj(parseJson(item.fields?.Notes, null)) || {};
+    // a draft request: who and when come from the sign-in and the clock, never from the page
+    if (obj(ps.draft)) clean.draft = obj(was.draft) || { by: me, at: new Date().toISOString(), status: "asked" };
+    if (ps.dismissed) clean.dismissed = obj(was.dismissed) || { by: me, at: new Date().toISOString() };   // "not needed"
+    const text = JSON.stringify(clean);
+    if (text.length > PACK_MAX) throw new HttpError(413, "That report pack is too big to save. Shorten some answers.");
+    const headers = item.eTag ? { "If-Match": item.eTag } : {};
+    const r = await graph(env, "PATCH", `${itemsUrl(env)}/${encodeURIComponent(item.id)}/fields`, { body: { Notes: text }, headers });
+    if (r.status === 412) continue;
+    if (!r.ok) throw await graphFailed(r, "update");
+    return json({ id, pack_state: clean });
+  }
+  throw new HttpError(409, "Someone else was saving this report pack at the same moment. Try again.");
+}
+
 // ---------------------------------------------------------------- POST /api/tasks/{id}
 async function changeTask(request, env, me, rawId) {
   let id;
   try { id = decodeURIComponent(rawId); } catch { throw new HttpError(400, "That task address is not valid."); }
   if (!id || id.length > 255) throw new HttpError(400, "That task address is not valid.");
-  if (id === META || id.startsWith("_job")) throw new HttpError(400, "That is not a task on the board.");
+  if (id === META || id.startsWith("_")) throw new HttpError(400, "That is not a task on the board.");
   const type = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
   if (type !== "application/json") throw new HttpError(415, "Send the change as JSON.");
   const edit = planChange(await readBody(request), env, me);
@@ -533,9 +589,9 @@ async function changeTask(request, env, me, rawId) {
 }
 
 // Reads at most MAX_BODY bytes, whatever Content-Length says (or if it is missing), then stops.
-async function readBody(request) {
+async function readBody(request, max = MAX_BODY) {
   const tooBig = () => new HttpError(413, "That change is too big to save.");
-  if (Number(request.headers.get("Content-Length")) > MAX_BODY) throw tooBig();
+  if (Number(request.headers.get("Content-Length")) > max) throw tooBig();
   const chunks = [];
   let size = 0;
   if (request.body) {
@@ -544,7 +600,7 @@ async function readBody(request) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_BODY) { await reader.cancel().catch(() => {}); throw tooBig(); }
+      if (size > max) { await reader.cancel().catch(() => {}); throw tooBig(); }
       chunks.push(value);
     }
   }

@@ -142,6 +142,11 @@ Opening a job shows its job card in the same sections as its "00 Job card" PDF. 
 `register/tasks.py --publish` writes the cards into the List (`shared/board_list.publish_jobs`, only changed ones);
 `--publish --jobs-only` writes just those, without the board or Xero.
 
-"Reports" (the question sheet and photo slots for each report, with a manual Draft report button) runs on the
-demo data only: the Worker has no `/api/reports` yet.
+"Reports": each morning `register/report_packs.py` finds every Active job whose stage means a report or letter will
+be drafted (`config/report_triggers.csv`) and which has no such report in its files or sent emails yet, and writes a
+pack: the questions and photos from `config/report_packs/<type>.json` (made from each kit), with what the master
+already holds filled in. The Worker serves them at `GET /api/reports` and saves what staff fill in (answers, ticks,
+photos marked in, the Draft report request, "not needed") with `POST /api/reports/{id}` into the item's Notes column;
+the run never writes Notes. Photos keep their name, date and checks only: saving the pictures into the job folder
+needs a SharePoint permission not yet given. The drafter that acts on Draft report is not built yet.
 

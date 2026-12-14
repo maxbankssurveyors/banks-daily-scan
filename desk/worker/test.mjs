@@ -509,6 +509,22 @@ check("jobs cannot be changed", (await call("/api/jobs", { method: "POST", body:
   && (await call("/api/tasks/_job%7CC1-1", { method: "POST", body: { action: "claim" }, w: worker })).status === 400);
 check("job items never show on the board", !(await call("/api/board", { w: worker })).json?.tasks.some((t) => t.id.startsWith("_job")));
 
+// Report packs: the run's pack from Task, what staff filled in from Notes; saving writes Notes only
+addItem({ TaskId: "_report|C5-1|class_q", BoardDate: "_reports", Title: "Pack", Task: JSON.stringify({ report: "Class Q", questions: [{ id: "a", q: "A?" }], photos: [], due: "2027-01-02" }) });
+addItem({ TaskId: "_report|C6-1|old", BoardDate: "", Title: "Gone", Task: JSON.stringify({ questions: [] }) });
+r = await call("/api/reports", { w: worker });
+check("reports: only the live packs, with their id", r.status === 200 && r.json?.reports.length === 1 && r.json.reports[0].id === "C5-1|class_q");
+const rp = (id, body) => call(`/api/reports/${encodeURIComponent(id)}`, { method: "POST", body, w: worker });
+r = await rp("C5-1|class_q", { action: "pack", pack_state: { answers: { a: { answer: "yes", ticked: true } }, draft: { by: "Someone else", at: "2000-01-01T00:00:00Z" } } });
+check("pack saved, draft request signed by the sign-in, not the page", r.status === 200 && r.json?.pack_state.answers.a.ticked === true
+  && r.json.pack_state.draft.by === "Ann" && r.json.pack_state.draft.at > "2026");
+r = await call("/api/reports", { w: worker });
+check("saved answers come back", r.json?.reports[0].pack_state.answers.a.answer === "yes");
+check("pack for an unknown report: 404; odd address: 400", (await rp("C7-1|class_q", { action: "pack", pack_state: {} })).status === 404
+  && (await rp("../x", { action: "pack", pack_state: {} })).status === 400);
+check("pack too big: 413", (await rp("C5-1|class_q", { action: "pack", pack_state: { answers: { a: { answer: "x".repeat(70000) } } } })).status === 413);
+check("report items cannot be changed as tasks", (await call("/api/tasks/_report%7CC5-1%7Cclass_q", { method: "POST", body: { action: "claim" }, w: worker })).status === 400);
+
 const saveKey = env.SESSION_KEY; env.SESSION_KEY = "too-short";
 check("SESSION_KEY missing or short: every request refused", (await call("/", { w: await load() })).status === 500);
 env.SESSION_KEY = saveKey;

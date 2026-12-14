@@ -1,0 +1,26 @@
+{
+  "type": "form_of_appointment",
+  "report": "Form of appointment (compulsory purchase and compensation)",
+  "questions": [
+    {"id": "claimants_found", "group": "agent", "q": "Possible claimants: notice addressees, legal owner (trust, SIPP or company?), occupier, postal address"},
+    {"id": "contact_role", "group": "agent", "q": "Is the client contact the owner, the occupier or a representative? Any proof of authority?"},
+    {"id": "notice", "group": "agent", "q": "Notice served on this client: section, date, plans; anything already signed with the promoter"},
+    {"id": "authority", "group": "agent", "q": "Acquiring authority (the promoter, not its land agent): short and full name"},
+    {"id": "scheme_names", "group": "agent", "q": "Scheme names: the promoter's name and our job name", "prefill": "job.name"},
+    {"id": "power", "group": "agent", "q": "Power used: section in a notice served on this client, or NSIP status on the PINS register"},
+    {"id": "works", "group": "agent", "q": "The works in a few words, from the notice or scheme papers"},
+    {"id": "footer_client", "group": "agent", "q": "Footer client name, as the firm files it", "prefill": "client.name"},
+    {"id": "footer_ref", "group": "agent", "q": "Footer job ref, from the master spreadsheet", "prefill": "card.reference_numbers"},
+    {"id": "other_clients", "group": "agent", "q": "Do we act for anyone else on this scheme?"},
+    {"id": "claimants", "group": "office", "q": "Claimant(s) on this form: owner, occupier or both; one form or several? Why any addressee is left off"},
+    {"id": "claimant_address", "group": "office", "q": "Claimant name with or without the postal address?"},
+    {"id": "scheme_on_form", "group": "office", "q": "Scheme name on the form: our job name or the promoter's name?"},
+    {"id": "cp_code", "group": "office", "q": "Compulsory Purchase Code: cite now (which wording) or leave blank?"},
+    {"id": "basis", "group": "office", "q": "Basis of compensation: statutory heads of claim, or which heads?"},
+    {"id": "footer_fill", "group": "office", "q": "Footer Client and Client Ref: fill or leave blank?"},
+    {"id": "owners", "group": "client", "q": "Full legal names of everyone who owns the affected land, as on the title", "when": "the notice or title does not name every owner"},
+    {"id": "occupier", "group": "client", "q": "Who occupies or uses the land (you, a company, tenants)?", "when": "not clear from the files"},
+    {"id": "consents", "group": "client", "q": "Does anyone else have to agree before you appoint us (SIPP trustee, co-owner, lender, board)?"}
+  ],
+  "photos": []
+}

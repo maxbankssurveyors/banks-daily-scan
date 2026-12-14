@@ -1,0 +1,248 @@
+{
+  "type": "expert_witness",
+  "report": "Expert Witness Report",
+  "questions": [
+    {
+      "id": "instructions",
+      "group": "agent",
+      "q": "Letter of instruction and court order on file: final or draft, single joint expert or one party's expert, court loss claim or matrimonial valuation"
+    },
+    {
+      "id": "case",
+      "group": "agent",
+      "q": "Court, claim number and the parties' names and roles as pleaded",
+      "prefill": "card.whos_who"
+    },
+    {
+      "id": "documents",
+      "group": "agent",
+      "q": "Documents the letter lists against those received, and other experts' reports (author, discipline, date)"
+    },
+    {
+      "id": "title",
+      "group": "agent",
+      "q": "Title numbers, proprietors (do they match the parties?), how titles adjoin, and covenants",
+      "prefill": "client.address"
+    },
+    {
+      "id": "planning",
+      "group": "agent",
+      "q": "Planning history from the council register, with outcomes"
+    },
+    {
+      "id": "property_data",
+      "group": "agent",
+      "q": "Council tax band, energy certificate (EPC), radon band, flood zone, farmland grade and protected designations",
+      "when": "Matrimonial valuations only"
+    },
+    {
+      "id": "rainfall",
+      "group": "agent",
+      "q": "Rainfall for the loss period from published hydrological summaries",
+      "when": "Loss claims only"
+    },
+    {
+      "id": "expert_block",
+      "group": "office",
+      "q": "Name block as signed, dated CV, conflict check and report date"
+    },
+    {
+      "id": "inspection",
+      "group": "office",
+      "q": "Inspection date, who attended, weather, areas inspected and not inspected, who measured"
+    },
+    {
+      "id": "doc_reliance",
+      "group": "office",
+      "q": "Surveyor to decide: which documents are relied on, reviewed only or excluded, and the range of opinion to summarise"
+    },
+    {
+      "id": "area",
+      "group": "office",
+      "q": "Area affected: your measurement and method, or whose estimate you adopt",
+      "when": "Loss claims only"
+    },
+    {
+      "id": "loss_period",
+      "group": "office",
+      "q": "Surveyor to decide: loss start date the evidence supports, and does it differ from the instructions?",
+      "when": "Loss claims only"
+    },
+    {
+      "id": "heads_rates",
+      "group": "office",
+      "q": "Surveyor to decide: heads of loss, data source for each rate, and the yield unit conversion used",
+      "when": "Loss claims only"
+    },
+    {
+      "id": "compliance",
+      "group": "office",
+      "q": "Surveyor to decide: comment on rules, building regulations or planning, or leave as outside expertise?",
+      "when": "Loss claims only"
+    },
+    {
+      "id": "report_form",
+      "group": "office",
+      "q": "Surveyor to decide: Red Book report or court expert report, and include the court declaration block?",
+      "when": "Matrimonial valuations only"
+    },
+    {
+      "id": "valuation_date",
+      "group": "office",
+      "q": "Surveyor to decide: valuation date and whether valued as a whole or in lots",
+      "when": "Matrimonial valuations only"
+    },
+    {
+      "id": "property_found",
+      "group": "office",
+      "q": "Buildings as built (size, construction, condition, unfinished) and land by OS parcel (area, use, lie, drainage) as found",
+      "when": "Matrimonial valuations only"
+    },
+    {
+      "id": "method",
+      "group": "office",
+      "q": "Surveyor to decide: method, comparables, and effect of covenants, rights of way and unconsented features",
+      "when": "Matrimonial valuations only"
+    },
+    {
+      "id": "fee_share",
+      "group": "office",
+      "q": "Share of the firm's fees from this client last year (under 5%?), and any items needing verification",
+      "when": "Matrimonial valuations only"
+    },
+    {
+      "id": "scope",
+      "group": "client",
+      "q": "Solicitor: please confirm the scope in writing (heads of loss, period, any method), and has the other side served expert evidence?",
+      "when": "Loss claims only"
+    },
+    {
+      "id": "harm_history",
+      "group": "client",
+      "q": "When were the works done and when did the harm start, how often and in which months? Dated photos and any diary",
+      "when": "Loss claims only"
+    },
+    {
+      "id": "farming_before",
+      "group": "client",
+      "q": "Use before the harm: stock and numbers, grazing season, cuts a year, yields (with the unit), fertiliser and reseeding",
+      "when": "Loss claims only"
+    },
+    {
+      "id": "losses",
+      "group": "client",
+      "q": "What changed since: grazing days lost, cuts missed, feed bought in, extra costs and steps taken, with invoices",
+      "when": "Loss claims only"
+    },
+    {
+      "id": "schemes_drains",
+      "group": "client",
+      "q": "Any SFI, Stewardship or delinked payments on the land, and any field drains or outfalls in the affected area?",
+      "when": "Loss claims only"
+    },
+    {
+      "id": "engagement",
+      "group": "client",
+      "q": "Who is the client and other users of the report, and the date the terms were signed (send the signed copy)",
+      "when": "Matrimonial valuations only"
+    },
+    {
+      "id": "house",
+      "group": "client",
+      "q": "House type, walls and roof, built as a house or converted, garage and garden; will it be open at the inspection?",
+      "when": "Matrimonial valuations only"
+    },
+    {
+      "id": "occupiers",
+      "group": "client",
+      "q": "Tenancies, licences or other occupiers; services; any land owned but not on the titles",
+      "when": "Matrimonial valuations only"
+    },
+    {
+      "id": "planning_uses",
+      "group": "client",
+      "q": "Planning applications or enforcement since purchase, any work without permission, and any non-farm use of the yard or buildings",
+      "when": "Matrimonial valuations only"
+    },
+    {
+      "id": "marketing",
+      "group": "client",
+      "q": "Any marketing, offers or other valuations since purchase?",
+      "when": "Matrimonial valuations only"
+    },
+    {
+      "id": "statements",
+      "group": "client",
+      "q": "Who wrote each witness statement, their link to the parties, and who will attend the inspection?",
+      "when": "Loss claims only"
+    }
+  ],
+  "photos": [
+    {
+      "id": "affected_area",
+      "area": "Land",
+      "shot": "Affected area, wide view showing its extent (loss claims)",
+      "why": "Inspection findings and area affected"
+    },
+    {
+      "id": "harm_closeup",
+      "area": "Land",
+      "shot": "Close-ups of the harm: wet ground, poor sward, damage (loss claims)",
+      "why": "Records what the inspection showed"
+    },
+    {
+      "id": "cause",
+      "area": "Boundary",
+      "shot": "The works or feature said to cause the harm (loss claims)",
+      "why": "Background to the dispute"
+    },
+    {
+      "id": "drains",
+      "area": "Drainage",
+      "shot": "Field drains, outfalls and ditches in or near the affected area",
+      "why": "Site facts and cause of harm"
+    },
+    {
+      "id": "unaffected",
+      "area": "Land",
+      "shot": "Unaffected part of the same field for comparison (loss claims)",
+      "why": "Supports the yield comparison"
+    },
+    {
+      "id": "house_front",
+      "area": "Dwelling",
+      "shot": "House front and rear elevations (valuations)",
+      "why": "Dwelling description and photographs appendix"
+    },
+    {
+      "id": "house_inside",
+      "area": "Dwelling",
+      "shot": "Main rooms and any unfinished works (valuations)",
+      "why": "Accommodation and state of repair"
+    },
+    {
+      "id": "buildings",
+      "area": "Buildings",
+      "shot": "Each farm building, numbered to match the plan (valuations)",
+      "why": "Buildings as built and completeness"
+    },
+    {
+      "id": "land_parcels",
+      "area": "Land",
+      "shot": "Each land parcel, showing use and lie (valuations)",
+      "why": "Land description by OS parcel"
+    },
+    {
+      "id": "unconsented",
+      "area": "Site",
+      "shot": "Any arena, access or building that may lack permission (valuations)",
+      "why": "Planning risk in the valuation"
+    },
+    {
+      "id": "access",
+      "area": "Access",
+      "shot": "Access drive and road frontage",
+      "why": "Situation and rights of way"
+    }
+  ]
+}

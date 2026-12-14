@@ -62,7 +62,16 @@ function liveStore() {
       const r = await fetch(`${API}/board`, { credentials: "include", cache: "no-store" });
       signIn(r);
       if (!r.ok) throw new Error(`The board could not be loaded (${r.status}).`);
-      return r.json();
+      const b = await r.json();
+      // the report packs; while someone has one open, keep what this page holds, so a poll never undoes typing
+      try {
+        const rr = await fetch(`${API}/reports`, { credentials: "include", cache: "no-store" });
+        if (rr.ok) {
+          const held = new Map((state.board?.reports || []).map((x) => [x.id, x]));
+          b.reports = ((await rr.json()).reports || []).map((x) => (held.has(x.id) && state.report === x.id ? held.get(x.id) : x));
+        } else b.reports = state.board?.reports || [];
+      } catch { b.reports = state.board?.reports || []; }
+      return b;
     },
     async act(t, action, extra = {}) {
       const r = await fetch(`${API}/tasks/${encodeURIComponent(t.id)}`, {
@@ -89,13 +98,18 @@ function liveStore() {
       if (!r.ok) throw new Error(body?.error || `The job could not be loaded (${r.status}).`);
       return body.job;
     },
-    async saveReport(rep) {   // not in the Worker yet: answers to the List, photos to the job folder's Site photos
+    async saveReport(rep) {   // answers and ticks to the List; photos keep their name, date and checks, not the picture
+      const s = rep.pack_state || {};
+      const slim = (p) => { if (!p || typeof p !== "object") return p; const { thumb, ...rest } = p; return rest; };
+      const photos = Object.fromEntries(Object.entries(s.photos || {}).map(([k, v]) => [k, slim(v)]));
       const r = await fetch(`${API}/reports/${encodeURIComponent(rep.id)}`, {
         method: "POST", credentials: "include", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "pack", pack_state: rep.pack_state }),
+        body: JSON.stringify({ action: "pack", pack_state: { answers: s.answers || {}, photos, draft: s.draft || null, dismissed: s.dismissed || null } }),
       });
       signIn(r);
-      if (!r.ok) throw new Error(`The report pack was not saved (${r.status}). Try again.`);
+      const body = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(body?.error || `The report pack was not saved (${r.status}). Try again.`);
+      if (body?.pack_state?.draft && s.draft) s.draft = body.pack_state.draft;   // who and when, as the Worker saved them
     },
   };
 }
@@ -358,7 +372,7 @@ function openSheet(id, push = true) {
 }
 
 // ---------------- reports: one pack per report, what the drafter needs ----------------
-const reports = () => state.board?.reports || [];
+const reports = () => (state.board?.reports || []).filter((r) => !r.pack_state?.dismissed);
 function reportFor(t) { return reports().find((r) => r.task === t.id) || (t.kind === "draft" ? reports().find((r) => r.job_ref === t.job_ref) : null); }
 
 // The pack saves as the team works (each tick, answer and photo).

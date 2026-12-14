@@ -1,0 +1,173 @@
+{
+  "type": "sfi_advice_letter",
+  "report": "SFI / Capital Grants advice letter",
+  "questions": [
+    {
+      "id": "client_name",
+      "group": "agent",
+      "q": "Client names and salutation from earlier Banks letters or client emails",
+      "prefill": "client.name"
+    },
+    {
+      "id": "address",
+      "group": "agent",
+      "q": "Postal address from the client's own correspondence or earlier Banks letters (never a planning site address)",
+      "prefill": "client.address"
+    },
+    {
+      "id": "sbi",
+      "group": "agent",
+      "q": "SBI, if held",
+      "prefill": "client.sbi"
+    },
+    {
+      "id": "signatory",
+      "group": "agent",
+      "q": "Who held the meeting (signatory)",
+      "prefill": "job.owner"
+    },
+    {
+      "id": "existing_agreements",
+      "group": "agent",
+      "q": "Existing SFI, CS or Capital Grants agreements on file, with start and end dates"
+    },
+    {
+      "id": "scheme_status",
+      "group": "agent",
+      "q": "Scheme open or closed at the letter date, window dates, and what Defra has said about the next offer"
+    },
+    {
+      "id": "rates",
+      "group": "agent",
+      "q": "Rate and wording for each chosen action or item from GOV.UK at the letter date"
+    },
+    {
+      "id": "csf_needed",
+      "group": "agent",
+      "q": "Which chosen items need CSF support (Annex 2 Table 1)",
+      "when": "Capital Grants letter"
+    },
+    {
+      "id": "same_work",
+      "group": "agent",
+      "q": "Same work already funded on the same area in the last 5 years, from agreement files",
+      "when": "Capital Grants letter"
+    },
+    {
+      "id": "shape",
+      "group": "office",
+      "q": "Letter shape: SFI short form, SFI long form or Capital Grants letter? Formal or first-name salutation?"
+    },
+    {
+      "id": "options",
+      "group": "office",
+      "q": "Which actions or items were chosen at the meeting, which is the main one, and why does it suit the farm?"
+    },
+    {
+      "id": "date_ref",
+      "group": "office",
+      "q": "Letter date, and job ref line or none"
+    },
+    {
+      "id": "outcome",
+      "group": "office",
+      "q": "Did the meeting agree to apply now, or is the client still deciding?"
+    },
+    {
+      "id": "window",
+      "group": "office",
+      "q": "Is the client eligible for the window now open? If not, which window to aim for?"
+    },
+    {
+      "id": "timing",
+      "group": "office",
+      "q": "Timing agreed: this offer or next year? Anything CSF said on support or capacity?",
+      "when": "Capital Grants letter"
+    },
+    {
+      "id": "status_para",
+      "group": "office",
+      "q": "Keep a scheme status paragraph (window dates, budget), or leave it out?"
+    },
+    {
+      "id": "extras",
+      "group": "office",
+      "q": "Short letter only, or add points to note, next steps and the requirements annex?",
+      "when": "Capital Grants letter"
+    },
+    {
+      "id": "area_quote",
+      "group": "office",
+      "q": "Area to quote in the intro (acres and ha), or leave out?",
+      "when": "SFI long form"
+    },
+    {
+      "id": "other_schemes",
+      "group": "office",
+      "q": "Any other scheme to cover in this letter? Default none"
+    },
+    {
+      "id": "fee_basis",
+      "group": "office",
+      "q": "Surveyor to decide: fee basis for this client (current basis or an earlier one)"
+    },
+    {
+      "id": "fee_base",
+      "group": "office",
+      "q": "Surveyor to decide: fee example base"
+    },
+    {
+      "id": "area",
+      "group": "client",
+      "q": "Total area farmed, and any land rented in or out",
+      "prefill": "client.land_area"
+    },
+    {
+      "id": "fields_per_option",
+      "group": "client",
+      "q": "Which fields would you like in each option discussed?"
+    },
+    {
+      "id": "features",
+      "group": "client",
+      "q": "Hedge lengths, stone walls, ponds (number, size), hay fields, and grazing by cattle, sheep or both"
+    },
+    {
+      "id": "no_sbi",
+      "group": "client",
+      "q": "No SBI yet: are you happy to register with the RPA by phone?",
+      "when": "no SBI"
+    },
+    {
+      "id": "moorland",
+      "group": "client",
+      "q": "Is any land above the moorland line or in a Severely Disadvantaged Area? Which fields?"
+    },
+    {
+      "id": "native_breeds",
+      "group": "client",
+      "q": "Native breeds: which, on the at-risk list, pedigree registered, and grazing moorland or in-bye?",
+      "when": "native breeds kept"
+    },
+    {
+      "id": "tenure",
+      "group": "client",
+      "q": "Do you own or rent the land? If rented: tenancy end date, and will the landlord countersign?",
+      "prefill": "client.tenure",
+      "when": "Capital Grants letter"
+    },
+    {
+      "id": "csf_visit",
+      "group": "client",
+      "q": "Any Catchment Sensitive Farming visit or support letter in the last 2 years? For which items?",
+      "when": "Capital Grants letter"
+    },
+    {
+      "id": "works_paid",
+      "group": "client",
+      "q": "Current CS or capital agreement: are its works finished and paid? Where would the new items go?",
+      "when": "Capital Grants letter"
+    }
+  ],
+  "photos": []
+}

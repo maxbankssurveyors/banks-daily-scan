@@ -1,0 +1,89 @@
+{
+  "type": "cs_annual_revenue_letter",
+  "report": "Countryside Stewardship annual revenue claim letter",
+  "questions": [
+    {
+      "id": "agreements_claimed",
+      "group": "agent",
+      "q": "Agreements claimed this year: each agreement number, option codes and titles",
+      "prefill": "card.reference_numbers"
+    },
+    {
+      "id": "submitted_date",
+      "group": "agent",
+      "q": "Date each claim was submitted, and the document it comes from"
+    },
+    {
+      "id": "address_block",
+      "group": "agent",
+      "q": "Business name and postal address, as on last year's revenue letter",
+      "prefill": "client.address"
+    },
+    {
+      "id": "heading",
+      "group": "agent",
+      "q": "Heading: MID-TIER, or plain REVENUE CLAIM?"
+    },
+    {
+      "id": "changes",
+      "group": "agent",
+      "q": "Changes since last year: land or options in or out, RPA deductions or open queries"
+    },
+    {
+      "id": "check_sum",
+      "group": "agent",
+      "q": "Check sum per agreement (rate x quantity) and last year's figure"
+    },
+    {
+      "id": "annual_payment",
+      "group": "office",
+      "q": "Annual payment per agreement, to the penny, from the Rural Payments service"
+    },
+    {
+      "id": "salutation",
+      "group": "office",
+      "q": "Who is addressed, and how (first name, Mr Surname, or Dear All)?",
+      "prefill": "client.name"
+    },
+    {
+      "id": "letter_date_signatory",
+      "group": "office",
+      "q": "Letter date, and who signs",
+      "prefill": "job.owner"
+    },
+    {
+      "id": "fee_account",
+      "group": "office",
+      "q": "Fee account: enclosed, to follow, or not sent?"
+    },
+    {
+      "id": "reduction_sentence",
+      "group": "office",
+      "q": "Explain a lower payment in the letter? If yes, amount and reason"
+    },
+    {
+      "id": "bps_sentence",
+      "group": "office",
+      "q": "Keep the line that this payment is separate to the Basic Payment Scheme?"
+    },
+    {
+      "id": "one_letter",
+      "group": "office",
+      "q": "One combined letter, or one per agreement?",
+      "when": "more than one agreement"
+    },
+    {
+      "id": "first_claim_contact",
+      "group": "client",
+      "q": "Full postal address, business name, who to write to and how to address them",
+      "when": "first claim"
+    },
+    {
+      "id": "land_given_up",
+      "group": "client",
+      "q": "Was any land given up, sold or let, or any option work not done this year?",
+      "when": "first claim, or a change found"
+    }
+  ],
+  "photos": []
+}

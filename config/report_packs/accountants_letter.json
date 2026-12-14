@@ -1,0 +1,96 @@
+{
+  "type": "accountants_letter",
+  "report": "Accountant's letter request (grant funds letter)",
+  "questions": [
+    {
+      "id": "application_details",
+      "group": "agent",
+      "q": "Scheme and round, application number, SBI and date submitted",
+      "prefill": "client.sbi"
+    },
+    {
+      "id": "application_total",
+      "group": "agent",
+      "q": "Application total with the working: over £50,000?"
+    },
+    {
+      "id": "rpa_asked",
+      "group": "agent",
+      "q": "Has RPA asked for a funds letter?",
+      "when": "total £50,000 or under"
+    },
+    {
+      "id": "business_name_address",
+      "group": "agent",
+      "q": "Business name as on the application, and full postal address with postcode",
+      "prefill": "client.address"
+    },
+    {
+      "id": "salutation",
+      "group": "agent",
+      "q": "Salutation, as earlier firm emails address the client",
+      "prefill": "client.name"
+    },
+    {
+      "id": "send_to",
+      "group": "agent",
+      "q": "Email to send to (latest firm email to the client), and anyone else copied before",
+      "prefill": "client.email"
+    },
+    {
+      "id": "earlier_letter",
+      "group": "agent",
+      "q": "Has the client given an accountant's letter before? Date and professional body"
+    },
+    {
+      "id": "request_form",
+      "group": "agent",
+      "q": "Sample sentence (default) or requirements listed with no figure?"
+    },
+    {
+      "id": "job_ref",
+      "group": "agent",
+      "q": "Job ref for the subject line",
+      "prefill": "card.reference_numbers"
+    },
+    {
+      "id": "sum_to_quote",
+      "group": "office",
+      "q": "Surveyor to decide: the sum to quote (\"in excess of £...\"), or no figure"
+    },
+    {
+      "id": "quantities_changed",
+      "group": "office",
+      "q": "Have quantities changed since the application? If so, the current total"
+    },
+    {
+      "id": "rpa_four_points",
+      "group": "office",
+      "q": "Add RPA's full 4 points (body, source of funds, total) to the email?"
+    },
+    {
+      "id": "subject_form",
+      "group": "office",
+      "q": "Subject line form: Capital Grant year, or Accountants Letter?"
+    },
+    {
+      "id": "deadline_passed",
+      "group": "office",
+      "q": "Evidence deadline passed: has RPA been told the letter will follow?",
+      "when": "10 working days since submission"
+    },
+    {
+      "id": "funding_source",
+      "group": "client",
+      "q": "How will the works be paid for: savings, trading income, overdraft or loan?",
+      "when": "RPA's 4 points asked for"
+    },
+    {
+      "id": "accountant_body",
+      "group": "client",
+      "q": "Is your accountant chartered or certified, or a member of ACCA, ICAEW, CIPFA or CIMA?",
+      "when": "RPA's 4 points asked for"
+    }
+  ],
+  "photos": []
+}

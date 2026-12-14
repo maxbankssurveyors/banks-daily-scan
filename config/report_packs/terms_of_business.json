@@ -1,0 +1,22 @@
+{
+  "type": "terms_of_business",
+  "report": "Standard terms of business",
+  "questions": [
+    {"id": "client_name", "group": "agent", "q": "Client name for the Client box, with every name the files use", "prefill": "client.name"},
+    {"id": "client_email", "group": "agent", "q": "Email the terms go to", "prefill": "client.email"},
+    {"id": "signer", "group": "agent", "q": "Who signs for the client (name, role), and is it the same person as the contact?"},
+    {"id": "job_ref", "group": "agent", "q": "Job the terms cover, and the Client Ref (bare client number)", "prefill": "card.reference_numbers"},
+    {"id": "consumer", "group": "agent", "q": "Is the client a private individual, agreed off premises or at a distance?"},
+    {"id": "third_party_payer", "group": "agent", "q": "Is a third party (acquiring authority, utility) expected to pay our fees? Quote the document"},
+    {"id": "earlier_terms", "group": "agent", "q": "Earlier signed terms for this client on file: version and date, or none"},
+    {"id": "fee_letter", "group": "agent", "q": "Is there a fee email or letter on file? Yes or no only"},
+    {"id": "route", "group": "office", "q": "Send route: GetSign from the board, the surveyor's advice email, or admin email? Who sends?"},
+    {"id": "box_blank", "group": "office", "q": "Client and Client Ref box: sent blank, or filled by us?"},
+    {"id": "companions", "group": "office", "q": "Send with it: conflict letter, Form of Appointment, Conditions of Engagement, or none?"},
+    {"id": "filing", "group": "office", "q": "Where the signed copy is filed and under what name"},
+    {"id": "entity", "group": "client", "q": "Do you instruct in your own name, jointly, as a partnership, or as a company or trust?", "when": "the entity is unclear"},
+    {"id": "which_company", "group": "client", "q": "Which of your companies owns the land or interest affected?", "when": "the client has more than one company"},
+    {"id": "cc", "group": "client", "q": "Who else should we copy in on the terms?", "when": "sent by email, not GetSign"}
+  ],
+  "photos": []
+}

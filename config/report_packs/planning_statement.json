@@ -1,0 +1,231 @@
+{
+  "type": "planning_statement",
+  "report": "Planning Statement",
+  "questions": [
+    {
+      "id": "applicant",
+      "group": "agent",
+      "q": "Applicant name(s), and whether a partnership, company or individual (from the grant agreement or last decision notice)",
+      "prefill": "client.name"
+    },
+    {
+      "id": "site",
+      "group": "agent",
+      "q": "Site address, the site name as the council spells it, and grid reference",
+      "prefill": "client.address"
+    },
+    {
+      "id": "drawings",
+      "group": "agent",
+      "q": "Drawing numbers and revisions, and the size, heights and materials of the works (from the drawings, never photos)"
+    },
+    {
+      "id": "history",
+      "group": "agent",
+      "q": "Planning history of the site, nearby refusals or dismissed appeals in the last 2 years, and similar permissions nearby"
+    },
+    {
+      "id": "policy",
+      "group": "agent",
+      "q": "Local plan policies, designations (countryside, Green Belt), current national policy (NPPF) edition, and extra documents the council's validation list asks for"
+    },
+    {
+      "id": "flood",
+      "group": "agent",
+      "q": "Flood zone of each part of the works (measured from the watercourse) and long-term flood risk"
+    },
+    {
+      "id": "heritage",
+      "group": "agent",
+      "q": "Listed buildings, scheduled monuments and conservation areas near the works, with distances"
+    },
+    {
+      "id": "neighbours",
+      "group": "agent",
+      "q": "Nearest homes not on the holding and nearest public footpath: direction and distance"
+    },
+    {
+      "id": "environment",
+      "group": "agent",
+      "q": "Woodland, priority habitat, protected trees, watercourses, nitrate zone, soils, farmland grade (ALC) and coal mining risk near the works"
+    },
+    {
+      "id": "frame",
+      "group": "office",
+      "q": "Which type: new, resubmission, retrospective, small farm works, engineering works or caravan annex? Full or householder?"
+    },
+    {
+      "id": "pre_app",
+      "group": "office",
+      "q": "Was pre-application advice sought for this site, and what should we say about it?"
+    },
+    {
+      "id": "part6_reason",
+      "group": "office",
+      "q": "Why full permission and not farm permitted development (Part 6): which limit applies, and the measured distance?",
+      "when": "Farm buildings, roofs and engineering works"
+    },
+    {
+      "id": "precedent",
+      "group": "office",
+      "q": "Surveyor to decide: which nearby permission we cite, and which refusals we distinguish or leave out"
+    },
+    {
+      "id": "bng",
+      "group": "office",
+      "q": "Surveyor to decide: biodiversity net gain route (exempt and why, or a metric and its date), and which bird or bat boxes to offer"
+    },
+    {
+      "id": "conditions",
+      "group": "office",
+      "q": "Surveyor to decide: conditions to offer, their wording and timing"
+    },
+    {
+      "id": "visibility",
+      "group": "office",
+      "q": "Is the site seen from a road or public footpath, and what screens it?"
+    },
+    {
+      "id": "resubmission",
+      "group": "office",
+      "q": "Surveyor to decide: which application this resubmits, any parallel application, and how we answer the refusal or appeal reason",
+      "when": "Resubmissions only"
+    },
+    {
+      "id": "retro_split",
+      "group": "office",
+      "q": "Surveyor to decide: one application or several, use class of each part, whether any use is ancillary, and how much of the enforcement emails to mention",
+      "when": "Retrospective applications only"
+    },
+    {
+      "id": "appeal_warning",
+      "group": "office",
+      "q": "Has the client been told that if refused, the planning appeal is the main route (an enforcement appeal on merits is then barred for 2 years)?",
+      "when": "Retrospective applications only"
+    },
+    {
+      "id": "use",
+      "group": "client",
+      "q": "What will the building or works be used for? Please send any advisor reports that recommend it"
+    },
+    {
+      "id": "land",
+      "group": "client",
+      "q": "Land owned and land rented (acres), and how long the rental agreements run",
+      "prefill": "client.land_area"
+    },
+    {
+      "id": "stock",
+      "group": "client",
+      "q": "Current stock numbers by type. Are you happy for stock and business figures to appear on the public register?",
+      "prefill": "client.livestock"
+    },
+    {
+      "id": "water",
+      "group": "client",
+      "q": "How will roof and surface water be dealt with (tank, soakaway, ditch, drain), and where does it outfall?"
+    },
+    {
+      "id": "access",
+      "group": "client",
+      "q": "Any change to field or road access planned? About how many vehicle movements a day?"
+    },
+    {
+      "id": "trees",
+      "group": "client",
+      "q": "Will any trees or hedges be removed or cut back?"
+    },
+    {
+      "id": "housing_need",
+      "group": "client",
+      "q": "How much covered housing do you have now, how many head need it at the peak, and which health or welfare problems will the building prevent?",
+      "when": "New livestock buildings only"
+    },
+    {
+      "id": "building_spec",
+      "group": "client",
+      "q": "Why this eaves and ridge height (which machines), and how will the livestock bays be ventilated?",
+      "when": "New farm buildings only"
+    },
+    {
+      "id": "retro_site",
+      "group": "client",
+      "q": "What is on the site now: surfacing, any ground raised, drainage, gates, fencing, CCTV and lighting?",
+      "when": "Retrospective applications only"
+    },
+    {
+      "id": "retro_use",
+      "group": "client",
+      "q": "Who uses each building, for what, on which days and hours, with how many staff, and how do vehicles arrive?",
+      "when": "Retrospective applications only"
+    },
+    {
+      "id": "store",
+      "group": "client",
+      "q": "What is stored, how long has the structure been there, how often is it emptied, and any odour or fly complaints?",
+      "when": "Roof or cover over an existing structure only"
+    }
+  ],
+  "photos": [
+    {
+      "id": "site_overview",
+      "area": "Site",
+      "shot": "The site or works area from the main access, wide view",
+      "why": "Shows the site and its setting in the site section"
+    },
+    {
+      "id": "works_position",
+      "area": "Site",
+      "shot": "The exact spot of the building or works, from two directions",
+      "why": "Locates the proposal against the farmstead"
+    },
+    {
+      "id": "existing_buildings",
+      "area": "Farmstead",
+      "shot": "Existing farm buildings next to the site, showing height and cladding",
+      "why": "Design comparison with the last approved building"
+    },
+    {
+      "id": "existing_structure",
+      "area": "Building",
+      "shot": "The existing structure to be roofed, covered or retained, all sides",
+      "why": "Describes current use and the problem the works fix"
+    },
+    {
+      "id": "public_views",
+      "area": "Surroundings",
+      "shot": "Views towards the site from the nearest road and public footpath",
+      "why": "Landscape and visual impact assessment"
+    },
+    {
+      "id": "screening",
+      "area": "Surroundings",
+      "shot": "Hedges, trees and buildings that screen the site",
+      "why": "Supports the screening and visibility argument"
+    },
+    {
+      "id": "neighbours",
+      "area": "Surroundings",
+      "shot": "Direction of the nearest homes not on the holding",
+      "why": "Residential amenity section"
+    },
+    {
+      "id": "access",
+      "area": "Access",
+      "shot": "Field or road access gate and the view each way along the road",
+      "why": "Highways section: access and visibility"
+    },
+    {
+      "id": "drainage",
+      "area": "Drainage",
+      "shot": "Watercourse, ditch, soakaway or drain where roof and yard water goes",
+      "why": "Flood risk and drainage section"
+    },
+    {
+      "id": "trees_hedges",
+      "area": "Ecology",
+      "shot": "Trees, hedges or ponds next to the works",
+      "why": "Ecology and biodiversity net gain section"
+    }
+  ]
+}

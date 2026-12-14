@@ -1,0 +1,97 @@
+{
+  "type": "grant_award_letter",
+  "report": "Grant award letter",
+  "questions": [
+    {
+      "id": "scheme_agreement_no",
+      "group": "agent",
+      "q": "Scheme (SFI, Capital Grants or CS revenue) and agreement number",
+      "prefill": "card.reference_numbers"
+    },
+    {
+      "id": "offer_accepted",
+      "group": "agent",
+      "q": "Has the offer been accepted for the client? If not, the accept-by date"
+    },
+    {
+      "id": "sfi_payments",
+      "group": "agent",
+      "q": "Payments from the agreement document: per year, per quarter and total over the agreement",
+      "when": "SFI offer"
+    },
+    {
+      "id": "capital_items",
+      "group": "agent",
+      "q": "Capital items (code, description, quantity, amount), total grant and claim deadline",
+      "when": "Capital Grants offer"
+    },
+    {
+      "id": "agreement_dates",
+      "group": "agent",
+      "q": "Agreement start and end dates, and Date Generated on the agreement document"
+    },
+    {
+      "id": "address_block",
+      "group": "agent",
+      "q": "Client name and postal address as addressed, with county line and postcode",
+      "prefill": "client.address"
+    },
+    {
+      "id": "salutation",
+      "group": "agent",
+      "q": "Salutation, as the firm's earlier letter on this scheme used it",
+      "prefill": "client.name"
+    },
+    {
+      "id": "signatory",
+      "group": "agent",
+      "q": "Who signs the letter (job surveyor)",
+      "prefill": "job.owner"
+    },
+    {
+      "id": "job_ref",
+      "group": "agent",
+      "q": "Job ref for the Our ref line",
+      "prefill": "card.reference_numbers",
+      "when": "Capital Grants offer"
+    },
+    {
+      "id": "other_agreements",
+      "group": "agent",
+      "q": "Other live agreements or applications: end dates, double funding on the same parcels, HEFER needed"
+    },
+    {
+      "id": "short_form",
+      "group": "office",
+      "q": "Short form (payments only) or add agreement number, dates and actions table?"
+    },
+    {
+      "id": "firm_files_claims",
+      "group": "office",
+      "q": "Does the firm file this client's annual declarations or payment claims?"
+    },
+    {
+      "id": "letter_date",
+      "group": "office",
+      "q": "Date the letter: start date, Date Generated or today?",
+      "when": "written on or after the start date"
+    },
+    {
+      "id": "consent_on_file",
+      "group": "office",
+      "q": "Is the client's written consent to accept the offer on file?"
+    },
+    {
+      "id": "post_too",
+      "group": "office",
+      "q": "Post the letter as well as email it?"
+    },
+    {
+      "id": "works_started",
+      "group": "client",
+      "q": "Have any works started or materials been bought yet?",
+      "when": "Capital Grants offer"
+    }
+  ],
+  "photos": []
+}

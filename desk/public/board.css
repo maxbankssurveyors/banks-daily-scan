@@ -548,3 +548,4 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .phase-key button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 3px 10px 3px 4px; border: 1.5px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 14px; color: var(--plum); }
 .phase-key button b { font-variant-numeric: tabular-nums; }
 .phase-key button[aria-pressed="true"] { border-color: var(--navy); box-shadow: 0 0 0 2px var(--navy) inset; }
+.pack-skip { margin-top: 8px; font-size: 14px; }

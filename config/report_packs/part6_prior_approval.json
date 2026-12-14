@@ -1,0 +1,231 @@
+{
+  "type": "part6_prior_approval",
+  "report": "Agricultural Prior Approval (Part 6)",
+  "questions": [
+    {
+      "id": "roads_aerodrome",
+      "group": "agent",
+      "q": "Roads within 25 m (legal class and distance to the tarmac), nearest A or B road, and nearest licensed aerodrome (staff confirm)"
+    },
+    {
+      "id": "history",
+      "group": "agent",
+      "q": "Planning history of the farm, including appeals, barn conversions in the last 10 years and any building the council cut back as not needed"
+    },
+    {
+      "id": "recent_works",
+      "group": "agent",
+      "q": "Buildings or works on the unit in the last 2 years within 90 m of the site, and their total area"
+    },
+    {
+      "id": "european_sites",
+      "group": "agent",
+      "q": "Protected European wildlife sites within about 10 km, with distances"
+    },
+    {
+      "id": "alc",
+      "group": "agent",
+      "q": "Farmland grade (ALC) at the site"
+    },
+    {
+      "id": "flood",
+      "group": "agent",
+      "q": "Flood zone and surface water risk at the building; is the site under 1 ha?",
+      "when": "Full form only"
+    },
+    {
+      "id": "designations",
+      "group": "agent",
+      "q": "Listed buildings, conservation area, local plan designations (Green Belt, landscape areas), ponds within 250 m and newt zone",
+      "when": "Full form only"
+    },
+    {
+      "id": "law_dates",
+      "group": "agent",
+      "q": "National policy (NPPF) edition and fee table in force on the submission date"
+    },
+    {
+      "id": "form",
+      "group": "office",
+      "q": "Which form (short, full or track), new building or works to an existing one, title wording, appendix list and who signs?"
+    },
+    {
+      "id": "grid_ref",
+      "group": "office",
+      "q": "Grid reference of the building or track route (all location checks are rerun at it)"
+    },
+    {
+      "id": "need_case",
+      "group": "office",
+      "q": "Surveyor to decide: need case as a calculation or narrative only, and is the size reasonably necessary?"
+    },
+    {
+      "id": "siting",
+      "group": "office",
+      "q": "Siting reason in one sentence: nearest homes, farm buildings around it, screening and any similar local decisions"
+    },
+    {
+      "id": "european_view",
+      "group": "office",
+      "q": "Surveyor to decide: conclusion on protected wildlife sites and any farmland they rely on"
+    },
+    {
+      "id": "track_route",
+      "group": "office",
+      "q": "Track grid references, length, width, area and distance from hedges and drains",
+      "when": "Tracks only"
+    },
+    {
+      "id": "track_spec",
+      "group": "office",
+      "q": "Surveyor to decide: track build (hardcore or sleepers, peaty soil) and whether to state it in the statement",
+      "when": "Tracks only"
+    },
+    {
+      "id": "store",
+      "group": "client",
+      "q": "What exactly will the building store? Is the produce sold or used on the farm? Do you keep any livestock?"
+    },
+    {
+      "id": "applicant",
+      "group": "client",
+      "q": "Who will apply: you, a partnership or a company? Full legal name (company number if a company)",
+      "prefill": "client.name"
+    },
+    {
+      "id": "tenure",
+      "group": "client",
+      "q": "Do you own or rent the land, and is it farmed in hand?",
+      "prefill": "client.tenure"
+    },
+    {
+      "id": "land",
+      "group": "client",
+      "q": "Plan of all land farmed (owned and rented), area of each block, any block under 1 ha, and this year's cropping",
+      "prefill": "client.land_area"
+    },
+    {
+      "id": "business",
+      "group": "client",
+      "q": "How long has the land been farmed, and what shows it is a business (accounts, invoices, RPA registration, VAT)?"
+    },
+    {
+      "id": "yields_storage",
+      "group": "client",
+      "q": "Cuts a year, bales per cut, bale type and weight; where is it stored now and what goes wrong?"
+    },
+    {
+      "id": "existing_buildings",
+      "group": "client",
+      "q": "Existing buildings on the farm and why they cannot be used; any built or converted in recent years?"
+    },
+    {
+      "id": "livestock_housed",
+      "group": "client",
+      "q": "Will livestock be housed, or slurry or manure stored, in the building?",
+      "prefill": "client.livestock"
+    },
+    {
+      "id": "building",
+      "group": "client",
+      "q": "Building size and build: length, width, bays, eaves, ridge, frame, cladding, roof colour, doors, open sides, floor",
+      "when": "Buildings only"
+    },
+    {
+      "id": "height_reason",
+      "group": "client",
+      "q": "What sets the eaves and ridge height (trailer tipping, loader, telehandler)?",
+      "when": "Buildings only"
+    },
+    {
+      "id": "access",
+      "group": "client",
+      "q": "Which gate will be used, will it change, and how big is any hardstanding or new track?"
+    },
+    {
+      "id": "water_hedges",
+      "group": "client",
+      "q": "Where will roof water go, and will any hedges, trees, ponds or outside lights be affected?"
+    },
+    {
+      "id": "existing_structure",
+      "group": "client",
+      "q": "Existing structure: height, size, when built, and any earlier permitted development changes",
+      "when": "Works to an existing structure only"
+    },
+    {
+      "id": "track_use",
+      "group": "client",
+      "q": "Where does the track start and end and why does it bend; what uses it, how often, and what happens on that ground in wet weather?",
+      "when": "Tracks only"
+    },
+    {
+      "id": "track_build",
+      "group": "client",
+      "q": "Surface and stone source, where dug soil goes, gates, ditch crossings, and any live grant agreement",
+      "when": "Tracks only"
+    }
+  ],
+  "photos": [
+    {
+      "id": "site",
+      "area": "Site",
+      "shot": "Proposed building or track position, wide view from two directions",
+      "why": "Siting and site description"
+    },
+    {
+      "id": "farm_buildings",
+      "area": "Farmstead",
+      "shot": "Existing farm buildings near the site",
+      "why": "Context and why existing buildings cannot be used"
+    },
+    {
+      "id": "current_storage",
+      "area": "Farmstead",
+      "shot": "Produce or machinery stored outside or in poor cover now",
+      "why": "Agricultural need case"
+    },
+    {
+      "id": "existing_structure",
+      "area": "Building",
+      "shot": "Existing clamp, yard or pen to be roofed or extended, all sides",
+      "why": "Works to an existing structure"
+    },
+    {
+      "id": "access",
+      "area": "Access",
+      "shot": "Gate used to reach the site and the road beside it",
+      "why": "Access and road distance check"
+    },
+    {
+      "id": "public_views",
+      "area": "Surroundings",
+      "shot": "Views towards the site from the nearest road and footpath",
+      "why": "Siting and appearance"
+    },
+    {
+      "id": "neighbours",
+      "area": "Surroundings",
+      "shot": "Direction of the nearest homes not on the farm",
+      "why": "Siting sentence and amenity"
+    },
+    {
+      "id": "drainage",
+      "area": "Drainage",
+      "shot": "Ditch, pond or soakaway near the site",
+      "why": "Roof water and pond checks"
+    },
+    {
+      "id": "track_route",
+      "area": "Track",
+      "shot": "Track route from start to end, with any wet or poached ground",
+      "why": "Need and siting of a track"
+    },
+    {
+      "id": "track_crossings",
+      "area": "Track",
+      "shot": "Gates, ditch crossings or culverts on the route",
+      "why": "Means of construction of a track"
+    }
+  ]
+}

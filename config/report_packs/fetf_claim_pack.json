@@ -1,0 +1,236 @@
+{
+  "type": "fetf_claim_pack",
+  "report": "FETF / capital grant claim pack",
+  "questions": [
+    {
+      "id": "agreement",
+      "group": "agent",
+      "q": "Agreement or GFA: scheme and year, number, holder name exactly as written, start and end dates",
+      "prefill": "card.reference_numbers"
+    },
+    {
+      "id": "sbi",
+      "group": "agent",
+      "q": "SBI",
+      "prefill": "client.sbi"
+    },
+    {
+      "id": "farm_address",
+      "group": "agent",
+      "q": "Farm postal address, copied from the award or offer letter (not the invoice)",
+      "prefill": "client.address"
+    },
+    {
+      "id": "items_agreed",
+      "group": "agent",
+      "q": "Items agreed: code, parcel, quantity, unit, rate, completion and claim-by dates"
+    },
+    {
+      "id": "already_claimed",
+      "group": "agent",
+      "q": "What is already claimed and paid on this agreement, and the quantity left per item and parcel"
+    },
+    {
+      "id": "invoices_on_file",
+      "group": "agent",
+      "q": "Invoices on file: number, supplier, date, items, net, VAT, gross (FETF: make, model, item code)"
+    },
+    {
+      "id": "payments_match",
+      "group": "agent",
+      "q": "Bank payments on file, and do they add up to the invoice total?"
+    },
+    {
+      "id": "dates_before_start",
+      "group": "agent",
+      "q": "Any order, invoice or payment dated before the agreement start date?"
+    },
+    {
+      "id": "consent_on_file",
+      "group": "agent",
+      "q": "Consent on file (planning, prior approval, other), and does its described use and building match the item?"
+    },
+    {
+      "id": "extra_evidence",
+      "group": "agent",
+      "q": "Extra evidence named in the agreement or CSF approval form (e.g. an Environment Agency letter), and is it on file?"
+    },
+    {
+      "id": "photo_count",
+      "group": "agent",
+      "q": "Photos held per item against units agreed; any part-done photos to leave out"
+    },
+    {
+      "id": "redaction",
+      "group": "agent",
+      "q": "Attachments, invoices included, showing sort code, account number or IBAN: redact before sending"
+    },
+    {
+      "id": "claim_by_risk",
+      "group": "agent",
+      "q": "Days left to the claim-by date, and any late-claim risk",
+      "prefill": "job.deadline"
+    },
+    {
+      "id": "claim_lines",
+      "group": "office",
+      "q": "Which items and parcels are in this claim, and is it a part or final claim for each?"
+    },
+    {
+      "id": "extension",
+      "group": "office",
+      "q": "Has an extension been granted? Current completion and claim-by dates"
+    },
+    {
+      "id": "rps_claim",
+      "group": "office",
+      "q": "Claim number and date submitted on the Rural Payments service"
+    },
+    {
+      "id": "photo_layout",
+      "group": "office",
+      "q": "Who builds the photo document: admin deck or surveyor document?"
+    },
+    {
+      "id": "sender",
+      "group": "office",
+      "q": "Who sends the evidence email to RPA?"
+    },
+    {
+      "id": "consent_plan",
+      "group": "office",
+      "q": "Consent use differs from the item: what is the plan (new consent, letter from the council)?",
+      "when": "consent use does not match"
+    },
+    {
+      "id": "rps_tickboxes",
+      "group": "office",
+      "q": "RPS claim form: claim profile text (items not fully claimed and why) and supporting-documents ticks"
+    },
+    {
+      "id": "marked_map",
+      "group": "office",
+      "q": "Do we send a marked agreement map (photo X and arrows) with this claim?"
+    },
+    {
+      "id": "fee",
+      "group": "office",
+      "q": "Surveyor to decide: Banks claim fee for this job (if an invoice line is needed)"
+    },
+    {
+      "id": "qty_done",
+      "group": "client",
+      "q": "How much of each item is finished (metres, number, area), and in which fields?"
+    },
+    {
+      "id": "photo_fields",
+      "group": "client",
+      "q": "For each numbered photo: which field (last 4 digits), and is it before, during or after the work?"
+    },
+    {
+      "id": "invoices",
+      "group": "client",
+      "q": "Please send every invoice for the work (supplier, date, items, VAT number)"
+    },
+    {
+      "id": "statements",
+      "group": "client",
+      "q": "Please send bank statements showing each payment, any deposit included, from the business account"
+    },
+    {
+      "id": "start_date",
+      "group": "client",
+      "q": "When were the items ordered or the work started?"
+    },
+    {
+      "id": "other_funding",
+      "group": "client",
+      "q": "Has any of this work had other public funding or another grant?"
+    },
+    {
+      "id": "own_labour",
+      "group": "client",
+      "q": "Did you or your staff do any of the work? If so, please send signed timesheets"
+    },
+    {
+      "id": "floor",
+      "group": "client",
+      "q": "Is the floor under the new roof concrete or another sealed surface, and when was it laid?",
+      "when": "roofing item"
+    }
+  ],
+  "photos": [
+    {
+      "id": "before",
+      "area": "Each item location",
+      "shot": "Before work, from a fixed point you can stand at again",
+      "why": "Before-work evidence where the item page asks for it"
+    },
+    {
+      "id": "during",
+      "area": "Each item location",
+      "shot": "Work part-way through, showing hidden parts (bases, drains, posts)",
+      "why": "Proves the specification where invoices cannot"
+    },
+    {
+      "id": "after_general",
+      "area": "Each item location",
+      "shot": "Completed item, general view from the same point as the before photo",
+      "why": "Main completed-work evidence for the claim"
+    },
+    {
+      "id": "each_unit",
+      "area": "Each trough, gate or other unit",
+      "shot": "One photo of every unit claimed, with the field known",
+      "why": "One completed-work photo per unit claimed"
+    },
+    {
+      "id": "each_parcel",
+      "area": "Each field with fencing, hedge or other linear work",
+      "shot": "Completed run in each field; more than one photo if it is long",
+      "why": "Shows the quantity claimed per parcel"
+    },
+    {
+      "id": "fetf_in_place",
+      "area": "FETF item where it is used",
+      "shot": "Item out of its packaging, installed or in place, nothing in front, no people",
+      "why": "FETF rule: item on site and in use"
+    },
+    {
+      "id": "serial_plate",
+      "area": "FETF item",
+      "shot": "Serial plate, or make and model label, readable",
+      "why": "FETF rule where the item spec asks for it"
+    },
+    {
+      "id": "fetf_parts",
+      "area": "FETF multi-part system",
+      "shot": "Every part of the system",
+      "why": "FETF rule: each part must be shown"
+    },
+    {
+      "id": "structure",
+      "area": "Roof or building item",
+      "shot": "Underside and frame of the new roof",
+      "why": "Photo schedule: structure as invoiced"
+    },
+    {
+      "id": "drainage",
+      "area": "Roof or yard item",
+      "shot": "Gutters, downpipes and where the clean water goes",
+      "why": "Shows clean roof water is kept apart"
+    },
+    {
+      "id": "floor",
+      "area": "Under the new roof",
+      "shot": "The concrete or sealed floor",
+      "why": "Roofing needs a sealed floor by the claim"
+    },
+    {
+      "id": "close_ups",
+      "area": "Each item",
+      "shot": "Close-ups of joints, fixings, rooflights or gate hangings",
+      "why": "Last pages of the photo schedule"
+    }
+  ]
+}

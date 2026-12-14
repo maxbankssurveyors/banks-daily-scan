@@ -706,6 +706,11 @@ def publish_board(tasks, today, settings_path, force=False, wb=None, jobs_only=F
             BL.publish_jobs(lst, *job_cards(wb))
         except Exception as e:                  # noqa: BLE001
             print(f"Job board: all jobs not written ({type(e).__name__}: {str(e)[:200]})")
+        try:                                    # the report packs for the Reports page (register/report_packs.py)
+            from register import report_packs as RP
+            RP.publish(lst, RP.packs(wb, rows, ref), finished=RP.finished_fn(wb, rows, ref))
+        except Exception as e:                  # noqa: BLE001
+            print(f"Job board: report packs not written ({type(e).__name__}: {str(e)[:200]})")
     if jobs_only: return []
     from register import board_timeline
     board_timeline.record(lst)                  # the team's done ticks and notes for the Timeline; never stops the board

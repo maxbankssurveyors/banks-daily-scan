@@ -1,0 +1,118 @@
+{
+  "type": "csf_support_request",
+  "report": "CSF support request form",
+  "questions": [
+    {
+      "id": "contact_name",
+      "group": "agent",
+      "q": "Contact name (the farmer)",
+      "prefill": "client.name"
+    },
+    {
+      "id": "address",
+      "group": "agent",
+      "q": "Postal address with postcode, from RPA or CSF papers, not planning papers",
+      "prefill": "client.address"
+    },
+    {
+      "id": "phone",
+      "group": "agent",
+      "q": "Farmer's phone number",
+      "prefill": "client.phone"
+    },
+    {
+      "id": "email",
+      "group": "agent",
+      "q": "Farmer's email",
+      "prefill": "client.email"
+    },
+    {
+      "id": "business_name",
+      "group": "agent",
+      "q": "Farm business name as registered with the RPA"
+    },
+    {
+      "id": "sbi",
+      "group": "agent",
+      "q": "SBI (9 digits; CPH left off)",
+      "prefill": "client.sbi"
+    },
+    {
+      "id": "enterprise",
+      "group": "agent",
+      "q": "Enterprise (dairy, beef, sheep, mixed, arable)",
+      "prefill": "client.enterprise"
+    },
+    {
+      "id": "earlier_csf",
+      "group": "agent",
+      "q": "Earlier CSF contact on file: forms, visits, signed support forms, Environment Agency emails"
+    },
+    {
+      "id": "rpa_letter",
+      "group": "agent",
+      "q": "Is this answering an RPA request for more information? Letter date, deadline and the items it names"
+    },
+    {
+      "id": "non_table1",
+      "group": "agent",
+      "q": "Codes in the plans or application that are not in Annex 2 Table 1 (kept off the form)"
+    },
+    {
+      "id": "advice_boxes",
+      "group": "agent",
+      "q": "Advice boxes to tick, from the item types"
+    },
+    {
+      "id": "form_date",
+      "group": "office",
+      "q": "Form date"
+    },
+    {
+      "id": "items",
+      "group": "office",
+      "q": "Which Table 1 items go on the form, or is this a site-visit request with no item code yet?"
+    },
+    {
+      "id": "problem_fix",
+      "group": "office",
+      "q": "For each item: the problem now, how the item fixes it, and the extent (some or all)",
+      "when": "items have codes"
+    },
+    {
+      "id": "csf_history",
+      "group": "office",
+      "q": "The five Yes/No answers: contacted CSF before; in last 24 months; visit offered; support letter received; recommended by the Environment Agency"
+    },
+    {
+      "id": "history_conflict",
+      "group": "office",
+      "q": "The file shows different CSF contact: keep your answers? Was any earlier draft sent? Send an existing support form to RPA too?",
+      "when": "file differs from CSF history answers"
+    },
+    {
+      "id": "date_box",
+      "group": "office",
+      "q": "Date box: support letter date, the form date, or blank?"
+    },
+    {
+      "id": "further_info",
+      "group": "office",
+      "q": "Anything for Further information (map, quantities, parcels, RPA deadline)? Default blank"
+    },
+    {
+      "id": "area",
+      "group": "client",
+      "q": "Total area farmed, as you state it (ha, or ha and acres)",
+      "prefill": "client.land_area"
+    },
+    {
+      "id": "livestock",
+      "group": "client",
+      "q": "Livestock numbers today, and housing if you want it mentioned",
+      "prefill": "client.livestock",
+      "when": "farm has livestock"
+    }
+  ],
+  "photos": []
+}

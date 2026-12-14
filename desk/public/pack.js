@@ -175,10 +175,17 @@ function draftBar(t, pr, save, again, toast, me) {
   const no = el("button", "btn btn-quiet", "Not yet"); no.type = "button";
   const row = el("div", "pack-confirm-btns"); row.append(yes, no); confirmBox.append(row);
 
+  // already written, or not needed for this job: it leaves the Reports page (the morning run will not bring it back)
+  const skip = el("button", "btn btn-quiet pack-skip", "Not needed: already written or not for this job"); skip.type = "button";
+  skip.onclick = () => {
+    if (!confirm(`Take the ${spec(t).report} for ${t.job_ref} off the Reports page? It will not come back.`)) return;
+    s.dismissed = { by: me, at: new Date().toISOString() }; save(); toast(`${spec(t).report}, ${t.job_ref}: taken off the Reports page.`);
+    location.hash = "reports";
+  };
   btn.onclick = () => { if (!pr.ready) return; confirmBox.hidden = false; btn.hidden = true; yes.focus(); };
   no.onclick = () => { confirmBox.hidden = true; btn.hidden = false; btn.focus(); };
   yes.onclick = () => { s.draft = { by: me, at: new Date().toISOString(), status: "asked" }; save(); again(); toast(`Drafting asked for: ${spec(t).report}, ${t.job_ref}.`); };
-  wrap.append(text, btn, confirmBox);
+  wrap.append(text, btn, confirmBox, skip);
   return wrap;
 }
 

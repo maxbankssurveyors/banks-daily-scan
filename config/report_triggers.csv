@@ -1,0 +1,15 @@
+report_type,service,stage,job,not_job,done_files
+class_q,^Planning,prior approval report|planning statement / report|visit site|draw (elevations|site location)|check planning history,class q|class r,,class q|prior approval
+part6_prior_approval,^Planning,prior approval report|visit site|draw (elevations|site location),prior approval|part 6|agricultural (building|shed|store)|general purpose,class q|class r,prior approval|part 6
+planning_statement,^Planning - Application,planning statement / report|check planning history|visit site|draw (elevations|site location),,class q|class r|prior approval|part 6,planning statement|design and access|planning report|supporting statement
+sales_particulars,^Agency,marketing appraisal|agency agreement|photograph|write the particulars,,,particulars
+valuation_redbook,^Valuation,conditions of engagement|inspect|research comparables|write the draft report|in progress,,,valuation report|red book|valuation - draft
+expert_witness,^Expert witness,.,,,expert (witness )?report
+fetf_claim_pack,^Grants - FETF,collect invoices|client accepts|submit the claim,,,claim (pack|summary|email)|photo pack
+fetf_claim_pack,Countryside Stewardship Capital,prepare and submit the claim,,,claim (pack|summary|email)|photo pack
+csf_support_request,Countryside Stewardship Capital,catchment sensitive farming,,,csf|catchment sensitive
+cs_annual_revenue_letter,Mid Tier|type not stated,submit the claim|annual revenue claim,,,revenue (claim )?letter|annual (revenue )?claim
+grant_award_letter,^Grants - (SFI|Countryside),get client acceptance of the agreement|send offer to client and get acceptance,,,award|offer|successful|agreement (letter|document|start|accepted|signed)
+sfi_advice_letter,^Grants - SFI,prepare the application|prepare and submit,,,advice letter|sfi letter|options letter
+cs_advice_letter,^Grants - Countryside Stewardship (Mid Tier|\(type),prepare the application,,,advice letter|options letter
+fee_proposal,.,send fee proposal and terms,,,fee proposal|fee quote|terms of (business|engagement)

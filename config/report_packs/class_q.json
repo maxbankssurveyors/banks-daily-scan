@@ -1,0 +1,231 @@
+{
+  "type": "class_q",
+  "report": "Class Q Prior Approval (Barn to Dwelling)",
+  "questions": [
+    {
+      "id": "owners",
+      "group": "agent",
+      "q": "Registered owners, title number and charges on the title (from the title register in the job folder)",
+      "prefill": "client.name"
+    },
+    {
+      "id": "address",
+      "group": "agent",
+      "q": "Building address and postcode (looked up at the building, not a neighbour's)",
+      "prefill": "client.postcode"
+    },
+    {
+      "id": "history",
+      "group": "agent",
+      "q": "Planning history of the site and neighbours: conditions on the barn's own permission, earlier refusal reasons, and the council's levy (CIL) status"
+    },
+    {
+      "id": "part6_notices",
+      "group": "agent",
+      "q": "Farm buildings notified as permitted development on the unit since 20 March 2013, searched under every address on the farm"
+    },
+    {
+      "id": "hazards",
+      "group": "agent",
+      "q": "Pipeline or HSE hazard zone (title deeds of grant, council map) and military explosives area: result and date checked"
+    },
+    {
+      "id": "designations",
+      "group": "agent",
+      "q": "Conservation area, National Landscape, National Park, listed building, SSSI and its impact risk zone at the building"
+    },
+    {
+      "id": "flood",
+      "group": "agent",
+      "q": "Flood zone and surface water risk band at the building, with date read"
+    },
+    {
+      "id": "road",
+      "group": "agent",
+      "q": "Access road name, classification and number"
+    },
+    {
+      "id": "limb",
+      "group": "office",
+      "q": "Surveyor to decide: is the building still part of the farm unit, or a former farm building? On what evidence?"
+    },
+    {
+      "id": "dwellings",
+      "group": "office",
+      "q": "Number of buildings and dwellings, existing and resulting floor area (GIA) of each, and total against the cap"
+    },
+    {
+      "id": "footprint",
+      "group": "office",
+      "q": "Footprint and garden (curtilage) area of each building in m² (garden must not exceed footprint)"
+    },
+    {
+      "id": "rear_extension",
+      "group": "office",
+      "q": "Is the rear extension allowance used? If so: depth, storeys, eaves and ridge, and the date of the hard surface"
+    },
+    {
+      "id": "works",
+      "group": "office",
+      "q": "Works per building as on the drawings: roof kept or replaced, new or existing openings, cladding, services, any demolition. Asbestos in roof or cladding?"
+    },
+    {
+      "id": "materials",
+      "group": "office",
+      "q": "Roof and wall materials as they stand now, and proposed windows, doors and rainwater goods"
+    },
+    {
+      "id": "structure",
+      "group": "office",
+      "q": "Structural inspection (date, findings) or engineer's report per building"
+    },
+    {
+      "id": "upper_floor",
+      "group": "office",
+      "q": "Existing upper floor or mezzanine: when built, under which permission, headroom and stair",
+      "when": "If the scheme uses an existing upper floor"
+    },
+    {
+      "id": "access_parking",
+      "group": "office",
+      "q": "Access: adopted road or not, visibility splays, parking spaces per dwelling and turning"
+    },
+    {
+      "id": "surveys",
+      "group": "office",
+      "q": "Surveyor to decide: commission a contamination desk study, bat survey or historic building record?"
+    },
+    {
+      "id": "noise_siting",
+      "group": "office",
+      "q": "Surveyor to decide: noise and siting argument where livestock, slurry or silage are nearby"
+    },
+    {
+      "id": "foul_drainage",
+      "group": "office",
+      "q": "Foul drainage solution"
+    },
+    {
+      "id": "pre_app",
+      "group": "office",
+      "q": "Was pre-application advice sought, and what did it say? Long report or short letter to the council?"
+    },
+    {
+      "id": "barn_conditions",
+      "group": "office",
+      "q": "Surveyor to decide: how we deal with conditions on the barn's own permission (proceed, apply to vary first, or ask the council)",
+      "when": "If the barn has its own planning permission"
+    },
+    {
+      "id": "fra",
+      "group": "office",
+      "q": "Flood risk assessment author and recommendations (floor level, resilience, warning plan). Will the client accept those conditions?",
+      "when": "Flood Zone 2 or 3 only"
+    },
+    {
+      "id": "refusals",
+      "group": "office",
+      "q": "Surveyor to decide: how the plans answer each earlier refusal reason",
+      "when": "Resubmissions only"
+    },
+    {
+      "id": "use_2023",
+      "group": "client",
+      "q": "What was each building (and each part) used for on 24 July 2023? Any horses, dogs or non-farm items? Dated photos? Will you, or the former farmer, sign a statement?"
+    },
+    {
+      "id": "first_farmed",
+      "group": "client",
+      "q": "When did the land first become a farmed unit, who had it before, and how has it been farmed since March 2013?"
+    },
+    {
+      "id": "farm",
+      "group": "client",
+      "q": "Farm area, enterprises and stock numbers; future of the farm and of any livestock, slurry or silage near the barns",
+      "prefill": "client.enterprise"
+    },
+    {
+      "id": "agreements",
+      "group": "client",
+      "q": "Any tenancy, licence, grazing or lease over the buildings, yard or land (including clubs or other businesses)? Did any end in the last year?"
+    },
+    {
+      "id": "recent_buildings",
+      "group": "client",
+      "q": "Any buildings, tracks or hardstandings put up in the last 10 years, under any farm address, and were they full permission or permitted development?"
+    },
+    {
+      "id": "services",
+      "group": "client",
+      "q": "Services (water, electricity, gas, sewer), where yard drains go, and any fuel tanks, chemical stores, burial pits or asbestos near the buildings"
+    }
+  ],
+  "photos": [
+    {
+      "id": "elevations",
+      "area": "Building",
+      "shot": "Every elevation of each building in the scheme, square on",
+      "why": "Photographs appendix and existing materials"
+    },
+    {
+      "id": "roof",
+      "area": "Building",
+      "shot": "Roof covering close up, including any fibre cement sheets",
+      "why": "Existing materials and asbestos question"
+    },
+    {
+      "id": "frame",
+      "area": "Building",
+      "shot": "Inside: frame, walls and roof structure",
+      "why": "Shows the building can be converted without rebuilding"
+    },
+    {
+      "id": "openings",
+      "area": "Building",
+      "shot": "Existing doors and openings on each side",
+      "why": "Shows which openings are reused"
+    },
+    {
+      "id": "floor",
+      "area": "Building",
+      "shot": "Floor and any upper floor or mezzanine, with the stair",
+      "why": "Existing floor space and upper floor check"
+    },
+    {
+      "id": "condition",
+      "area": "Building",
+      "shot": "Any cracking, movement or damage",
+      "why": "Condition line (photos are not a structural survey)"
+    },
+    {
+      "id": "curtilage",
+      "area": "Site",
+      "shot": "Yard or ground that will become the garden and parking",
+      "why": "Curtilage and parking layout"
+    },
+    {
+      "id": "access",
+      "area": "Access",
+      "shot": "Access onto the road and the view each way",
+      "why": "Transport and highways section"
+    },
+    {
+      "id": "farm_nearby",
+      "area": "Surroundings",
+      "shot": "Livestock buildings, slurry stores or silage clamps near the barn",
+      "why": "Noise and location assessment"
+    },
+    {
+      "id": "context",
+      "area": "Surroundings",
+      "shot": "The barn in its setting with the farmhouse and nearby homes",
+      "why": "Site description and siting"
+    },
+    {
+      "id": "services",
+      "area": "Services",
+      "shot": "Meters, drains, fuel tanks or chemical stores at the building",
+      "why": "Services and contamination sections"
+    }
+  ]
+}

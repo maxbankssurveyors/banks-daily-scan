@@ -1,0 +1,160 @@
+{
+  "type": "rle1_answers",
+  "report": "RLE1 land change answers and sketch map",
+  "questions": [
+    {
+      "id": "business",
+      "group": "agent",
+      "q": "Business name as registered with the RPA, and the person's name spelt as registered",
+      "prefill": "client.name"
+    },
+    {
+      "id": "sbi",
+      "group": "agent",
+      "q": "SBI (or awaited for a new business)",
+      "prefill": "client.sbi"
+    },
+    {
+      "id": "agent_access",
+      "group": "agent",
+      "q": "Business registered on RPS with us as agent with land permissions (from emails)"
+    },
+    {
+      "id": "parcel_ids",
+      "group": "agent",
+      "q": "Existing parcel IDs and areas from earlier plans, scheme maps and RPA letters"
+    },
+    {
+      "id": "new_ids",
+      "group": "agent",
+      "q": "Estimated IDs and areas for new parcels (MAGIC), marked estimated"
+    },
+    {
+      "id": "cover_now",
+      "group": "agent",
+      "q": "Land cover now for each parcel, from earlier plans, scheme maps and dated aerial photos"
+    },
+    {
+      "id": "second_cover",
+      "group": "agent",
+      "q": "Any parcel that also holds woodland, scrub, a pond, watercourse, yard or building"
+    },
+    {
+      "id": "schemes",
+      "group": "agent",
+      "q": "Schemes the update relates to (SFI, Capital Grants, CS)",
+      "prefill": "job.service"
+    },
+    {
+      "id": "file_name",
+      "group": "agent",
+      "q": "Upload file name and map caption (defaults from the client code and job)"
+    },
+    {
+      "id": "change_types",
+      "group": "office",
+      "q": "Which change types: register new land, add land, merge, split, full land cover change, multiple covers, boundary, hedges?"
+    },
+    {
+      "id": "ids_checked",
+      "group": "office",
+      "q": "Parcel IDs and areas checked against RPS Land View"
+    },
+    {
+      "id": "cover_after",
+      "group": "office",
+      "q": "Land cover after the change, for each parcel"
+    },
+    {
+      "id": "effective_date",
+      "group": "office",
+      "q": "Effective date of the change"
+    },
+    {
+      "id": "base_map",
+      "group": "office",
+      "q": "Base map for the sketch map (Land View, MAGIC, OS)"
+    },
+    {
+      "id": "eia",
+      "group": "office",
+      "q": "Could any field be uncultivated or semi-natural land needing an EIA screening decision?",
+      "when": "grass going to arable"
+    },
+    {
+      "id": "map_numbers",
+      "group": "office",
+      "q": "Which number goes on which field, list order, and is the cover code shown in the list?",
+      "when": "register new land"
+    },
+    {
+      "id": "agent_added",
+      "group": "client",
+      "q": "Have you added us as your agent on the Rural Payments service? Never send us your password"
+    },
+    {
+      "id": "land_plan",
+      "group": "client",
+      "q": "Mark on a map all the land to register or change, and say whether you own or rent it, and from when",
+      "prefill": "client.tenure"
+    },
+    {
+      "id": "previous_claimant",
+      "group": "client",
+      "q": "Was any of this land claimed or registered by someone else before you? Who?"
+    },
+    {
+      "id": "field_use",
+      "group": "client",
+      "q": "For each field: what is it now, and what will it be (grass, crop, woodland, pond, yard, building)?"
+    },
+    {
+      "id": "cropped_fields",
+      "group": "client",
+      "q": "Which fields will be cropped this year, and which stay grass?"
+    },
+    {
+      "id": "last_crop",
+      "group": "client",
+      "q": "For fields to show as temporary grass: last crop grown and the year",
+      "when": "temporary grass"
+    },
+    {
+      "id": "features",
+      "group": "client",
+      "q": "Any trees, scrub, ponds, ditches or buildings inside the fields?"
+    },
+    {
+      "id": "boundaries",
+      "group": "client",
+      "q": "Any new or removed boundary: what is it (fence, hedge, wall, ditch) and where?",
+      "when": "boundary change"
+    }
+  ],
+  "photos": [
+    {
+      "id": "cover_each",
+      "area": "Each field changing cover",
+      "shot": "Field as it is now, wide view",
+      "why": "Supports the land cover chosen"
+    },
+    {
+      "id": "second_cover",
+      "area": "Woodland, scrub, pond or watercourse inside a field",
+      "shot": "The feature and its edge with the field",
+      "why": "Shows a second cover to map in that parcel"
+    },
+    {
+      "id": "yard_building",
+      "area": "Yard or building inside the land",
+      "shot": "Wide view of the yard or building",
+      "why": "Shows ineligible area to map out"
+    },
+    {
+      "id": "new_boundary",
+      "area": "New or removed boundary",
+      "shot": "The fence, hedge, wall or ditch along its length",
+      "why": "Boundary type and line for the sketch map"
+    }
+  ]
+}
