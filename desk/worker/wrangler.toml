@@ -1,6 +1,6 @@
 # The desk Worker: serves the Job board page and its API at board.banks-surveyors.co.uk.
 # People sign in with their Microsoft 365 account through the Worker itself (no Cloudflare Access).
-# It reads and writes the SharePoint List "Job board". Not deployed yet: deploying needs Maxwell's OK.
+# It reads and writes the SharePoint List "Job board". Live at board.banks-surveyors.co.uk.
 #
 # Secrets (never in git). Set each one with `wrangler secret put <NAME>` from desk/worker:
 #   TENANT_ID      the Microsoft 365 tenant id (the GUID, not the domain name)
@@ -44,14 +44,14 @@ LIST_ID = "4973de74-2165-49e1-b672-889f185baf7b"
 SIGN_ORIGIN = "https://sign.banks-surveyors.co.uk"
 
 # E-signing storage, shared with the sign Worker: agreements, signers and the audit trail in D1
-# (desk/sign/schema.sql), the PDFs in KV. Both are on the free plan. Fill in the ids once Maxwell OKs creating
-# them (`wrangler d1 create banks-sign`, `wrangler kv namespace create FILES`); a deploy fails until then.
+# (desk/sign/schema.sql), the PDFs in KV. Both are on the free plan, created 14 Dec 2026
+# (D1 "banks-sign", KV "banks-sign-files").
 # Without LINK_KEY, /api/agreements answers 503 "E-signing is not set up yet" and the rest of the board works.
 [[d1_databases]]
 binding = "DB"
 database_name = "banks-sign"
-database_id = "REPLACE_WITH_D1_ID"
+database_id = "a49ecfc1-c2d7-441d-9e1f-3e0e22714d85"
 
 [[kv_namespaces]]
 binding = "FILES"
-id = "REPLACE_WITH_KV_ID"
+id = "2c1b56ead5ff4713b8abd6c158c09e1b"

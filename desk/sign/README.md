@@ -16,7 +16,9 @@ Decided by Maxwell, 14 Dec 2026:
 - The check on the signer is the private link. Staff send it themselves; nothing touches the mailbox.
 - Several signers, in order (for example Landlord, then Tenant, then Banks countersigns).
 
-Not built, needs Maxwell's OK: deploying either Worker, the Chaser chasing unsigned agreements (every 2 days,
+Live since 14 Dec 2026: both Workers, D1 `banks-sign` and KV `banks-sign-files`, with `LINK_KEY` set in both.
+
+Not built, needs Maxwell's OK: the Chaser chasing unsigned agreements (every 2 days,
 Luke's ask), and saving signed PDFs straight into SharePoint.
 
 ## How the pieces fit
