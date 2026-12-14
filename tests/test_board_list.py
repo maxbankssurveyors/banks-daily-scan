@@ -231,9 +231,15 @@ check("free hours fill from the next tasks", abs(sum(float(t["effort"]) for t in
 fn = FakeList(); ln = BL.JobBoardList(lambda: "tok", "S", "L", fn)
 fn.items = {"1": {"TaskId": "_job|C901-1", "Notes": json.dumps({"notes": [{"by": "Ann", "at": "2027-01-11T09:00:00Z", "text": "Visit moved"}, {"text": "  "}]})},
             "2": {"TaskId": "_job|C902-1"}, "3": {"TaskId": "_job|C903-1", "Notes": "not json"},
-            "4": {"TaskId": "C901-1|respond|court", "Notes": json.dumps({"notes": [{"text": "x"}]})}}
+            "4": {"TaskId": "C901-1|respond|court", "Title": "Reply to the client",
+                  "Notes": json.dumps([{"by": "Bo", "at": "2027-01-10T09:00:00Z", "text": "Rang them, waiting on plans"},
+                                       {"by": "Board", "at": "2027-01-10T10:00:00Z", "text": "Marked done but open: check"}]),
+                  "Done": json.dumps({"by": "Bo", "at": "2027-01-12T09:00:00Z"})},
+            "5": {"TaskId": "_report|C901-1|class_q", "Notes": json.dumps({"answers": {}})}, "6": {"TaskId": "_board", "Notes": "[]"}}
 got = ln.job_notes()
-check("job notes: only job items with real notes", list(got) == ["C901-1"] and [n["text"] for n in got["C901-1"]] == ["Visit moved"])
+check("job notes: the job's page, its tasks' notes and done ticks, oldest first; never the board's own",
+      list(got) == ["C901-1"] and [n["text"] for n in got["C901-1"]] == [
+          'On the task "Reply to the client": Rang them, waiting on plans', "Visit moved", "Marked done on the board: Reply to the client"])
 
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

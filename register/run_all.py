@@ -99,7 +99,7 @@ res = step("finalise (carry human and Claude edits)", finalise, built, live if e
 if res:
     log(f"  carried {res['carried']} protected cells; {len(res['orphans'])} orphaned" + ("  (first automated run: the live file is the baseline, edits are tracked from now on)" if res.get("first_run") else ""))
     notes += [f"orphaned: {o}" for o in res["orphans"][:30]]
-def board_notes():   # notes staff added on each job's page on the job board: part of the job card's evidence
+def board_notes():   # notes on each job's page and on its tasks, and done ticks, from the job board: job card evidence
     import json
     sys.path.insert(0, str(HERE))
     from shared import board_list as BL

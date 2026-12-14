@@ -38,6 +38,7 @@ Nothing here touches email. The List is created by setup/create_board_list.py.
 import csv
 import datetime as dt
 import json
+import re
 import time
 from pathlib import Path
 
@@ -125,23 +126,21 @@ class JobBoardList:
         return out
 
     def job_notes(self):
-        """-> {job ref: [{by, at, text}]}: the notes staff added on each job's page (the Worker keeps them in the
-        "_job|<ref>" item's Notes). Reads only TaskId and Notes of the job items."""
+        """-> {job ref: [{by, at, text}]}, oldest first: what staff wrote about each job on the board.
+        - notes added on the job's own page (the Worker keeps them in the "_job|<ref>" item's Notes as {notes: [...]})
+        - notes on the job's tasks (a task's Notes is a list of {by, at, text}), with the task named
+        - a task ticked done ({by, at} in Done), as a note "Marked done: <task>"
+        Notes the board wrote itself (by "Board") are left out. Reads only TaskId, Title, Notes and Done."""
         url = self._items()
-        params = {"expand": "fields(select=TaskId,Notes)", "$filter": "fields/BoardDate eq '_job'", "$top": "500"}
+        params = {"expand": "fields(select=TaskId,Title,Notes,Done)", "$top": "500"}
         out = {}
         while url:
             r = self._send("get", url, params=params); r.raise_for_status()
             body = r.json()
             for it in body.get("value", []):
-                f = it.get("fields", {})
-                tid, raw = str(f.get("TaskId") or ""), f.get("Notes")
-                if not tid.startswith("_job|") or not raw: continue
-                try: notes = (json.loads(raw) or {}).get("notes") or []
-                except (ValueError, AttributeError): continue
-                notes = [n for n in notes if isinstance(n, dict) and str(n.get("text") or "").strip()]
-                if notes: out[tid[len("_job|"):]] = notes
+                for ref, n in _notes_of(it.get("fields", {})): out.setdefault(ref, []).append(n)
             url, params = body.get("@odata.nextLink"), None
+        for ref in out: out[ref].sort(key=lambda n: str(n.get("at") or ""))
         return out
 
     def write(self, existing, task_id, fields):
@@ -165,6 +164,28 @@ class JobBoardList:
 
 
 # ---------------------------------------------------------------- what people did on the page
+_TASK_JOB = re.compile(r"^(C\d{1,5}-\d{1,4})\|")
+
+
+def _notes_of(f):
+    """One List item's fields -> [(job ref, note)] written by people (see JobBoardList.job_notes)."""
+    tid, raw = str(f.get("TaskId") or ""), f.get("Notes")
+    real = lambda n: isinstance(n, dict) and str(n.get("text") or "").strip() and n.get("by") != "Board"
+    if tid.startswith("_job|"):
+        notes = (_json(raw, {}) or {}).get("notes") if isinstance(_json(raw, {}), dict) else []
+        return [(tid[len("_job|"):], n) for n in notes or [] if real(n)]
+    m = _TASK_JOB.match(tid)
+    if not m: return []
+    task = str(f.get("Title") or "").strip()
+    notes = _json(raw, [])
+    out = [(m.group(1), {**n, "text": f"On the task \"{task}\": {str(n['text']).strip()}" if task else n["text"]})
+           for n in (notes if isinstance(notes, list) else []) if real(n)]
+    done = _json(f.get("Done"), None)
+    if isinstance(done, dict) and task:
+        out.append((m.group(1), {"by": done.get("by") or "staff", "at": done.get("at") or "", "text": f"Marked done on the board: {task}"}))
+    return out
+
+
 def state_of(f):
     """List fields -> the page's state for one task."""
     notes = _json(f.get("Notes"), [])
