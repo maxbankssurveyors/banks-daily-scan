@@ -97,6 +97,8 @@ are plain settings.
 | request | what happens |
 |---|---|
 | `GET /api/board` | reads the `_board` header item for the day, then every task with that `BoardDate`, in `Rank` order. Before the first morning run it answers 503 "The board has not been built yet." |
+| `GET /api/jobs` | every job's short row for "All jobs", from the `_jobs|n` items (BoardDate `_jobs`). 503 before the first morning run writes them |
+| `GET /api/jobs/{ref}` | one job's card (what its "00 Job card" PDF shows), from the `_job|<ref>` item |
 | `POST /api/tasks/{id}` | the actions in the table above. It reads the task with its eTag and saves with `If-Match`. If someone else saved the task at the same moment, it reads again and retries, up to 3 times |
 | anything else | the page's files from `public/`. `/` and `/index.html` are switched to live mode |
 
@@ -131,3 +133,15 @@ To make a `SESSION_KEY`: `openssl rand -base64 32`, or in PowerShell
 
 No network and no packages: it fakes Microsoft's sign-in, the SharePoint List and the page's files.
 It prints PASS or FAIL for each check and ends with ALL PASS.
+
+## All jobs and Reports
+
+"All jobs" is a searchable table of every job on the master, with a colour for where each is up to (red urgent:
+deadline within 7 days or passed; orange in progress; gold waiting on invoice; green done; grey quiet or on hold).
+Opening a job shows its job card in the same sections as its "00 Job card" PDF. Each morning
+`register/tasks.py --publish` writes the cards into the List (`shared/board_list.publish_jobs`, only changed ones);
+`--publish --jobs-only` writes just those, without the board or Xero.
+
+"Reports" (the question sheet and photo slots for each report, with a manual Draft report button) runs on the
+demo data only: the Worker has no `/api/reports` yet.
+

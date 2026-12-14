@@ -6,6 +6,7 @@
 //   GET  /auth/callback    where Microsoft sends people back; sets the __Host-board_session cookie
 //   GET  /auth/logout      clears the session, then shows /signed-out
 //   GET  /api/board        today's board: {date, built_at, team, me, tasks}
+//   GET  /api/jobs         every job's short row, for "All jobs"; /api/jobs/{ref} one job's card
 //   POST /api/tasks/{id}   {action, ...}: claim, unclaim, note, done, undone, snooze, pin, unpin, restore
 //   anything else          the page's files; "/" and "/index.html" are switched to live mode
 //
@@ -91,6 +92,10 @@ async function handle(request, env) {
   if (path === "/api/board") {
     if (request.method !== "GET") throw new HttpError(405, "Use GET to read the board.");
     return readBoard(env, me);
+  }
+  if (path === "/api/jobs" || path.startsWith("/api/jobs/")) {
+    if (request.method !== "GET") throw new HttpError(405, "Use GET to read jobs.");
+    return path === "/api/jobs" ? readJobs(env) : readJob(env, decodeURIComponent(path.slice("/api/jobs/".length)));
   }
   if (path.startsWith("/api/tasks/")) {
     if (request.method !== "POST") throw new HttpError(405, "Use POST to change a task.");
@@ -481,12 +486,33 @@ async function readBoard(env, me) {
   return json({ date, built_at: meta.built_at ?? null, team, me, tasks });
 }
 
+// ---------------------------------------------------------------- GET /api/jobs, /api/jobs/{ref}
+// Every job, for "All jobs" (written each morning by shared/board_list.publish_jobs): the short rows from the
+// "_jobs|n" items, and one job's card from its "_job|<ref>" item.
+async function readJobs(env) {
+  const parts = (await itemsWhere(env, "BoardDate", "_jobs"))
+    .map((it) => it.fields || {}).filter((f) => String(f.TaskId || "").startsWith("_jobs|"))
+    .sort((a, b) => Number(a.Rank) - Number(b.Rank));
+  if (!parts.length) throw new HttpError(503, "The jobs list has not been built yet. It is written each morning.");
+  const jobs = [];
+  for (const f of parts) for (const r of (Array.isArray(parseJson(f.Task, [])) ? parseJson(f.Task, []) : [])) if (obj(r)) jobs.push(r);
+  return json({ jobs });
+}
+
+async function readJob(env, ref) {
+  if (!/^C\d{1,5}-\d{1,4}$/.test(ref)) throw new HttpError(404, "There is no job with that reference.");
+  const it = (await itemsWhere(env, "TaskId", `_job|${ref}`))[0];
+  const card = it && obj(parseJson(it.fields?.Task, null));
+  if (!card) throw new HttpError(404, "There is no job with that reference.");
+  return json({ job: card });
+}
+
 // ---------------------------------------------------------------- POST /api/tasks/{id}
 async function changeTask(request, env, me, rawId) {
   let id;
   try { id = decodeURIComponent(rawId); } catch { throw new HttpError(400, "That task address is not valid."); }
   if (!id || id.length > 255) throw new HttpError(400, "That task address is not valid.");
-  if (id === META) throw new HttpError(400, "That is the board's header, not a task.");
+  if (id === META || id.startsWith("_job")) throw new HttpError(400, "That is not a task on the board.");
   const type = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
   if (type !== "application/json") throw new HttpError(415, "Send the change as JSON.");
   const edit = planChange(await readBody(request), env, me);

@@ -631,7 +631,56 @@ def xero_rows(export=None, settings_path=None, log=print, fetch=None, today=None
     return []
 
 
-def publish_board(tasks, today, settings_path, force=False, wb=None):
+# ---------------------------------------------------------------- every job, for the page's "All jobs"
+CARD_KEYS = ["Job in short", "In plain English", "Client story", "Where it's at", "Steps", "Next action",
+             "Next steps (Context File)", "Deadline note", "Watch out", "Register correction", "Who's who", "Terms explained",
+             "Reference numbers", "Card timeline", "Checks", "Confidence", "Card updated", "Override: next action", "Human note",
+             "Waiting on", "Last activity"]
+
+
+def _txt(v):
+    if v is None: return ""
+    if isinstance(v, (dt.date, dt.datetime)): return v.isoformat()[:10]
+    return str(v).strip()
+
+
+def job_cards(wb):
+    """The master -> ({ref: card}, [short rows]) for every job on the Jobs tab: the Job cards row (as on the job's
+    PDF), with the job's status, stage, owner and fee from Jobs and the client's contact details from Clients."""
+    cards_tab = {ref(c.get("Job ref")): c for c in rows(wb, "Job cards")}
+    clients = {_txt(c.get("Client ref")): c for c in rows(wb, "Clients")}
+    cards, short = {}, []
+    for j in rows(wb, "Jobs"):
+        jr = ref(j.get("Job ref"))
+        if not jr or jr in cards: continue
+        c, cl = cards_tab.get(jr, {}), clients.get(_txt(j.get("Client ref")), {})
+        fee = j.get("Fee / value £")
+        card = {k: _txt(c.get(k)) for k in CARD_KEYS if _txt(c.get(k))}
+        card.update({
+            "Job ref": jr,
+            "Client": _txt(c.get("Client")) or _txt(j.get("Client (folder)")),
+            "Job in short": card.get("Job in short") or _txt(c.get("Job")) or _txt(j.get("Instruction name")),
+            "Service": _txt(j.get("Service (standard)")) or _txt(c.get("Service")),
+            "Stage": _txt(j.get("Stage (auto)")) or _txt(j.get("Stage (monday)")),
+            "Surveyor": _txt(j.get("Owner")).split(" ")[0],
+            "Job status": _txt(j.get("Job status")),
+            "Fee £": fee if isinstance(fee, (int, float)) else None,
+            "Deadline": _txt(c.get("Deadline")) or _txt(j.get("Deadline")),
+            "Last activity": card.get("Last activity") or _txt(j.get("Last file date (needs daily run)")) or _txt(j.get("Last updated (monday)")),
+            "Waiting on": card.get("Waiting on") or _txt(j.get("Waiting on / whose court")),
+            "client_contact": {k: _txt(cl.get(k)) for k in ("Phone", "Email", "Address") if _txt(cl.get(k))},
+            "folder": _txt(cl.get("SharePoint folder")),
+            "pdf": _txt(c.get("Card PDF")),
+        })
+        cards[jr] = card
+        row = {k: card.get(k) for k in ("Job ref", "Client", "Job in short", "Service", "Stage", "Surveyor", "Job status",
+                                        "Fee £", "Deadline", "Last activity", "Waiting on")}
+        row["find"] = " ".join(card.get(k, "") for k in ("In plain English", "Where it's at", "Who's who", "Reference numbers"))[:300]
+        short.append(row)
+    return cards, short
+
+
+def publish_board(tasks, today, settings_path, force=False, wb=None, jobs_only=False):
     """Write today's board to the 'Job board' List. -> the tasks on the page: today's new board, or, when nothing
     was written (today's is already up, or no one is in today), the board the List shows now. None if there is no
     List or it has never had a board."""
@@ -652,6 +701,12 @@ def publish_board(tasks, today, settings_path, force=False, wb=None):
                                              client_credential=cfg["CLIENT_SECRET"])
     token = lambda: app.acquire_token_for_client(scopes=["https://graph.microsoft.com/.default"])["access_token"]  # msal caches it
     lst = BL.JobBoardList(token, cfg["BOARD_SITE_ID"], cfg["BOARD_LIST_ID"])
+    if wb is not None:                          # every job for "All jobs"; a problem here never stops the board
+        try:
+            BL.publish_jobs(lst, *job_cards(wb))
+        except Exception as e:                  # noqa: BLE001
+            print(f"Job board: all jobs not written ({type(e).__name__}: {str(e)[:200]})")
+    if jobs_only: return []
     from register import board_timeline
     board_timeline.record(lst)                  # the team's done ticks and notes for the Timeline; never stops the board
     def brief_fn(board):                        # the brief behind each card; only called for a board being written
@@ -675,6 +730,7 @@ def main(argv=None):
     ap.add_argument("--publish", action="store_true",
                     help="also write today's board to the SharePoint 'Job board' List (needs BOARD_SITE_ID and BOARD_LIST_ID)")
     ap.add_argument("--force", action="store_true", help="with --publish: rebuild today's board even if it is already up")
+    ap.add_argument("--jobs-only", action="store_true", help="with --publish: write only the All jobs list, not the board")
     a = ap.parse_args(argv)
     if Path(a.out).resolve() == Path(a.master).resolve(): sys.exit("--out must be a copy, not the master itself")
     import openpyxl
@@ -682,6 +738,8 @@ def main(argv=None):
     # --publish (the daily run): the board goes to the SharePoint List and the copy is deleted straight after, so the
     # master is opened read only and no copy is saved. Without --publish the copy gets the All tasks tab and fee columns.
     wb = openpyxl.load_workbook(a.master, read_only=a.publish)
+    if a.jobs_only:                              # only the All jobs list: no tasks, no Xero (its token rotates)
+        publish_board([], today, a.settings, wb=wb, jobs_only=True); return
     tasks, est = build_tasks(wb, today, xero_rows(a.xero, a.settings))
     for t in tasks:
         if t.get("estimated") and t["job"] in est: t["fee_basis"] = est[t["job"]][1]

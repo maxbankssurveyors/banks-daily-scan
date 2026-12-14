@@ -5,6 +5,8 @@
 //         {action, ...}. The desk Worker (desk/worker) answers both from the SharePoint "Job board" List.
 
 import { icon } from "./icons.js";
+import { renderPack, packProgress, drafting } from "./pack.js";
+import { renderJobs, renderJob } from "./jobs.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 // The Worker sets the meta tag when it serves the page, and then ?api= is ignored. Otherwise ?api= is only for
@@ -14,7 +16,7 @@ const API = $('meta[name="board-api"]')?.content || (LOCAL && new URLSearchParam
 const POLL_MS = 30_000;
 const KIND = { reply: "Reply", chase: "Chase", bill: "Bill", check: "Check", review: "Check a draft", draft: "Write", setup: "Set up", admin: "Admin" };
 
-const state = { board: null, me: "", filter: "all", q: "", open: null, showSnoozed: false, undo: null };
+const state = { board: null, me: "", filter: "all", q: "", open: null, showSnoozed: false, undo: null, view: "today", report: null };
 const els = new Map();   // task id -> card <li>, reused so focus survives a refresh
 
 // ---------------- data ----------------
@@ -27,8 +29,18 @@ function demoStore() {
       const b = await (await fetch("demo-board.json", { cache: "no-store" })).json();
       const saved = JSON.parse(localStorage.getItem(key(b)) || "{}");
       for (const t of b.tasks) Object.assign(t, saved[t.id] || {});
+      const packs = JSON.parse(localStorage.getItem(`${key(b)}-reports`) || "{}");
+      for (const r of b.reports || []) if (packs[r.id]) r.pack_state = packs[r.id];
       b.me = localStorage.getItem("banks-board-me") || b.team[0]?.name || "";
       return b;
+    },
+    async jobs() { return state.board.jobs || []; },
+    async job(ref) { return (state.board.jobs || []).find((j) => j["Job ref"] === ref) || null; },
+    async saveReport(r) {
+      const k = `${key(state.board)}-reports`, all = JSON.parse(localStorage.getItem(k) || "{}");
+      all[r.id] = r.pack_state;
+      try { localStorage.setItem(k, JSON.stringify(all)); }
+      catch { throw new Error("This browser is out of room for the demo's photos. Take some out and try again."); }
     },
     async act(t) {
       const all = JSON.parse(localStorage.getItem(key(state.board)) || "{}");
@@ -61,6 +73,29 @@ function liveStore() {
       const body = await r.json().catch(() => null);
       if (!r.ok) throw new Error(body?.error || `That change was not saved (${r.status}). Try again.`);
       return body;   // the task's state as saved, with the Worker's own names and times
+    },
+    async jobs() {          // every job's short row; the Worker reads them from the List (written each morning)
+      const r = await fetch(`${API}/jobs`, { credentials: "include", cache: "no-store" });
+      signIn(r);
+      const body = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(body?.error || `The jobs could not be loaded (${r.status}).`);
+      return body.jobs || [];
+    },
+    async job(ref) {        // one job's card
+      const r = await fetch(`${API}/jobs/${encodeURIComponent(ref)}`, { credentials: "include", cache: "no-store" });
+      signIn(r);
+      if (r.status === 404) return null;
+      const body = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(body?.error || `The job could not be loaded (${r.status}).`);
+      return body.job;
+    },
+    async saveReport(rep) {   // not in the Worker yet: answers to the List, photos to the job folder's Site photos
+      const r = await fetch(`${API}/reports/${encodeURIComponent(rep.id)}`, {
+        method: "POST", credentials: "include", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "pack", pack_state: rep.pack_state }),
+      });
+      signIn(r);
+      if (!r.ok) throw new Error(`The report pack was not saved (${r.status}). Try again.`);
     },
   };
 }
@@ -154,9 +189,30 @@ function visible(t) {
   return true;
 }
 
-let firstPaint = true;
+let firstPaint = true, shownReports = null;
 function render() {
-  const b = state.board, ts = order(), live = ts.filter((t) => !isSnoozed(t));
+  countViews();
+  for (const a of document.querySelectorAll(".side-nav a")) {
+    if (a.dataset.v === state.view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  }
+  const onReports = state.view === "reports", onJobs = state.view === "jobs";
+  $("#board-view").hidden = onReports || onJobs; $("#reports-view").hidden = !onReports; $("#jobs-view").hidden = !onJobs;
+  $("#ring").hidden = state.view !== "today";
+  if (state.view !== "today") {
+    $("#hello-date").textContent = dayName(state.board.date);
+    $("#hello").textContent = onReports ? "Reports" : "All jobs";
+    $("#hello-sum").textContent = onReports
+      ? "Answer the questions and add the photos for each report. Once everything is in, press Draft report."
+      : "Every job on the master. Search for anything, then open a job to see its job card.";
+  }
+  if (onReports || onJobs) {
+    const k = `${state.view}|${state.report}|${state.job}`;
+    if (shownReports !== k) { shownReports = k; onReports ? renderReports() : drawJobs(); }
+    if (state.open) { const t = task(state.open); t ? fillSheet(t) : closeSheet(); }
+    return;
+  }
+  shownReports = null;
+  const b = state.board, ts = order().filter(onToday), live = ts.filter((t) => !isSnoozed(t));
   const teamH = b.team.reduce((s, p) => s + p.hours, 0);
   const workH = live.reduce((s, t) => s + t.effort_h, 0);
   const done = live.filter((t) => t.done).length;
@@ -164,6 +220,7 @@ function render() {
   const mine = live.filter((t) => t.claimed_by === state.me && !t.done).length;
 
   // hello and the ring
+  if (state.view === "today") {
   $("#hello-date").textContent = dayName(b.date);
   $("#hello").textContent = `${greeting()}, ${state.me}.`;
   $("#hello-sum").textContent = `${live.length} tasks on today's board, ${hours(workH)} of work, and the team has ${+teamH.toFixed(1)} hours. `
@@ -174,6 +231,7 @@ function render() {
   $("#ring-n").textContent = done;
   $("#ring-of").textContent = `of ${live.length} done`;
   $("#ring").title = `${done} done, ${claimed} claimed, ${live.length - done - claimed} not claimed yet`;
+  }
   $("#me-avatar").textContent = initials(state.me || "?");
 
   const stale = !b.demo && b.date !== today();
@@ -248,7 +306,8 @@ function update(t) {
   const top = $(".card-top", li); top.replaceChildren();
   if (t.done) { const m = el("span", "done-mark"); m.innerHTML = svg("tick"); top.append(m); }
   top.append(el("span", `tag t-${t.kind}`, KIND[t.kind] || t.kind));
-  if (t.rank != null) top.append(el("span", "rank", `#${t.rank}`));
+  if (t.rank != null && onToday(t)) top.append(el("span", "rank", `#${t.rank}`));
+  else if (!onToday(t)) top.append(el("span", "rank", "not on today's board"));
   if (t.value?.amount) {
     const m = el("span", "money", money(t.value.amount));
     m.append(el("small", null, t.value.estimated ? "estimate" : t.kind === "bill" ? "to bill" : "fee"));
@@ -258,7 +317,11 @@ function update(t) {
   $(".card-title", li).textContent = t.title;
   const foot = $(".card-foot", li); foot.replaceChildren(fact("client", t.client.name));
   if (t.done) foot.append(fact("tick", `Done by ${t.done.by === state.me ? "you" : t.done.by} at ${timeOf(t.done.at)}`));
-  else { foot.append(fact("ref", t.job_ref)); const due = dueFact(t); if (due) foot.append(due); foot.append(fact("time", hours(t.effort_h))); }
+  else {
+    foot.append(fact("ref", t.job_ref)); const due = dueFact(t); if (due) foot.append(due); foot.append(fact("time", hours(t.effort_h)));
+    const rep = reportFor(t), pr = rep && packProgress(rep);
+    if (pr) foot.append(drafting(rep) ? fact("ok", "Drafting asked for", "pack-ready") : pr.ready ? fact("ok", "Ready to draft: press Draft report", "pack-ready") : fact("need", `Report pack: questions ${pr.qDone}/${pr.qAll}, photos ${pr.pDone}/${pr.pAll}`, "pack-wait"));
+  }
 
   const who = $(".card-who", li); who.replaceChildren();
   if (!t.done && t.claimed_by) who.append(avatar(t.claimed_by), mine ? "You" : t.claimed_by);
@@ -292,6 +355,106 @@ function openSheet(id, push = true) {
   $(".s-body", sheet).scrollTop = 0;
   const h = `#task=${encodeURIComponent(id)}`;
   if (push && location.hash !== h) history.pushState({ task: id }, "", h);
+}
+
+// ---------------- reports: one pack per report, what the drafter needs ----------------
+const reports = () => state.board?.reports || [];
+function reportFor(t) { return reports().find((r) => r.task === t.id) || (t.kind === "draft" ? reports().find((r) => r.job_ref === t.job_ref) : null); }
+
+// The pack saves as the team works (each tick, answer and photo).
+const packTimers = new Map();   // one per report, so saving one never drops another's change
+function savePack(r) {
+  for (const t of state.board.tasks) if (reportFor(t) === r && els.has(t.id)) update(t);
+  countViews();
+  clearTimeout(packTimers.get(r.id));
+  packTimers.set(r.id, setTimeout(async () => { try { await store.saveReport(r); } catch (err) { toast(err.message); } }, 400));
+}
+
+function renderReports() {
+  const root = $("#reports-view"), r = reports().find((x) => x.id === state.report);
+  root.replaceChildren();
+  if (r) {
+    const back = el("a", "back-link", "All reports"); back.href = "#reports";
+    const head = el("header", "rep-head");
+    head.append(back, el("p", "rep-ref", `${r.job_ref} · ${r.client}`), el("h2", null, r.report), el("p", "dim", r.job));
+    const facts = el("p", "rep-facts");
+    if (r.surveyor) facts.append(fact("client", `Surveyor: ${r.surveyor}`));
+    if (r.due) facts.append(dueFact(r));
+    if (r.visit?.date) facts.append(fact("due", `Visit ${shortDay(r.visit.date)}`));
+    head.append(facts);
+    const pk = el("section", "pack");
+    root.append(head, pk);
+    renderPack(r, pk, () => savePack(r), toast, state.me);
+    return;
+  }
+  const list = el("ul", "rep-list");
+  const rows = reports().map((x) => ({ x, pr: packProgress(x) })).sort((a, b) => (a.pr.ready - b.pr.ready) || String(a.x.due || "9").localeCompare(String(b.x.due || "9")));
+  for (const { x, pr } of rows) {
+    const li = el("li"), a = el("a", "rep-row" + (pr.ready ? " is-ready" : ""));
+    a.href = `#report=${encodeURIComponent(x.id)}`;
+    const main = el("span", "rep-main");
+    main.append(el("strong", null, x.report), el("span", "dim", `${x.job_ref} · ${x.client}`));
+    const prog = el("span", "rep-prog");
+    prog.append(bar("Questions", pr.qDone, pr.qAll), bar("Photos", pr.pDone, pr.pAll));
+    const st = el("span", "rep-state", drafting(x) ? "Drafting asked for" : pr.ready ? "Ready to draft" : `${pr.qAll - pr.qDone + pr.pAll - pr.pDone} to go`);
+    const due = x.due ? el("span", "dim small", `Due ${shortDay(x.due)}`) : el("span");
+    a.append(main, prog, st, due); li.append(a); list.append(li);
+  }
+  root.append(list);
+}
+function bar(label, done, all) {
+  const m = el("span", "pack-meter" + (done === all ? " full" : ""));
+  const track = el("span", "track"), fill = el("span", "fill"); fill.style.width = `${all ? (done / all) * 100 : 0}%`; track.append(fill);
+  m.append(el("span", "lbl", `${label} ${done}/${all}`), track);
+  return m;
+}
+
+// ---------------- views: today's board, the full board, reports ----------------
+const onToday = (t) => t.on_board !== false;
+function countViews() {
+  if (!state.board) return;
+  $("#n-today").textContent = state.board.tasks.filter((t) => onToday(t) && !t.done).length;
+  $("#n-jobs").textContent = (jobsCache || state.board.jobs || []).filter((j) => j["Job status"] === "Active").length || "";
+  $("#n-reports").textContent = reports().filter((r) => !drafting(r)).length || "";
+}
+function route() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (h.startsWith("task=")) return;   // a task sheet opens over whichever view is showing
+  const m = h.match(/^report=(.+)$/), j = h.match(/^job=(.+)$/);
+  state.view = m ? "reports" : j || h === "jobs" || h === "all" ? "jobs" : h === "reports" ? "reports" : "today";
+  state.report = m ? m[1] : null;
+  state.job = j ? j[1] : null;
+  if (state.board) { render(); scrollTo(0, 0); }
+}
+addEventListener("hashchange", route);
+
+// the jobs list is read once and kept for 10 minutes; a job's card is read each time it is opened
+let jobsCache = null, jobsAt = 0;
+async function loadJobs() {
+  if (!jobsCache || Date.now() - jobsAt > 6e5) { jobsCache = await store.jobs(); jobsAt = Date.now(); countViews(); }
+  return jobsCache;
+}
+async function drawJobs() {
+  const root = $("#jobs-view"), want = `${state.job}`;
+  if (!jobsCache || state.job) root.replaceChildren(Object.assign(document.createElement("p"), { className: "jobs-count", textContent: "Loading…" }));
+  let jobs, r;
+  try {
+    jobs = await loadJobs();
+    r = state.job ? await store.job(state.job) : null;
+  } catch (err) {
+    root.replaceChildren(Object.assign(document.createElement("p"), { className: "jobs-count", textContent: err.message }));
+    return;
+  }
+  if (`${state.job}` !== want || state.view !== "jobs") return;     // moved on while it loaded
+  if (!r) {
+    renderJobs(root, jobs, (ref) => (location.hash = `job=${encodeURIComponent(ref)}`));
+    if (state.job) root.prepend(Object.assign(document.createElement("p"), { className: "jobs-count", textContent: `There is no job ${state.job}.` }));
+    return;
+  }
+  renderJob(root, r, {
+    reports: reports().filter((x) => x.job_ref === r["Job ref"]),
+    tasks: state.board.tasks.filter((t) => t.job_ref === r["Job ref"] && !t.done),
+  });
 }
 
 function closeSheet(fromHistory = false) {
@@ -328,6 +491,18 @@ function fillSheet(t) {
   const need = t.you_need || [];
   $("#s-need-wrap").hidden = !need.length;
   $("#s-need").replaceChildren(...need.map((n) => { const li = el("li"); li.innerHTML = svg("need"); li.append(rich(el("span"), n)); return li; }));
+  // a report task points to its pack on the Reports page
+  const sr = $("#s-report"), rep = reportFor(t);
+  sr.hidden = !rep; sr.replaceChildren();
+  if (rep) {
+    const pr = packProgress(rep);
+    sr.append(el("h3", null, "Report pack"),
+      el("p", null, drafting(rep) ? "Drafting has been asked for. The draft goes in the job folder." : pr.ready ? "Everything the drafter needs is in. Open the pack and press Draft report."
+        : `Before the ${rep.report} can be drafted, the pack needs ${pr.qAll - pr.qDone} more answers and ${pr.pAll - pr.pDone} more photos.`));
+    const go = el("a", "btn btn-primary", "Open the report pack"); go.href = `#report=${encodeURIComponent(rep.id)}`;
+    go.onclick = (e) => { e.preventDefault(); closeSheet(); setTimeout(() => (location.hash = `report=${encodeURIComponent(rep.id)}`), 200); };
+    sr.append(go);
+  }
   $("#s-steps").replaceChildren(...t.steps.map(stepItem));
   rich($("#s-goal"), t.done_looks_like);
 
@@ -502,4 +677,5 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "/") { e.preventDefault(); $("#q").focus(); }
 });
 if (API) setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
+route();
 load().then(() => { const id = hashId(); if (id) openSheet(id, false); });

@@ -344,3 +344,56 @@ def timeline_rows(existing, since):
             if str(n.get("at", "")) > since and n.get("by") != "Board":
                 out.append((job, n["at"][:10], f"Note by {n.get('by')}: {n.get('text', '')}"))
     return sorted(out, key=lambda r: (r[1], r[0]))
+
+
+# ---------------------------------------------------------------- every job, for the page's "All jobs"
+# Each job gets one item: TaskId "_job|<ref>", BoardDate "_job", Task = the job's card as JSON (what the job's
+# "00 Job card" PDF shows). The table needs every job at once, so short rows go in a few index items as well:
+# TaskId "_jobs|<n>", BoardDate "_jobs", Task = a JSON list of short rows (each list under TASK_JSON_MAX).
+# None of these items is a task: they never get a BoardDate that is a day, so the board never picks them.
+JOB = "_job|"
+JOBS = "_jobs|"
+
+
+def _chunks(rows, limit=TASK_JSON_MAX):
+    out, cur, size = [], [], 2
+    for r in rows:
+        s = json.dumps(r, ensure_ascii=False, separators=(",", ":"))
+        if cur and size + len(s) + 1 > limit:
+            out.append(cur); cur, size = [], 2
+        cur.append(r); size += len(s) + 1
+    if cur or not out: out.append(cur)
+    return out
+
+
+def _fit_card(card, limit=TASK_JSON_MAX):
+    """-> the card as JSON under the column's limit: the longest text fields are cut first."""
+    s = json.dumps(card, ensure_ascii=False, separators=(",", ":"))
+    card = dict(card)
+    while len(s) > limit:
+        k = max((k for k, v in card.items() if isinstance(v, str)), key=lambda k: len(card[k]), default=None)
+        if not k or len(card[k]) < 200: break
+        card[k] = card[k][: len(card[k]) * 2 // 3].rsplit("\n", 1)[0] + "\n…"
+        s = json.dumps(card, ensure_ascii=False, separators=(",", ":"))
+    return s
+
+
+def publish_jobs(lst, cards, rows, existing=None, log=print):
+    """Write every job's card and the table's short rows. Only items whose text changed are written.
+    cards = {ref: card dict}; rows = [short row dicts]. -> number of items written."""
+    existing = lst.read() if existing is None else existing
+    n = 0
+    for ref, card in cards.items():
+        tid, text = JOB + ref, _fit_card(card)
+        if existing.get(tid, {}).get("Task") == text: continue
+        lst.write(existing, tid, {"Title": f"Job {ref}"[:255], "BoardDate": "_job", "Task": text}); n += 1
+    parts = _chunks(rows)
+    for i, part in enumerate(parts):
+        tid, text = f"{JOBS}{i}", json.dumps(part, ensure_ascii=False, separators=(",", ":"))
+        if existing.get(tid, {}).get("Task") == text and existing[tid].get("BoardDate") == "_jobs": continue
+        lst.write(existing, tid, {"Title": f"Jobs list part {i + 1}", "BoardDate": "_jobs", "Rank": i, "Task": text}); n += 1
+    for tid in [k for k, f in existing.items() if k.startswith(JOBS) and f.get("BoardDate") == "_jobs"]:
+        if int(tid[len(JOBS):] or 0) >= len(parts):          # fewer parts than last time: the spare ones leave the list
+            lst.write(existing, tid, {"BoardDate": "", "Task": "[]"}); n += 1
+    log(f"Job board: all jobs, {len(cards)} cards and {len(rows)} rows in {len(parts)} parts; {n} items written")
+    return n

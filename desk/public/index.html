@@ -13,22 +13,26 @@
   <link rel="stylesheet" href="board.css">
 </head>
 <body>
-  <a class="skip" href="#cards">Skip to today's tasks</a>
+  <a class="skip" href="#main">Skip to the page</a>
 
+  <div class="app">
+  <nav class="side" aria-label="Sections">
+    <a class="brand" href="#today"><img src="logo.svg" alt="Banks Chartered Surveyors" width="118" height="50"></a>
+    <span class="demo" id="demo" hidden>Demo data</span>
+    <ul class="side-nav">
+      <li><a href="#today" data-v="today"><span data-icon="tick"></span>Today's board<span class="n" id="n-today"></span></a></li>
+      <li><a href="#jobs" data-v="jobs"><span data-icon="search"></span>All jobs<span class="n" id="n-jobs"></span></a></li>
+      <li><a href="#reports" data-v="reports"><span data-icon="folder"></span>Reports<span class="n" id="n-reports"></span></a></li>
+    </ul>
+    <label class="me">
+      <span class="sr">Who you are</span>
+      <span class="me-avatar" id="me-avatar" aria-hidden="true"></span>
+      <select id="me"></select>
+    </label>
+  </nav>
+
+  <div class="main-col">
   <div class="band">
-    <header class="top">
-      <div class="top-in">
-        <a class="brand" href="./"><img src="logo.svg" alt="Banks Chartered Surveyors" width="118" height="50"></a>
-        <span class="top-name">Job board</span>
-        <span class="demo" id="demo" hidden>Demo data</span>
-        <label class="me">
-          <span class="sr">Who you are</span>
-          <span class="me-avatar" id="me-avatar" aria-hidden="true"></span>
-          <select id="me"></select>
-        </label>
-      </div>
-    </header>
-
     <section class="hello" aria-labelledby="hello">
       <div class="hello-text">
         <p class="hello-date" id="hello-date"></p>
@@ -46,9 +50,13 @@
     </section>
   </div>
 
-  <main class="page">
+  <main class="page" id="main">
     <p class="stale" id="stale" role="status" hidden></p>
 
+    <section class="reports" id="reports-view" hidden></section>
+    <section class="jobs" id="jobs-view" hidden></section>
+
+    <div id="board-view">
     <nav class="filters" aria-label="Show">
       <div class="pills" role="tablist" id="tabs">
         <button role="tab" data-f="all" aria-selected="true">All</button>
@@ -69,7 +77,10 @@
     <ol class="cards cards-done" id="cards-done"></ol>
     <p class="empty" id="empty" hidden></p>
     <button class="link-btn" id="snoozed-toggle" type="button" hidden></button>
+    </div>
   </main>
+  </div>
+  </div>
 
   <dialog class="sheet" id="sheet" aria-labelledby="s-title">
     <div class="sheet-in">
@@ -83,6 +94,7 @@
         <div class="s-main">
           <section class="s-why"><h3>Why it matters today</h3><p id="s-why"></p></section>
           <section id="s-about-wrap"><h3>What this task is</h3><div class="prose" id="s-about"></div></section>
+          <section class="s-report" id="s-report" hidden></section>
           <section id="s-need-wrap"><h3>Before you start</h3><ul class="need" id="s-need"></ul></section>
           <section><h3>How to do it, step by step</h3><ol class="steps" id="s-steps"></ol></section>
           <section class="s-goal"><h3>What done looks like</h3><p id="s-goal"></p></section>

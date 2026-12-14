@@ -493,6 +493,22 @@ r = await call("/api/board", { w: worker });
 check("Graph 401 twice: gives up with 502 after one retry", r.status === 502 && world.calls.filter((c) => c.url.startsWith(G)).length === 2);
 world.graphError = null;
 
+// All jobs: the short rows from the "_jobs|n" parts in order, and one job's card
+r = await call("/api/jobs", { w: worker });
+check("jobs before the first build: 503", r.status === 503);
+addItem({ TaskId: "_jobs|1", BoardDate: "_jobs", Rank: 1, Title: "Jobs list part 2", Task: JSON.stringify([{ "Job ref": "C2-1" }]) });
+addItem({ TaskId: "_jobs|0", BoardDate: "_jobs", Rank: 0, Title: "Jobs list part 1", Task: JSON.stringify([{ "Job ref": "C1-1" }, 5]) });
+addItem({ TaskId: "_job|C1-1", BoardDate: "_job", Title: "Job C1-1", Task: JSON.stringify({ "Job ref": "C1-1", Steps: "now: x" }) });
+r = await call("/api/jobs", { w: worker });
+check("jobs: every part, in order, odd rows dropped", r.status === 200 && JSON.stringify(r.json?.jobs.map((j) => j["Job ref"])) === '["C1-1","C2-1"]');
+r = await call("/api/jobs/C1-1", { w: worker });
+check("one job's card", r.status === 200 && r.json?.job.Steps === "now: x");
+check("an unknown or odd job ref: 404", (await call("/api/jobs/C9-9", { w: worker })).status === 404
+  && (await call("/api/jobs/x'y", { w: worker })).status === 404);
+check("jobs cannot be changed", (await call("/api/jobs", { method: "POST", body: {}, w: worker })).status === 405
+  && (await call("/api/tasks/_job%7CC1-1", { method: "POST", body: { action: "claim" }, w: worker })).status === 400);
+check("job items never show on the board", !(await call("/api/board", { w: worker })).json?.tasks.some((t) => t.id.startsWith("_job")));
+
 const saveKey = env.SESSION_KEY; env.SESSION_KEY = "too-short";
 check("SESSION_KEY missing or short: every request refused", (await call("/", { w: await load() })).status === 500);
 env.SESSION_KEY = saveKey;
