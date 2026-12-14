@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 // Sign Worker checks against a fake D1 (node:sqlite) and a fake KV: links, the page in every state, signing in
 // order, completing, declining, limits, headers and the PDF. No network, no packages, made-up people.
 // Run from the repo folder: node desk/sign/test.mjs
@@ -308,6 +309,9 @@ const A = seed();
   const other = await worker.fetch(new Request(ORIGIN + "/README.md"), assets);
   check("other files are not served", other.status === 404);
 }
+
+// the page's script is client() sent as text: the build must not add __name(...) calls to it (see wrangler.toml)
+check("wrangler.toml keeps keep_names = false", /^keep_names = false$/m.test(readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8")));
 
 console.log(ok ? "\nAll sign Worker checks passed." : "\nSome sign Worker checks FAILED.");
 process.exit(ok ? 0 : 1);

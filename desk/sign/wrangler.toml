@@ -15,6 +15,10 @@
 name = "banks-sign"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
+# The signing page's script is client() sent as text (src/index.js). With keep_names on, the build adds
+# __name(...) calls inside it that a browser does not have, so the script stops at its first line:
+# no drawing, no Sign button. Keep this false.
+keep_names = false
 workers_dev = false      # no workers.dev address: the only way in is the custom domain
 preview_urls = false     # no version preview URLs either
 routes = [
