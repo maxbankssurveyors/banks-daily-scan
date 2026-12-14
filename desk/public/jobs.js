@@ -4,8 +4,10 @@
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const lines = (v) => String(v || "").split("\n").map((l) => l.trim()).filter(Boolean);
-const day = (s) => (s ? new Date(`${String(s).slice(0, 10)}T12:00:00`) : null);
-const uk = (s) => (day(s) ? day(s).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "");
+// a YYYY-MM-DD date (or a date-time) -> a Date; anything else (the timeline's "Mar 2026", "early 2025") -> null
+const day = (s) => { const m = /^\d{4}-\d{2}-\d{2}/.exec(String(s || "")); const x = m && new Date(`${m[0]}T12:00:00`); return x && !isNaN(x) ? x : null; };
+// shown as on the PDF: "3 Dec 2026"; a date written another way is shown as written
+const uk = (s) => (day(s) ? day(s).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : String(s || ""));
 const money = (n) => (n == null || n === "" ? "" : "£" + Math.round(+n).toLocaleString("en-GB"));
 const safeHref = (h) => { try { const u = new URL(h); return u.protocol === "https:" ? u.href : null; } catch { return null; } };
 
