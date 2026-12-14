@@ -108,14 +108,18 @@ def chase_step(out_dir, cfg_dir, live, cfg, token_fn, log, now=None, allow_send=
                                                dnc, holidays, extra_log=local_log)
     send, held = candidates.apply_caps(due, s)
     wording_rows, sender_rows = C.dict_rows(cfg_dir, "chase_wording"), C.dict_rows(cfg_dir, "chase_senders")
-    really = mode == "on" and allow_send and working and master is not None
+    try: start = dt.date.fromisoformat((s.get("chase_start_date") or "2027-01-01").strip()[:10])
+    except ValueError: start = dt.date(2027, 1, 1)
+    started = today >= start
+    really = mode == "on" and started and allow_send and working and master is not None
     why_not = ("" if really else "auto_chase is off" if mode == "off" else "dry run" if mode != "on" else
+               f"dry run until {start:%d %B %Y}" if not started else
                "not a working day" if not working else "master spreadsheet not read" if master is None else "sending is only done from the GitHub run")
     log(f"  chasing: {len(due)} due, {len(send)} this run, {len(held)} held by the caps; " + ("SENDING" if really else f"not sending ({why_not})"))
     at = send_time(now, int(s.get("chase_send_hour") or 9))
     # Read-only check of each thread even in a dry run (when Graph can be reached), so the dry run shows the real chase:
     # our own questions quoted back, and any chase the before-send check would drop.
-    g = graph or (Graph(token_fn, cfg.get("OWN_DOMAIN", "banks-surveyors.co.uk")) if (really or token_fn) else None)
+    g = graph or (Graph(token_fn, cfg.get("OWN_DOMAIN", "banks-surveyors.co.uk"), read_only=not really) if (really or token_fn) else None)
     new_rows, run_at = [], now.strftime("%Y-%m-%dT%H:%M:%SZ")
     for d in (send if mode != "off" else []):
         checked, skip = None, ""

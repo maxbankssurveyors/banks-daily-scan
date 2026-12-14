@@ -100,3 +100,10 @@ Sending only happens from the GitHub run, so a PC run cannot send a second copy.
 - `send.py`: Graph steps: open the Timeline email and re-check its thread, `createReply`, To = the master address with no Cc, deferred send, send. A draft left by a failure is deleted.
 - `run_chase.py`: `read_master()` reads the live master's tabs. `chase_step()` is called by `register/run_all.py` after the scan and before the build. Run by hand with `python chasing/run_chase.py`; that never sends.
 - Tests: `python tests/test_chasing.py`. The workflow's self-test step runs them too.
+
+## Dry run is read only
+
+Until `chase_start_date` (2027-01-01) nothing is sent, whatever `auto_chase` says. In a dry run the Graph client is
+read only: any call but a GET is refused before it reaches Microsoft, so no draft is created, no message changed and
+nothing sent in anyone's mailbox. It only reads the chased email and its thread, so the Chase log shows the real text.
+

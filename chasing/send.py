@@ -23,10 +23,14 @@ class SkipChase(Exception):
 
 
 class Graph:
-    def __init__(self, token_fn, own_domain="banks-surveyors.co.uk"):
-        self.token = token_fn; self.own = own_domain.lower()
+    def __init__(self, token_fn, own_domain="banks-surveyors.co.uk", read_only=False):
+        """read_only: every call but a GET is refused here, before it reaches Microsoft, so a dry run can never
+        create a draft, change a message or send anything in anyone's mailbox."""
+        self.token = token_fn; self.own = own_domain.lower(); self.read_only = read_only
 
     def _call(self, method, url, headers=None, **kw):
+        if self.read_only and method.upper() != "GET":
+            raise PermissionError(f"read-only (dry run): refused {method} {url.split('?')[0]}")
         for a in range(5):
             r = requests.request(method, url if url.startswith("http") else G + url,
                                  headers={"Authorization": "Bearer " + self.token(), "Content-Type": "application/json", **(headers or {})},

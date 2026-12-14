@@ -26,6 +26,7 @@ SETTINGS = [
     ("chase_per_recipient_per_day", "3"),
     ("chase_send_hour", "9"),           # chases sent before this hour (GMT) wait in the Outbox until then
     ("chase_lookback_days", "120"),     # an unanswered email older than this is not chased
+    ("chase_start_date", "2027-01-01"),  # nothing is sent before this date, whatever auto_chase says (dry run until then)
 ]
 
 # Plain text, in each sender's own voice (from their Sent Items, 14 Dec 2026). Rows: (mailbox, role, chase_no, text).

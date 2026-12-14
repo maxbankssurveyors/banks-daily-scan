@@ -167,6 +167,11 @@ fg = FakeGraph([ours], moved=True)
 try: fg.send(LUKE, due[0], "<div>chase</div>", at); check("moved email: not sent", False)
 except SkipChase as e: check("moved email: not sent", "moved" in str(e) and not any(m_ == "POST" for m_, u, kw in fg.calls))
 
+ro = FakeGraph([ours]); ro.read_only = True
+ro._call = Graph._call.__get__(ro)   # the real guard, before any request
+try: ro._call("POST", "/users/x/messages/m1/createReply", json={}); check("dry run: a draft can never be created", False)
+except PermissionError: check("dry run: a draft can never be created", True)
+
 # 9. config: added to a register's old tabs without changing what is set
 d = Path(tempfile.mkdtemp())
 (d / "chase_cadence.csv").write_text("role,days\nclient,7\ncouncil,21\n", encoding="utf-8")
@@ -207,6 +212,9 @@ class SkipGraph(NoGraph):
 res = step(dt.datetime(2026, 12, 3, 6, tzinfo=dt.timezone.utc), SkipGraph())
 check("dry-run shows a chase the check would drop", res["would send"] == 0 and "newer" in list(csv.DictReader(open(out / "chase_log.csv", encoding="utf-8")))[0]["note"])
 (cfgd / "settings.csv").write_text((cfgd / "settings.csv").read_text().replace("auto_chase,dry-run", "auto_chase,on"), encoding="utf-8")
+res = step(dt.datetime(2026, 12, 3, 6, tzinfo=dt.timezone.utc), NoGraph())
+check("auto_chase=on before 1 January 2027: still a dry run", not res["sending"] and res.get("sent", 0) == 0)
+(cfgd / "settings.csv").write_text((cfgd / "settings.csv").read_text().replace("chase_start_date,2027-01-01", "chase_start_date,2026-12-01"), encoding="utf-8")
 sent = []
 class OkGraph(NoGraph):
     def send(self, mb, d, html, at, checked=None): sent.append((mb, d["to"])); return "new1"
