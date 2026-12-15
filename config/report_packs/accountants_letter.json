@@ -4,93 +4,330 @@
   "questions": [
     {
       "id": "application_details",
-      "group": "agent",
-      "q": "Scheme and round, application number, SBI and date submitted",
-      "prefill": "client.sbi"
+      "q": "Scheme and round, country (RPA England or RPW Wales), application number, SBI or CRN, and date submitted. Which application is this for?",
+      "who": "office",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.sbi"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "application|summary"
+        },
+        {
+          "from": "master",
+          "key": "card.reference_numbers"
+        }
+      ],
+      "prefill": "client.sbi",
+      "kit_ref": [
+        "Scheme, round, year",
+        "Country / agency",
+        "Submitted, and date",
+        "Application number, SBI"
+      ]
     },
     {
       "id": "application_total",
-      "group": "agent",
-      "q": "Application total with the working: over £50,000?"
+      "q": "Application total with the working (items and quantities on the summary times the rates at the application date, firm table total if different): over £50,000?",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "application|summary|capital grant"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Items and quantities applied for",
+        "Item rates",
+        "Total and over £50,000?"
+      ]
     },
     {
       "id": "rpa_asked",
-      "group": "agent",
       "q": "Has RPA asked for a funds letter?",
-      "when": "total £50,000 or under"
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "total £50,000 or under",
+      "kit_ref": [
+        "RPA asked for a funds letter (total £50,000 or under)"
+      ]
+    },
+    {
+      "id": "wales_area",
+      "q": "Eligible area registered with RPW at submission: under 3 ha (hours letter needed) or 3 ha or more?",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Wales",
+      "kit_ref": [
+        "Eligible area registered with RPW (Wales)"
+      ]
     },
     {
       "id": "business_name_address",
-      "group": "agent",
       "q": "Business name as on the application, and full postal address with postcode",
-      "prefill": "client.address"
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "application|summary|letter"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "master",
+          "key": "client.address"
+        },
+        {
+          "from": "master",
+          "key": "client.postcode"
+        },
+        {
+          "from": "master",
+          "key": "client.name"
+        }
+      ],
+      "prefill": "client.address",
+      "kit_ref": [
+        "Business name",
+        "Full postal address with postcode"
+      ]
     },
     {
       "id": "salutation",
-      "group": "agent",
-      "q": "Salutation, as earlier firm emails address the client",
-      "prefill": "client.name"
+      "q": "Salutation, as the sender's earlier emails address the client",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "master",
+          "key": "client.name"
+        }
+      ],
+      "prefill": "client.name",
+      "kit_ref": [
+        "Salutation"
+      ]
     },
     {
       "id": "send_to",
-      "group": "agent",
       "q": "Email to send to (latest firm email to the client), and anyone else copied before",
-      "prefill": "client.email"
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "master",
+          "key": "client.email"
+        }
+      ],
+      "prefill": "client.email",
+      "kit_ref": [
+        "Recipient"
+      ]
+    },
+    {
+      "id": "sender",
+      "q": "Who sends it and signs off: the From line of the firm's earlier emails to the client on the job",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Sender and sign-off"
+      ]
     },
     {
       "id": "earlier_letter",
-      "group": "agent",
-      "q": "Has the client given an accountant's letter before? Date and professional body"
+      "q": "Has the client given an accountant's letter before? Date, accountant and professional body",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "accountant|letter"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Earlier accountant's letter, accountant and body"
+      ]
     },
     {
       "id": "request_form",
-      "group": "agent",
-      "q": "Sample sentence (default) or requirements listed with no figure?"
+      "q": "Which form: one sample sentence (default), requirements listed with no figure, forward RPA's own request, or a Wales hours letter?",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Form of request"
+      ]
     },
     {
       "id": "job_ref",
-      "group": "agent",
       "q": "Job ref for the subject line",
-      "prefill": "card.reference_numbers"
-    },
-    {
-      "id": "sum_to_quote",
-      "group": "office",
-      "q": "Surveyor to decide: the sum to quote (\"in excess of £...\"), or no figure"
-    },
-    {
-      "id": "quantities_changed",
-      "group": "office",
-      "q": "Have quantities changed since the application? If so, the current total"
-    },
-    {
-      "id": "rpa_four_points",
-      "group": "office",
-      "q": "Add RPA's full 4 points (body, source of funds, total) to the email?"
+      "who": "office",
+      "get": [
+        {
+          "from": "master",
+          "key": "card.reference_numbers"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "prefill": "card.reference_numbers",
+      "kit_ref": [
+        "Subject"
+      ]
     },
     {
       "id": "subject_form",
-      "group": "office",
-      "q": "Subject line form: Capital Grant year, or Accountants Letter?"
+      "q": "Subject line form: Capital Grant year, Accountants Letter, FW: RPA's subject, or the job's existing subject?",
+      "who": "office",
+      "get": [],
+      "kit_ref": [
+        "Subject"
+      ]
+    },
+    {
+      "id": "sum_to_quote",
+      "q": "Surveyor to decide: the sum to quote (\"in excess of £...\"), or no figure",
+      "who": "surveyor",
+      "judgement": true,
+      "kit_ref": [
+        "Sum (\"in excess of £...\")"
+      ]
+    },
+    {
+      "id": "quantities_changed",
+      "q": "Have quantities changed since the application (revised plans, evidence sent to RPA)? If so, the current total",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "plan"
+        }
+      ],
+      "kit_ref": [
+        "Quantities changed since submission?"
+      ]
+    },
+    {
+      "id": "rpa_four_points",
+      "q": "Add RPA's full 4 points (body, source of funds, total) to the email?",
+      "who": "surveyor",
+      "get": [],
+      "kit_ref": [
+        "Extra wording (RPA 4 points)"
+      ]
     },
     {
       "id": "deadline_passed",
-      "group": "office",
-      "q": "Evidence deadline passed: has RPA been told the letter will follow?",
-      "when": "10 working days since submission"
+      "q": "Evidence deadline passed (10 working days from submission; Wales: its own window): has RPA been told the letter will follow?",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "10 working days since submission",
+      "kit_ref": [
+        "Deadline date and passed?",
+        "RPA told the letter will follow?",
+        "Wales evidence deadline and late window"
+      ]
+    },
+    {
+      "id": "form4_note",
+      "q": "Forwarding RPA's own request: RPA's date (stale?), and which usual points go in the short note?",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "forwarding RPA's request",
+      "kit_ref": [
+        "Form 4 note points and RPA's own date"
+      ]
+    },
+    {
+      "id": "example_letter",
+      "q": "Attach the kit's generic example letter (filled with business name, address, SBI, application number)?",
+      "who": "office",
+      "get": [],
+      "when": "forwarding RPA's request",
+      "kit_ref": [
+        "Example letter (form 4 attachment)"
+      ]
     },
     {
       "id": "funding_source",
-      "group": "client",
       "q": "How will the works be paid for: savings, trading income, overdraft or loan?",
-      "when": "RPA's 4 points asked for"
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "RPA's 4 points asked for",
+      "kit_ref": [
+        "Extra wording (RPA 4 points)"
+      ]
     },
     {
       "id": "accountant_body",
-      "group": "client",
       "q": "Is your accountant chartered or certified, or a member of ACCA, ICAEW, CIPFA or CIMA?",
-      "when": "RPA's 4 points asked for"
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "accountant"
+        }
+      ],
+      "when": "RPA's 4 points asked for",
+      "kit_ref": [
+        "Extra wording (RPA 4 points)",
+        "Earlier accountant's letter, accountant and body"
+      ]
     }
   ],
+  "not_asked": {
+    "Hours reference period (Wales)": "fixed by the Wales scheme rules (the previous calendar year); the drafter writes it",
+    "Firm addressee block": "fixed firm address the drafter writes",
+    "Chase date": "worked out by the agent from the request date"
+  },
   "photos": []
 }

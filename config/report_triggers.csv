@@ -13,3 +13,7 @@ grant_award_letter,^Grants - (SFI|Countryside),get client acceptance of the agre
 sfi_advice_letter,^Grants - SFI,prepare the application|prepare and submit,,,advice letter|sfi letter|options letter
 cs_advice_letter,^Grants - Countryside Stewardship (Mid Tier|\(type),prepare the application,,,advice letter|options letter
 fee_proposal,.,send fee proposal and terms,,,fee proposal|fee quote|terms of (business|engagement)
+accountants_letter,^Grants - Countryside Stewardship Capital,wait for rpa offer|answer any rpa information request,,,accountant|funds letter
+form_of_appointment,^Utilities & compensation,send fee proposal and terms|chase signed terms|issue c-ref and create job folder|read the utility's letter|advise client on the notice,,,form of appointment|appointment form
+terms_of_business,.,send fee proposal and terms,,,terms of (business|engagement)
+rle1_answers,^Grants,update land with the rpa,,,rle1

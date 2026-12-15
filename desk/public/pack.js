@@ -5,14 +5,36 @@
 //
 // task.pack:       { report, visit: {date, lat, lng, radius_m}, questions: [{id, group, q, hint, answer, source}],
 //                    photos: [{id, area, shot, why}] }   written by the agent
+//                  planned packs also carry, per question: status (found | check | ask), who (office | surveyor | client),
+//                  judgement (surveyor to decide), tried ([why each source gave nothing], on asks); and
+//                  plan: {at, found, check, ask: {office, surveyor, client}, done}. Old packs have only group.
 // task.pack_state: { answers: {qid: {answer, ticked, na}}, photos: {slotId: photo|{na, reason}}, tray: [photo] }
 //                  what the team has done. photo = {key, name, thumb, taken, lat, lng, dir, warn: [..]}
 
-const GROUPS = [
-  ["agent", "Found by the agent: check and tick", "The agent found these in the job's files and public records. Check each one; correct it if it's wrong, then tick."],
-  ["office", "For the office: fill in what you know", "Things the team usually knows from the visit, the drawings or the client file."],
+// The three blocks of the Questions tab. Planned packs say who answers; old packs keep their old office wording.
+const BLOCKS = [
+  ["found", "Found by the agent: check and tick", "The agent found these in the job's files and public records. Check each one; correct it if it's wrong, then tick."],
+  ["people", "For the office and surveyor: fill in what you know", "Things the team usually knows from the visit, the drawings or the client file. The agent says what it tried."],
   ["client", "For the client: ask them", "Only the client can answer these. Copy the list into an email or ask on the phone, then fill in the answers."],
 ];
+const OLD_PEOPLE = ["For the office: fill in what you know", "Things the team usually knows from the visit, the drawings or the client file."];
+
+// which block a question sits in: by status and who when planned, else by its old group
+export function blockOf(q) {
+  if (q.status === "found" || q.status === "check") return "found";
+  if (q.status === "ask") return q.who === "client" ? "client" : "people";
+  return q.group === "agent" ? "found" : q.group === "client" ? "client" : "people";
+}
+
+const planned = (qs) => qs.some((q) => q.status);
+
+// "The agent found X of N. Y for the office or surveyor, Z for the client."
+export function planSummary(t) {
+  const qs = (spec(t) || t).questions || [];
+  const n = { found: 0, people: 0, client: 0 };
+  for (const q of qs) n[blockOf(q)]++;
+  return `The agent found ${n.found} of ${qs.length}. ${n.people} for the office or surveyor, ${n.client} for the client.`;
+}
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const fmtDay = (s) => new Date(`${s}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -198,8 +220,11 @@ function meter(label, done, all) {
 
 function questions(t, redraw, save, toast) {
   const wrap = el("div", "pack-q");
-  for (const [g, title, help] of GROUPS) {
-    const qs = spec(t).questions.filter((q) => q.group === g);
+  const all = spec(t).questions, isPlanned = planned(all);
+  if (isPlanned) wrap.append(el("p", "pack-summary", planSummary(t)));
+  for (const [g, blockTitle, blockHelp] of BLOCKS) {
+    const [title, help] = g === "people" && !isPlanned ? OLD_PEOPLE : [blockTitle, blockHelp];
+    const qs = all.filter((q) => blockOf(q) === g);
     if (!qs.length) continue;
     const sec = el("section", "pack-group");
     const head = el("div", "pack-group-head");
@@ -240,11 +265,15 @@ function questionRow(t, q, redraw, save) {
   input.onchange = () => redraw();
   body.append(lab, input);
   const meta = el("div", "pack-row-meta");
+  if (q.judgement) meta.append(el("span", "pack-who", "Surveyor to decide"));
+  else if (q.who === "surveyor" && q.status === "ask") meta.append(el("span", "pack-who", "Surveyor"));
   if (q.source) meta.append(el("span", "pack-src", `Source: ${q.source}`));
   const na = el("button", "link-btn", a.na ? "Needed after all" : "Not applicable"); na.type = "button";
   na.onclick = () => { set({ na: !a.na, ticked: false }); redraw(); };
   meta.append(na);
   body.append(meta);
+  // what the agent tried before asking a person
+  if (q.status === "ask" && q.tried?.length) body.append(el("p", "pack-tried", `Tried: ${q.tried.join("; ")}`));
   box.onchange = () => {
     if (box.checked && !input.value.trim()) { box.checked = false; input.focus(); input.placeholder = "Fill this in first, then tick"; return; }
     set({ ticked: box.checked, answer: input.value }); redraw();

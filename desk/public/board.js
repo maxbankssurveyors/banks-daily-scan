@@ -35,6 +35,7 @@ function demoStore() {
       for (const t of b.tasks) Object.assign(t, saved[t.id] || {});
       const packs = JSON.parse(localStorage.getItem(`${key(b)}-reports`) || "{}");
       for (const r of b.reports || []) if (packs[r.id]) r.pack_state = packs[r.id];
+      b.reports_planning ||= 0;   // packs still being prepared, not on the page yet
       b.me = localStorage.getItem("banks-board-me") || b.team[0]?.name || "";
       return b;
     },
@@ -96,9 +97,11 @@ function liveStore() {
         const rr = await fetch(`${API}/reports`, { credentials: "include", cache: "no-store" });
         if (rr.ok) {
           const held = new Map((state.board?.reports || []).map((x) => [x.id, x]));
-          b.reports = ((await rr.json()).reports || []).map((x) => (held.has(x.id) && state.report === x.id ? held.get(x.id) : x));
-        } else b.reports = state.board?.reports || [];
-      } catch { b.reports = state.board?.reports || []; }
+          const got = await rr.json();
+          b.reports = (got.reports || []).map((x) => (held.has(x.id) && state.report === x.id ? held.get(x.id) : x));
+          b.reports_planning = got.planning || 0;   // packs still being prepared, not on the page yet
+        } else { b.reports = state.board?.reports || []; b.reports_planning = state.board?.reports_planning || 0; }
+      } catch { b.reports = state.board?.reports || []; b.reports_planning = state.board?.reports_planning || 0; }
       return b;
     },
     async act(t, action, extra = {}) {
@@ -523,6 +526,8 @@ function renderReports() {
     a.append(main, prog, st, due); li.append(a); list.append(li);
   }
   root.append(list);
+  const n = state.board?.reports_planning || 0;
+  if (n > 0) root.append(el("p", "rep-planning", n === 1 ? "1 more report being prepared" : `${n} more reports being prepared`));
 }
 function bar(label, done, all) {
   const m = el("span", "pack-meter" + (done === all ? " full" : ""));

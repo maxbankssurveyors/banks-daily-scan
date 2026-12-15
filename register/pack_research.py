@@ -11,9 +11,15 @@ Answers go into the pack as suggestions with their source; anything not sure is 
 every one. Fees, prices, values and opinions are never filled in (the prompt forbids it and the code drops any answer
 to a "Surveyor to decide" question).
 
-Each pack keeps its research in the List (pack["research"] = {fp, at, answers}), so a pack is only researched again
-when its job's evidence, its questions or this step's version change. At most `cap` packs a run, soonest due first.
-Nothing here touches email, SharePoint files or Monday: it only reads what the run already has.
+Only questions the agent can try are sent: those with a source other than the master in their get
+(register/pack_needs.py), and on older packs the "agent" group. Each research also records what it tried
+(pack["research"]["tried"]): whether the job had evidence, which documents were read, whether the site was found in
+public records and which of them failed and why. register/pack_plan.py turns that into the "tried" note on every
+question a person must answer.
+
+Each pack keeps its research in the List (pack["research"] = {fp, at, answers, tried}), so a pack is only researched
+again when its job's evidence, its questions or this step's version change. At most `cap` packs a run, soonest due
+first. Nothing here touches email, SharePoint files or Monday: it only reads what the run already has.
 """
 import datetime as dt
 import hashlib
@@ -40,7 +46,7 @@ def _hash(*parts):
 
 
 def fingerprint(pack, digest):
-    qs = [(q["id"], q["q"]) for q in pack.get("questions", [])]
+    qs = [(q["id"], q["q"]) + ((q["get"],) if q.get("get") else ()) for q in pack.get("questions", [])]
     return f"r{VERSION}-" + _hash(qs, (digest or {}).get("hash"), pack.get("stage"))
 
 
@@ -50,6 +56,7 @@ def apply(pack, research):
     for q in pack.get("questions", []):
         a = found.get(q["id"])
         if not a or NEVER.match(q.get("q", "")) or not str(a.get("answer") or "").strip(): continue
+        if not may_fill(q): continue                                # only a person (or the master) answers it
         if q.get("answer") and not a.get("note"): continue          # the master's answer stands unless shown wrong
         text = str(a["answer"]).strip()[:2000]
         q["answer"] = text if a.get("sure") else f"[check] {text}"
@@ -57,6 +64,69 @@ def apply(pack, research):
         if a.get("note"): q["hint"] = (q.get("hint", "") + " " + str(a["note"])[:300]).strip()
     pack["research"] = research
     return pack
+
+
+def to_research(q):
+    """True if the agent should try to answer this question from the job's evidence, documents or public records."""
+    if NEVER.match(q.get("q", "")) or q.get("judgement"): return False
+    if "who" in q or "get" in q:
+        return any(isinstance(s, dict) and s.get("from") not in (None, "master") for s in q.get("get") or [])
+    return q.get("group") == "agent"                 # a pack made before who/get existed
+
+
+def may_fill(q):
+    """True if research may put an answer in this question: any question on an older pack, else only one the agent
+    can try (never one only a person answers, never a judgement)."""
+    return to_research(q) if ("who" in q or "get" in q or q.get("judgement")) else True
+
+
+def needs_site(pack):
+    """True if the pack's report is about a site or any of its questions looks in public records."""
+    return pack.get("type") in SITE_TYPES or any(
+        isinstance(s, dict) and s.get("from") == "public" for q in pack.get("questions", []) for s in q.get("get") or [])
+
+
+def doc_words(pack):
+    """-> the file name words of every documents source in the pack's questions (deduped, in order)."""
+    out = []
+    for q in pack.get("questions", []):
+        for s in q.get("get") or []:
+            w = str((s or {}).get("words") or "").strip() if isinstance(s, dict) and s.get("from") == "documents" else ""
+            if w and w not in out: out.append(w)
+    return out
+
+
+NO_SITE = "no site postcode or address on the master"
+
+
+def _reader_of():
+    """public record titles (site_facts "topic") -> reader names (pack_needs.PUBLIC_TOPICS)."""
+    out = {"Local authority": "admin"}
+    try:
+        from agents.facts.site_facts import READERS
+        for name, (_fn, titles, _fine) in READERS.items():
+            for t in titles: out[t] = name
+    except Exception:                       # noqa: BLE001 - public records cannot be read here either
+        pass
+    return out
+
+
+def public_tried(site, has_site):
+    """What looking in public records gave -> {"located": bool, "failed": {reader name: reason}}."""
+    from register.pack_needs import PUBLIC_TOPICS
+    if not has_site:
+        return {"located": False, "failed": {t: NO_SITE for t in sorted(PUBLIC_TOPICS)}}
+    if not site:
+        return {"located": False, "failed": {t: "public records could not be read this run" for t in sorted(PUBLIC_TOPICS)}}
+    failed, names = {}, _reader_of()
+    for f in site.get("failed") or []:
+        title, why = str(f.get("topic") or ""), str(f.get("reason") or "no answer")[:200]
+        if title == "Site location":                 # nothing else could be looked up
+            return {"located": False, "failed": {t: f"site not found in public records ({why})" for t in sorted(PUBLIC_TOPICS)}}
+        name = names.get(title)
+        if name and why not in failed.get(name, ""):
+            failed[name] = (failed[name] + "; " + why) if name in failed else why
+    return {"located": bool(site.get("located")), "failed": failed}
 
 
 # ---------------------------------------------------------------- inputs
@@ -124,8 +194,16 @@ class Scan:
                 "facts_in_documents": [keep(r, ("kind", "value", "evidence", "file")) for r in self.facts[jr]][:60],
                 "letters_and_documents": [keep(r, ("date", "source", "opening", "file")) for r in self.background[jr]][:12]}
 
-    def key_docs(self, jr, ty, n=6):
-        words = re.compile(DOC_WORDS.get(ty, "advice|letter|report|plan"), re.I)
+    def key_docs(self, jr, ty, n=6, extra=()):
+        """The job's key documents for a report: file names matching the report's DOC_WORDS or any `words` the
+        pack's questions name in a documents source (extra); up to 8 when the pack names its own."""
+        parts = [w for w in DOC_WORDS.get(ty, "advice|letter|report|plan").split("|") if w]
+        for e in extra:
+            for w in str(e or "").split("|"):
+                w = w.strip()
+                if w and w.lower() not in (x.lower() for x in parts): parts.append(w)
+        if extra: n = max(n, 8)
+        words = re.compile("|".join(parts), re.I)
         docs = [f for f in self.files[jr] if DOC_EXT.search(f.get("name") or "") and not SKIP_DOC.search(f.get("name") or "") and f.get("id")]
         best = [f for f in docs if words.search(f.get("name") or "")]
         best.sort(key=lambda f: (str(f.get("modified") or "")[:10], (f.get("name") or "").lower().endswith(".docx")), reverse=True)
@@ -160,8 +238,12 @@ def read_docs(files, token_fn, drive, log, chars=7000, total=40000):
     return out
 
 
+def site_key(client):
+    return str(client.get("Postcode") or "").strip().upper() or str(client.get("Address") or "").strip()
+
+
 def site_for(pack, client, cache, log):
-    if pack.get("type") not in SITE_TYPES: return {}
+    if not needs_site(pack): return {}
     pc = str(client.get("Postcode") or "").strip().upper()
     addr = str(client.get("Address") or "").strip()
     key = pc or addr
@@ -212,14 +294,17 @@ def ask_claude(payload, cfg, log, timeout=600):
 # ---------------------------------------------------------------- the step
 def research(packs, existing, wb, rows, ref, cfg, log=print, cap=40, today=None, workers=4, ask=ask_claude, token_fn=None):
     """Fill packs (in place) from earlier research kept in the List, and research up to `cap` packs whose evidence
-    changed. existing = the List as read; rows/ref as in register/tasks."""
+    changed. existing = the List as read; rows/ref as in register/tasks.
+    -> the ids of the packs whose research is current: reused unchanged, or done this run. A pack with nothing for
+    the agent to try is not researched (register/pack_plan.py plans it without)."""
     today = today or dt.date.today()
     clients = {str(c.get("Client ref") or "").strip(): c for c in rows(wb, "Clients")}
     jobs = {ref(j.get("Job ref")): j for j in rows(wb, "Jobs")}
     digests = digests_for(sorted({p["job_ref"] for p in packs.values()}), wb, today, log)
-    todo = []
+    todo, current = [], set()
     if not digests: log("Report packs: earlier research reused only (no job evidence on this machine)")
     for pid, p in packs.items():
+        if not any(to_research(q) for q in p.get("questions", [])): continue   # nothing the agent can try
         old = {}
         try: old = (json.loads((existing.get("_report|" + pid) or {}).get("Task") or "{}") or {}).get("research") or {}
         except ValueError: pass
@@ -227,10 +312,12 @@ def research(packs, existing, wb, rows, ref, cfg, log=print, cap=40, today=None,
         if old.get("fp") == fp and not old.get("answers") and old.get("at"):   # trimmed copy: answers are in the questions
             for q in (json.loads((existing.get("_report|" + pid) or {}).get("Task") or "{}").get("questions") or []):
                 mine = next((x for x in p["questions"] if x["id"] == q["id"]), None)
-                if mine is not None and q.get("source") and not mine.get("answer"):
+                if mine is not None and q.get("source") and not mine.get("answer") and may_fill(mine):
                     mine["answer"], mine["source"] = q.get("answer"), q["source"]
-            p["research"] = old; continue
-        if old.get("fp") == fp or (old and p["job_ref"] not in digests):   # unchanged, or no evidence here to redo it
+            p["research"] = old; current.add(pid); continue
+        if old.get("fp") == fp:                     # unchanged: the earlier research is current
+            apply(p, old); current.add(pid); continue
+        if old and p["job_ref"] not in digests:     # no evidence here to redo it: the earlier answers, not current
             apply(p, old); continue
         if old: apply(p, old)                       # keep the last answers until the new ones come
         if digests: todo.append((pid, fp))
@@ -252,11 +339,14 @@ def research(packs, existing, wb, rows, ref, cfg, log=print, cap=40, today=None,
         if len(evj) > MAX_EVIDENCE: ev["events"] = ev.get("events", [])[: max(5, len(ev.get("events", [])) * MAX_EVIDENCE // len(evj))]
         site = site_for(p, client, site_cache, log)
         ev["found_in_documents"] = scan.found(p["job_ref"])
-        ev["documents"] = read_docs(scan.key_docs(p["job_ref"], p["type"]), token_fn, drive, log)
-        qs = [{k: q[k] for k in ("id", "group", "q", "hint", "answer") if q.get(k)} for q in p["questions"] if not NEVER.match(q["q"])]
+        ev["documents"] = read_docs(scan.key_docs(p["job_ref"], p["type"], extra=doc_words(p)), token_fn, drive, log)
+        tried = {"evidence": bool(digests.get(p["job_ref"])), "documents": [d["name"] for d in ev["documents"]],
+                 "public": public_tried(site, bool(site_key(client))) if needs_site(p) else {"located": False, "failed": {}}}
+        qs = [{k: q[k] for k in ("id", "group", "q", "hint", "answer") if q.get(k)} for q in p["questions"] if to_research(q)]
         res = ask({"pack": {"report": p["report"], "job": p.get("job"), "questions": qs}, "evidence": ev, "site": site}, cfg, log)
         if res is None: return pid, None
-        res = {"fp": fp, "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "answers": [dict(a, answer=str(a.get("answer") or "")[:1000]) for a in res["answers"][:80] if isinstance(a, dict)]}
+        res = {"fp": fp, "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "tried": tried,
+               "answers": [dict(a, answer=str(a.get("answer") or "")[:1000]) for a in res["answers"][:80] if isinstance(a, dict)]}
         return pid, res
 
     got = 0
@@ -266,6 +356,6 @@ def research(packs, existing, wb, rows, ref, cfg, log=print, cap=40, today=None,
             for q in packs[pid]["questions"]:         # start again from the master's answers, then add the new research
                 if q.get("source") and "master spreadsheet" not in q["source"] and "job card" not in q["source"]:
                     q.pop("answer", None); q.pop("source", None)
-            apply(packs[pid], res); got += 1
+            apply(packs[pid], res); got += 1; current.add(pid)
     log(f"Report packs: researched {got} of {len(todo)} packs this run")
-    return got
+    return current

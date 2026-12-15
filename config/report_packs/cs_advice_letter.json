@@ -4,123 +4,290 @@
   "questions": [
     {
       "id": "client_address",
-      "group": "agent",
-      "q": "Client names and postal address, from the client's own correspondence or the booking email (with its date)",
-      "prefill": "client.address"
-    },
-    {
-      "id": "signatory",
-      "group": "agent",
-      "q": "Signatory, who attended the meeting, and its date",
-      "prefill": "job.owner"
-    },
-    {
-      "id": "offer_status",
-      "group": "agent",
-      "q": "Capital Grants offer status at the letter date and published opening month, with source"
-    },
-    {
-      "id": "item_rates",
-      "group": "agent",
-      "q": "For each item discussed: code, title, GOV.UK rate and unit, needs CSF support, and where it can be used"
-    },
-    {
-      "id": "fee_on_file",
-      "group": "agent",
-      "q": "Fee basis already on file for this client (a written quote), if any"
-    },
-    {
-      "id": "existing_agreements",
-      "group": "agent",
-      "q": "Existing CS, Capital Grants or SFI agreements, or the same work funded on the same area in the last 5 years"
-    },
-    {
-      "id": "items",
-      "group": "office",
-      "q": "Capital items discussed at the meeting, in the order to list them"
-    },
-    {
-      "id": "timing",
-      "group": "office",
-      "q": "Timing agreed: apply this round or prepare for next year? What did CSF say on support or capacity?"
-    },
-    {
-      "id": "opening_month",
-      "group": "office",
-      "q": "Month to print for the offer opening (suggested: the published month)"
-    },
-    {
-      "id": "csf_reason",
-      "group": "office",
-      "q": "Few or none of the items need CSF support: does the CSF point still decide the timing?",
-      "when": "timing rests on CSF"
-    },
-    {
-      "id": "item_conditions",
-      "group": "office",
-      "q": "Items with conditions (targeted area, linked item, both sides, hardstanding): does the holding qualify, or remove the item?",
-      "when": "item has conditions"
-    },
-    {
-      "id": "table_form",
-      "group": "office",
-      "q": "Items table: plain rates, or with the GOV.UK total-length sentences?"
-    },
-    {
-      "id": "scoring",
-      "group": "office",
-      "q": "Keep the sentence on the competitive internal scoring system?"
-    },
-    {
-      "id": "heading_salutation",
-      "group": "office",
-      "q": "Heading COUNTRYSIDE STEWARDSHIP or CAPITAL GRANT SCHEME, and formal or first-name salutation?",
-      "prefill": "job.service"
-    },
-    {
-      "id": "letter_date",
-      "group": "office",
-      "q": "Letter date"
-    },
-    {
-      "id": "fee_basis",
-      "group": "office",
-      "q": "Surveyor to decide: submission fee and percentage for this letter"
-    },
-    {
-      "id": "fee_base",
-      "group": "office",
-      "q": "Surveyor to decide: fee example base (estimated grant or a round figure)"
+      "q": "Client names and postal address with postcode, from the client's own correspondence or the booking email (with its date)",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "master",
+          "key": "client.address"
+        }
+      ],
+      "prefill": "client.address",
+      "kit_ref": [
+        "Client name(s), postal address"
+      ]
     },
     {
       "id": "address_check",
-      "group": "client",
-      "q": "Please confirm your postal address for letters. Has it changed?",
-      "prefill": "client.address",
-      "when": "address only from early correspondence"
+      "q": "Please confirm your postal address for letters. Has it changed since you first wrote to us?",
+      "who": "client",
+      "get": [],
+      "when": "address only from early correspondence",
+      "kit_ref": [
+        "Client name(s), postal address"
+      ]
+    },
+    {
+      "id": "signatory",
+      "q": "Signatory, who attended the meeting and its date, and was it a site visit or phone or email only?",
+      "who": "office",
+      "get": [
+        {
+          "from": "master",
+          "key": "job.owner"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "prefill": "job.owner",
+      "kit_ref": [
+        "Signatory and who attended",
+        "Contact type (visit, or phone/email only)"
+      ]
+    },
+    {
+      "id": "heading_salutation",
+      "q": "Heading (COUNTRYSIDE STEWARDSHIP, CAPITAL GRANT SCHEME or CAPITAL GRANTS), formal or first-name salutation, ref line, and late-2026 or earlier letter shape?",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "master",
+          "key": "job.service"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "prefill": "job.service",
+      "kit_ref": [
+        "Salutation",
+        "Heading"
+      ]
+    },
+    {
+      "id": "letter_date",
+      "q": "Letter date",
+      "who": "surveyor",
+      "get": [],
+      "kit_ref": [
+        "Letter date"
+      ]
+    },
+    {
+      "id": "offer_status",
+      "q": "Capital Grants offer status at the letter date and published opening month, with source",
+      "who": "surveyor",
+      "get": [],
+      "kit_ref": [
+        "Offer status and published opening month at the letter date"
+      ]
+    },
+    {
+      "id": "opening_month",
+      "q": "Month to print for the offer opening (suggested: the published month)",
+      "who": "surveyor",
+      "get": [],
+      "kit_ref": [
+        "Offer status and published opening month at the letter date"
+      ]
+    },
+    {
+      "id": "timing",
+      "q": "Surveyor to decide: timing: apply this round or prepare for next year? What did CSF say on support or capacity?",
+      "who": "surveyor",
+      "judgement": true,
+      "kit_ref": [
+        "Timing agreed and CSF statement"
+      ]
+    },
+    {
+      "id": "item_rates",
+      "q": "For each item: code, short title, GOV.UK rate and unit at the letter date, needs CSF support, on the during-construction photo list, and where it can be used",
+      "who": "office",
+      "get": [],
+      "kit_ref": [
+        "Items needing CSF support",
+        "Photo stages per chosen item (during-construction list)",
+        "Item rate and unit word",
+        "Points to note (item conditions the surveyor keeps)",
+        "Item conditions (targeted area, linked action/item, both-sides control, hardstanding, planning, season); body only in the late-2026 Points to note"
+      ]
+    },
+    {
+      "id": "csf_reason",
+      "q": "Few or none of the items need CSF support: does the CSF point still decide the timing?",
+      "who": "surveyor",
+      "get": [],
+      "when": "timing rests on CSF",
+      "kit_ref": [
+        "Items needing CSF support"
+      ]
+    },
+    {
+      "id": "scoring",
+      "q": "Keep the sentence on the competitive internal scoring system? No current guide states a scoring method",
+      "who": "surveyor",
+      "get": [],
+      "kit_ref": [
+        "Selection method sentence"
+      ]
+    },
+    {
+      "id": "fees_discussed",
+      "q": "Were fees discussed at the meeting or call?",
+      "who": "surveyor",
+      "get": [],
+      "kit_ref": [
+        "Fees discussed at the meeting or call"
+      ]
+    },
+    {
+      "id": "sbi_maps",
+      "q": "Is the SBI on file, and are maps for the application still to be prepared?",
+      "who": "office",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.sbi"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Next steps (SBI, measuring, maps, application)"
+      ]
+    },
+    {
+      "id": "items",
+      "q": "Surveyor to decide: which capital items to list, and in what order",
+      "who": "surveyor",
+      "judgement": true,
+      "kit_ref": [
+        "Items chosen, order"
+      ]
+    },
+    {
+      "id": "table_form",
+      "q": "Items table: plain rates, or with the GOV.UK total-length sentences?",
+      "who": "surveyor",
+      "get": [],
+      "kit_ref": [
+        "Items table form"
+      ]
+    },
+    {
+      "id": "item_conditions",
+      "q": "Items with conditions (targeted area, linked item, both sides, hardstanding): does the holding qualify, or remove the item?",
+      "who": "surveyor",
+      "get": [],
+      "when": "item has conditions",
+      "kit_ref": [
+        "Points to note (item conditions the surveyor keeps)",
+        "Item conditions (targeted area, linked action/item, both-sides control, hardstanding, planning, season); body only in the late-2026 Points to note"
+      ]
+    },
+    {
+      "id": "fee_basis",
+      "q": "Surveyor to decide: submission fee and percentage for this letter (a written quote to this client, or the firm basis at the letter date)",
+      "who": "surveyor",
+      "judgement": true,
+      "kit_ref": [
+        "Fee basis (submission fee, %)"
+      ]
+    },
+    {
+      "id": "fee_base",
+      "q": "Surveyor to decide: fee example base (estimated grant or a round figure)",
+      "who": "surveyor",
+      "judgement": true,
+      "kit_ref": [
+        "Fee example base"
+      ]
+    },
+    {
+      "id": "existing_agreements",
+      "q": "Existing CS, Capital Grants or SFI agreements; are their capital works paid; any of the same work funded on the same area in the last 5 years?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "application"
+        }
+      ],
+      "kit_ref": [
+        "Existing CS / Capital Grants / SFI agreements; capital works paid; same work funded in last 5 years"
+      ]
     },
     {
       "id": "tenure",
-      "group": "client",
-      "q": "Do you own or rent the land? If rented, will the landlord consent?",
-      "prefill": "client.tenure"
+      "q": "Do you own the land or is it tenanted? If tenanted, will the landlord consent?",
+      "who": "client",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.tenure"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "prefill": "client.tenure",
+      "kit_ref": [
+        "Owned or rented; landlord consent"
+      ]
     },
     {
       "id": "csf_letter",
-      "group": "client",
-      "q": "Any Catchment Sensitive Farming support letter in the last 2 years?"
+      "q": "Any Catchment Sensitive Farming support letter in the last 2 years?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "CSF support letter in the last 2 years"
+      ]
     },
     {
       "id": "work_started",
-      "group": "client",
-      "q": "Has any of the work started or been ordered?"
+      "q": "Has any of the work started or been ordered?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Work started or ordered"
+      ]
     },
     {
       "id": "both_sides",
-      "group": "client",
       "q": "For walls or hedges on a boundary, do you control both sides?",
-      "when": "boundary wall or hedge item"
+      "who": "client",
+      "get": [],
+      "when": "boundary wall or hedge item",
+      "kit_ref": [
+        "Item conditions (targeted area, linked action/item, both-sides control, hardstanding, planning, season); body only in the late-2026 Points to note"
+      ]
     }
   ],
+  "retired": [
+    "fee_on_file"
+  ],
+  "not_asked": {
+    "Funding groups, caps, example items; one application per SBI per year; alongside SFI": "Drafter writes it from the kit's law.md funding groups row for the round; the surveyor checks the section",
+    "Agreement points (acceptance period at the letter date: 20 working days before 30 Jul 2026, 30 calendar days after; no work before start, 3 years, photos, invoices, 2 months, part claims, 5-year durability, 7-year records)": "Drafter writes it from the kit's law.md agreement holder's guide rows; a row not verified for the round goes in a SURVEYOR box",
+    "Published month differs from O4; scoring sentence kept without source": "Worked out from the offer_status, opening_month and scoring answers"
+  },
   "photos": []
 }

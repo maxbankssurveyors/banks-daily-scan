@@ -2,52 +2,706 @@
   "type": "sales_particulars",
   "report": "Sales particulars",
   "questions": [
-    {"id": "vendor_name", "group": "agent", "q": "Vendor name, as on the agency agreement", "prefill": "client.name"},
-    {"id": "property_address", "group": "agent", "q": "Property address line as the job uses it, with the Royal Mail post town"},
-    {"id": "title_numbers", "group": "agent", "q": "Title numbers in the sale and what each covers (Land Registry)"},
-    {"id": "planning_decision", "group": "agent", "q": "Planning history: any decision (ref, date, description), conditions or enforcement on the register"},
-    {"id": "epc", "group": "agent", "q": "EPC rating, score, potential, certificate number and date", "when": "a dwelling is in the lot"},
-    {"id": "flood_zone", "group": "agent", "q": "Flood zone at the site"},
-    {"id": "rights_of_way", "group": "agent", "q": "Public footpaths or bridleways on the definitive map"},
-    {"id": "authorities", "group": "agent", "q": "Local authority, highways authority and parish council, with phone and address"},
-    {"id": "guide_price", "group": "office", "q": "Surveyor to decide: guide price"},
-    {"id": "format", "group": "office", "q": "Brochure format: long land, short photo brochure, or residential and development?"},
-    {"id": "method_of_sale", "group": "office", "q": "Method of sale (private treaty, tender, auction), off-market or full listing, and any closing date"},
-    {"id": "agency", "group": "office", "q": "Sole agent, joint agent or sub-agent? If not sole, the lead agent's contact details"},
-    {"id": "lot_scope", "group": "office", "q": "Lot boundary, area and land-use split; print the acreage now or not?"},
-    {"id": "buildings", "group": "office", "q": "Each building: construction, roof, condition, and use the \"(Subject to planning)\" line or not?"},
-    {"id": "land", "group": "office", "q": "Land: fencing, trees, boundaries, level or sloping, any wet or rough ground"},
-    {"id": "floor_areas", "group": "office", "q": "Room sizes and floor areas, metric figures per floor and per outbuilding", "when": "a dwelling or outbuildings are measured"},
-    {"id": "access", "group": "office", "q": "Access for each plot: existing or new entrance, visibility, room to turn"},
-    {"id": "viewing", "group": "office", "q": "Viewing by appointment only? Any building viewers must keep out of?"},
-    {"id": "title_problems", "group": "office", "q": "Any title problem (pre-emption, unregistered strip, joint ownership) to settle before marketing?"},
-    {"id": "sale_plan_ref", "group": "office", "q": "Sale plan ready (red edge), site location point, and property reference"},
-    {"id": "whats_for_sale", "group": "client", "q": "Exactly what is for sale, marked on a plan, and anything kept back"},
-    {"id": "services", "group": "client", "q": "Services connected: water, electricity (single or three phase), drainage or septic tank, gas, phone"},
-    {"id": "rights_covenants", "group": "client", "q": "Any pre-emption rights, options, easements or covenants, and your solicitor's details"},
-    {"id": "shared_land", "group": "client", "q": "Any land or access track jointly owned, owned by others, or used under a right of way?"},
-    {"id": "agreements", "group": "client", "q": "Any farm or environmental agreements (stewardship, SFI, woodland grants) on the land?"},
-    {"id": "hazards", "group": "client", "q": "Any hazards for viewers (unsafe buildings, livestock, shared yard, machinery)?"},
-    {"id": "address_board", "group": "client", "q": "Preferred address for the property, and consent for a For Sale board"},
-    {"id": "house_details", "group": "client", "q": "Council tax band, heating, glazing, contents left, and the garden and stores that go with the house", "when": "a dwelling is in the lot"},
-    {"id": "bedroom_approval", "group": "client", "q": "Any loft or converted room used as a bedroom: building regulations approval?", "when": "a dwelling has a converted or loft bedroom"},
-    {"id": "overage", "group": "client", "q": "Do you want an overage on the land? Percentage, trigger and period, or leave to the surveyor", "when": "land is in the sale"}
+    {
+      "id": "vendor_name",
+      "q": "Vendor name, as on the agency agreement",
+      "who": "office",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.name"
+        },
+        {
+          "from": "documents",
+          "words": "agency agreement|agency"
+        }
+      ],
+      "prefill": "client.name",
+      "kit_ref": []
+    },
+    {
+      "id": "property_address",
+      "q": "Property address line as the brochure should print it, with the Royal Mail post town, and any different heading (e.g. a neighbouring village name)",
+      "who": "office",
+      "get": [
+        {
+          "from": "master",
+          "key": "job.name"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "advice|letter"
+        }
+      ],
+      "kit_ref": [
+        "Address line as printed",
+        "Brochure address heading"
+      ]
+    },
+    {
+      "id": "format",
+      "q": "Brochure format: long land, short photo brochure, or residential and development? Does a sale plan go with this issue?",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Brochure format"
+      ]
+    },
+    {
+      "id": "agency",
+      "q": "Sole agent, joint agent or sub-agent? If not sole, the lead agent's name, address, phone and email",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "agency agreement|agency"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Agency basis (sole, joint, sub-agent); lead agent details"
+      ]
+    },
+    {
+      "id": "whats_for_sale",
+      "q": "Exactly what is for sale (each building, yard, land), marked on a plan, and anything kept back",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "agency agreement|plan|advice|letter"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Lot components (buildings, land, yard)"
+      ]
+    },
+    {
+      "id": "lot_scope",
+      "q": "Lot boundary, area and land-use split, and any lotting (with the consent on each lot)",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "sale plan|plan"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Lot area and land-use split",
+        "Print the acreage or not",
+        "Lot list with per-lot consent and guide"
+      ]
+    },
+    {
+      "id": "print_acreage",
+      "q": "Surveyor to decide: print the acreage now or not?",
+      "who": "surveyor",
+      "judgement": true
+    },
+    {
+      "id": "guide_price",
+      "q": "Surveyor to decide: guide price (and for each lot)",
+      "who": "surveyor",
+      "judgement": true,
+      "kit_ref": [
+        "Guide price",
+        "Lot list with per-lot consent and guide"
+      ]
+    },
+    {
+      "id": "method_of_sale",
+      "q": "Method of sale (private treaty, tender, auction), off-market or full listing, and any closing date for best and final offers",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "agency agreement|agency"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Method of sale; off-market or listed",
+        "Closing date for best and final offers"
+      ]
+    },
+    {
+      "id": "sale_plan_ref",
+      "q": "Sale plan ready (red edge), photos and drone shots taken, and the property reference",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "sale plan|plan"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Property reference",
+        "Photos, drone shots, sale plan"
+      ]
+    },
+    {
+      "id": "site_location",
+      "q": "Site location: grid reference and what3words for the main building or house",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "title plan|plan|drawing"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Site location (point)",
+        "what3words",
+        "Site location for a house"
+      ]
+    },
+    {
+      "id": "distances",
+      "q": "Distances to towns, motorway junction and station: straight line or by road (with drive times), and which to quote",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "public",
+          "topic": "road_distance"
+        }
+      ],
+      "kit_ref": [
+        "Distances, land formats",
+        "Distances and drive times, residential"
+      ]
+    },
+    {
+      "id": "selling_points",
+      "q": "Local selling points to name (schools, shops, pubs, station, leisure, village character), and any wording you want used",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "public",
+          "topic": "road_distance"
+        }
+      ],
+      "kit_ref": [
+        "Local landmarks (pub, school, station, heritage)",
+        "Local selling points (schools, shops, pubs, leisure, village character)"
+      ]
+    },
+    {
+      "id": "buildings",
+      "q": "Each building: construction, roof and condition",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "inspection|advice|letter|drawing"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Building descriptions",
+        "Further potential of other buildings"
+      ]
+    },
+    {
+      "id": "subject_to_planning",
+      "q": "Surveyor to decide: use the \"(Subject to planning)\" line for further potential or not?",
+      "who": "surveyor",
+      "judgement": true
+    },
+    {
+      "id": "dev_potential",
+      "q": "Land with no consent but some hope of development: what reason may the brochure give (next to a new estate, settlement edge, allocation)?",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "advice|letter"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "land with no planning consent",
+      "kit_ref": [
+        "Reason for development potential (hope value, no consent)"
+      ]
+    },
+    {
+      "id": "land",
+      "q": "Land: fencing, trees, boundaries, position, level or sloping, any wet or rough ground",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "advice|letter"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "land is in the sale",
+      "kit_ref": [
+        "Land description (fencing, trees, position)",
+        "Land surface and topography (level, sloping)"
+      ]
+    },
+    {
+      "id": "floor_areas",
+      "q": "Room list and sizes, floor areas per floor and per outbuilding (metric figures as measured)",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "floor plan|plan"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "a dwelling or outbuildings are measured",
+      "kit_ref": [
+        "Room list, room sizes, floor areas, outbuilding areas",
+        "Outbuilding ft²"
+      ]
+    },
+    {
+      "id": "planning_decision",
+      "q": "Planning: any decision (ref, date, description, delegated or committee), conditions, other applications, appeals or enforcement",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "public",
+          "topic": "register"
+        },
+        {
+          "from": "documents",
+          "words": "decision|notice"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Planning decision (ref, date, verbatim description, delegated or committee, red-line area)"
+      ]
+    },
+    {
+      "id": "designations",
+      "q": "Designations: Green Belt, settlement area, listed building, conservation area",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "decision|notice"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "a dwelling or consent is in the lot",
+      "kit_ref": [
+        "Designations (Green Belt, settlement area, listed, conservation)"
+      ]
+    },
+    {
+      "id": "flood_zone",
+      "q": "Flood zone at the site",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "public",
+          "topic": "flood"
+        }
+      ],
+      "kit_ref": [
+        "Flood zone"
+      ]
+    },
+    {
+      "id": "rights_of_way",
+      "q": "Public footpaths or bridleways across or along the land",
+      "who": "client",
+      "get": [
+        {
+          "from": "public",
+          "topic": "prow"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "land is in the sale",
+      "kit_ref": [
+        "Public rights of way"
+      ]
+    },
+    {
+      "id": "services",
+      "q": "Services connected: water, electricity (single or three phase), drainage or septic tank, gas, phone (only what you confirm in writing is printed)",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "inspection|letter"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Services"
+      ]
+    },
+    {
+      "id": "broadband",
+      "q": "Broadband maximum speed (Ofcom checker), and print it or not?",
+      "who": "surveyor",
+      "get": [],
+      "when": "a dwelling is in the lot",
+      "kit_ref": [
+        "Broadband maximum speed"
+      ]
+    },
+    {
+      "id": "authorities",
+      "q": "Local authority, highways authority and parish council, with phone and address",
+      "who": "office",
+      "get": [
+        {
+          "from": "public",
+          "topic": "admin"
+        }
+      ],
+      "kit_ref": [
+        "Local authority name, address, phone",
+        "Highways authority, parish council"
+      ]
+    },
+    {
+      "id": "council_tax_amount",
+      "q": "Council tax charge for the band this year, including the parish precept",
+      "who": "office",
+      "get": [],
+      "when": "a dwelling is in the lot",
+      "kit_ref": [
+        "Council tax annual amount"
+      ]
+    },
+    {
+      "id": "epc",
+      "q": "EPC rating, score, potential, certificate number and date (or commissioned)",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "epc|energy"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "a dwelling is in the lot",
+      "kit_ref": [
+        "EPC full line"
+      ]
+    },
+    {
+      "id": "title_numbers",
+      "q": "Title numbers in the sale and what each covers, and your solicitor's details",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "title|register|official copy"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Title numbers"
+      ]
+    },
+    {
+      "id": "shared_land",
+      "q": "Any land or access track jointly owned, owned by others, or used under a right of way?",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "title|register|plan"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Joint ownership",
+        "Access (owned, jointly owned, right of way)"
+      ]
+    },
+    {
+      "id": "rights_covenants",
+      "q": "Any pre-emption rights, options, easements, covenants, CIL liability or drainage advice",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "title|register|decision|consultation"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Easements, covenants, CIL liability, drainage advice",
+        "Pre-emption, options, restrictions"
+      ]
+    },
+    {
+      "id": "title_problems",
+      "q": "Any title problem (pre-emption, unregistered strip, joint ownership) to settle before marketing?",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Pre-emption, options, restrictions"
+      ]
+    },
+    {
+      "id": "hazards",
+      "q": "Any hazards for viewers (unsafe buildings, livestock, shared yard, machinery)?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Hazards for viewers"
+      ]
+    },
+    {
+      "id": "viewing",
+      "q": "Viewing by appointment only? Any building viewers must keep out of?",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Hazards for viewers"
+      ]
+    },
+    {
+      "id": "access",
+      "q": "Vehicle access for each plot: existing or new entrance, set back, visibility, room to turn and leave in a forward gear, own access per plot?",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "land is in the sale",
+      "kit_ref": [
+        "Vehicle access detail (entrance, set back, forward gear, own access per plot)"
+      ]
+    },
+    {
+      "id": "address_board",
+      "q": "Preferred address for the property, and consent for a For Sale board",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Address line as printed",
+        "Brochure address heading"
+      ]
+    },
+    {
+      "id": "house_details",
+      "q": "Council tax band, heating, glazing, contents left, and the garden, hardstanding and stores that go with the house",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "a dwelling is in the lot",
+      "kit_ref": [
+        "Council tax band",
+        "House outside space (garden, hardstanding, stores) and curtilage note"
+      ]
+    },
+    {
+      "id": "bedroom_approval",
+      "q": "Any loft or converted room used as a bedroom: building regulations approval? Has anyone queried the bedroom count?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "a dwelling has a converted or loft bedroom",
+      "kit_ref": [
+        "Bedroom count and building regulations status of each bedroom (loft or converted rooms)"
+      ]
+    },
+    {
+      "id": "overage",
+      "q": "Do you want an overage on the land? Percentage, trigger and period, or leave to the surveyor",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "advice|letter"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "land is in the sale",
+      "kit_ref": [
+        "Overage retained on sale"
+      ]
+    },
+    {
+      "id": "agreements",
+      "q": "Any farm or environmental agreements (stewardship, SFI, woodland grants) on the land?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "land is in the sale",
+      "kit_ref": []
+    }
   ],
   "photos": [
-    {"id": "front", "area": "Main building", "shot": "Front elevation, full width", "why": "Hero photo for the cover"},
-    {"id": "rear", "area": "Main building", "shot": "Rear elevation", "why": "Shows the whole building"},
-    {"id": "aerial", "area": "Whole lot", "shot": "Drone shot of the lot from above", "why": "Lot boundary edged red"},
-    {"id": "buildings_ext", "area": "Each outbuilding", "shot": "Outside of each building, one per building", "why": "Building descriptions"},
-    {"id": "buildings_int", "area": "Each outbuilding", "shot": "Inside each building, showing frame and roof", "why": "Construction and condition"},
-    {"id": "living_rooms", "area": "House", "shot": "Each reception room", "why": "Accommodation photos"},
-    {"id": "kitchen", "area": "House", "shot": "Kitchen", "why": "Accommodation photos"},
-    {"id": "bedrooms", "area": "House", "shot": "Each bedroom, including any loft room and its stair", "why": "Bedroom count and approval check"},
-    {"id": "bathroom", "area": "House", "shot": "Bathroom and shower room", "why": "Accommodation photos"},
-    {"id": "garden", "area": "House", "shot": "Garden, hardstanding and garage or stores", "why": "Outside space that goes with the house"},
-    {"id": "land", "area": "Land", "shot": "Each field or parcel, with fencing and boundaries", "why": "Land description"},
-    {"id": "access", "area": "Entrance", "shot": "Entrance and access track, with the view each way along the road", "why": "Access and visibility"},
-    {"id": "views", "area": "Setting", "shot": "Best outlook from the property", "why": "Selling point"},
-    {"id": "services", "area": "Services", "shot": "Meters, septic tank or treatment plant, overhead lines and poles", "why": "Services and wayleaves"},
-    {"id": "hazards_defects", "area": "Any", "shot": "Defects or hazards (unsafe roof, damage, machinery)", "why": "Viewing and safety clause"}
+    {
+      "id": "front",
+      "area": "Main building",
+      "shot": "Front elevation, full width",
+      "why": "Hero photo for the cover"
+    },
+    {
+      "id": "rear",
+      "area": "Main building",
+      "shot": "Rear elevation",
+      "why": "Shows the whole building"
+    },
+    {
+      "id": "aerial",
+      "area": "Whole lot",
+      "shot": "Drone shot of the lot from above",
+      "why": "Lot boundary edged red"
+    },
+    {
+      "id": "buildings_ext",
+      "area": "Each outbuilding",
+      "shot": "Outside of each building, one per building",
+      "why": "Building descriptions"
+    },
+    {
+      "id": "buildings_int",
+      "area": "Each outbuilding",
+      "shot": "Inside each building, showing frame and roof",
+      "why": "Construction and condition"
+    },
+    {
+      "id": "living_rooms",
+      "area": "House",
+      "shot": "Each reception room",
+      "why": "Accommodation photos"
+    },
+    {
+      "id": "kitchen",
+      "area": "House",
+      "shot": "Kitchen",
+      "why": "Accommodation photos"
+    },
+    {
+      "id": "bedrooms",
+      "area": "House",
+      "shot": "Each bedroom, including any loft room and its stair",
+      "why": "Bedroom count and approval check"
+    },
+    {
+      "id": "bathroom",
+      "area": "House",
+      "shot": "Bathroom and shower room",
+      "why": "Accommodation photos"
+    },
+    {
+      "id": "garden",
+      "area": "House",
+      "shot": "Garden, hardstanding and garage or stores",
+      "why": "Outside space that goes with the house"
+    },
+    {
+      "id": "land",
+      "area": "Land",
+      "shot": "Each field or parcel, with fencing and boundaries",
+      "why": "Land description"
+    },
+    {
+      "id": "access",
+      "area": "Entrance",
+      "shot": "Entrance and access track, with the view each way along the road",
+      "why": "Access and visibility"
+    },
+    {
+      "id": "views",
+      "area": "Setting",
+      "shot": "Best outlook from the property",
+      "why": "Selling point"
+    },
+    {
+      "id": "services",
+      "area": "Services",
+      "shot": "Meters, septic tank or treatment plant, overhead lines and poles",
+      "why": "Services and wayleaves"
+    },
+    {
+      "id": "hazards_defects",
+      "area": "Any",
+      "shot": "Defects or hazards (unsafe roof, damage, machinery)",
+      "why": "Viewing and safety clause"
+    }
   ]
 }

@@ -2,52 +2,932 @@
   "type": "valuation_redbook",
   "report": "RICS Red Book valuation report",
   "questions": [
-    {"id": "client_capacity", "group": "agent", "q": "Client name and capacity, copied from the Conditions of Engagement", "prefill": "client.name"},
-    {"id": "property", "group": "agent", "q": "Property to be valued: name, address and postcode"},
-    {"id": "valuation_date", "group": "agent", "q": "Valuation date (date of death for probate), from the solicitor or client"},
-    {"id": "purpose_users", "group": "agent", "q": "Purpose of the valuation and other intended users, from the Conditions of Engagement"},
-    {"id": "title", "group": "agent", "q": "Title: registered or not, proprietors, restrictions, covenants and charges"},
-    {"id": "planning_history", "group": "agent", "q": "Planning history of the property, back to the oldest application"},
-    {"id": "epc", "group": "agent", "q": "EPC rating and floor area"},
-    {"id": "flood_risk", "group": "agent", "q": "Flood zone and long-term flood risk (rivers, sea and surface water)"},
-    {"id": "designations", "group": "agent", "q": "Listed, conservation area, National Park or Landscape, radon band, coal mining"},
-    {"id": "value", "group": "office", "q": "Surveyor to decide: market value figure(s)"},
-    {"id": "inspection", "group": "office", "q": "Inspection date, weather, who attended, areas not inspected (roof voids)"},
-    {"id": "coe_signed", "group": "office", "q": "Date to give as Conditions of Engagement signed"},
-    {"id": "floor_area", "group": "office", "q": "Adopted floor area and how it was measured (IPMS 2 or room sum)"},
-    {"id": "rooms", "group": "office", "q": "Room names, floors and dimensions (m x m)"},
-    {"id": "construction", "group": "office", "q": "Construction, extension history and heating"},
-    {"id": "condition", "group": "office", "q": "Overall condition wording and any specialist recommendation (e.g. damp)"},
-    {"id": "comparables", "group": "office", "q": "Comparables chosen: address, date, size and price for each"},
-    {"id": "marketability", "group": "office", "q": "Marketability and market conditions at the valuation date"},
-    {"id": "investigations", "group": "office", "q": "Paid tools used for the Investigations line"},
-    {"id": "second_date", "group": "office", "q": "Second or retrospective valuation date: in scope? Date and reason", "when": "a second date is asked for"},
-    {"id": "lot_fields", "group": "office", "q": "Lot areas, and per field: use, access, frontage, ponds, footpaths, lines and poles", "when": "land or lots are valued"},
-    {"id": "share", "group": "client", "q": "Was the whole property owned, or a share? Who were the other owners?"},
-    {"id": "occupation", "group": "client", "q": "Was the property let or occupied by anyone at the valuation date? Any tenancy, licence or grazing?"},
-    {"id": "changes", "group": "client", "q": "Any changes between the valuation date and today (repairs, damage, items removed)?"},
-    {"id": "approvals_defects", "group": "client", "q": "When were extensions or outbuildings built? Any approvals, guarantees or known defects?"},
-    {"id": "energy_kit", "group": "client", "q": "Solar panels, battery, EV charger or heat pump: owned outright or under a lease or finance?"},
-    {"id": "services", "group": "client", "q": "Mains water, electricity, gas or oil; drainage to mains, septic tank or treatment plant?"},
-    {"id": "lots", "group": "client", "q": "Which lots are to be valued, on a plan, and any rights one lot needs over another?", "when": "land or lots are valued"},
-    {"id": "apr", "group": "client", "q": "Was the land farmed for 2 years before death, or owned for 7? Who farmed it?", "when": "agricultural relief is claimed"},
-    {"id": "lease", "group": "client", "q": "Full lease, any head lease, notices served and any rent arrears", "when": "the property is let commercially"}
+    {
+      "id": "client_capacity",
+      "q": "Client name and capacity, copied from the Conditions of Engagement",
+      "who": "client",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.name"
+        },
+        {
+          "from": "documents",
+          "words": "conditions of engagement|engagement|coe"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "prefill": "client.name",
+      "kit_ref": [
+        "Client name and capacity"
+      ]
+    },
+    {
+      "id": "parties",
+      "q": "Name of the deceased, or the trust, and the names of all executors or trustees",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "conditions of engagement|engagement|coe"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "probate or trust",
+      "kit_ref": [
+        "Executors' names (probate)",
+        "Deceased's name",
+        "Trust name / trustees (F)"
+      ]
+    },
+    {
+      "id": "property",
+      "q": "Property to be valued: name, address and postcode (for land with no postal address, the name and postcode to use)",
+      "who": "client",
+      "get": [
+        {
+          "from": "master",
+          "key": "job.name"
+        },
+        {
+          "from": "documents",
+          "words": "conditions of engagement|engagement|coe"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Name and postcode for land with no postal address"
+      ]
+    },
+    {
+      "id": "valuation_date",
+      "q": "Valuation date (date of death for probate), from the solicitor or client",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "conditions of engagement|engagement|coe"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Valuation date (date of death)"
+      ]
+    },
+    {
+      "id": "purpose_users",
+      "q": "Purpose of the valuation, its label, and other intended users, from the Conditions of Engagement",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "conditions of engagement|engagement|coe"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Purpose and label",
+        "Other intended users"
+      ]
+    },
+    {
+      "id": "borrower",
+      "q": "Who is the borrower, in what capacity do you instruct, and is a lender to be named as a user?",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "conditions of engagement|engagement|coe"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "loan security",
+      "kit_ref": [
+        "Borrower; capacity of instruction (loan security)"
+      ]
+    },
+    {
+      "id": "second_date",
+      "q": "Second or retrospective valuation date: in scope? Date and reason",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "conditions of engagement|engagement|coe"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "a second date is asked for",
+      "kit_ref": [
+        "Second / retrospective date and reason (E)"
+      ]
+    },
+    {
+      "id": "share",
+      "q": "Was the whole property owned, or a share? Who were the other owners?",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "conditions of engagement|engagement|coe"
+        },
+        {
+          "from": "documents",
+          "words": "title|register"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Interest; whole or share"
+      ]
+    },
+    {
+      "id": "coe_signed",
+      "q": "Date to give as Conditions of Engagement signed (back-page date, or a copy signed at inspection)",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "conditions of engagement|engagement|coe"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Date CoE signed"
+      ]
+    },
+    {
+      "id": "lots",
+      "q": "Which lots are to be valued, on a plan, and any rights one lot needs over another?",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "conditions of engagement|engagement|coe"
+        },
+        {
+          "from": "documents",
+          "words": "plan|particulars"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "land or lots are valued",
+      "kit_ref": [
+        "Lots to value and lot areas (D)",
+        "Lot rights on a split (D)"
+      ]
+    },
+    {
+      "id": "transferee",
+      "q": "Who will receive each lot? Is any buyer a trustee, beneficiary or family member?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "a trust or transfer",
+      "kit_ref": [
+        "Transferee connected to the client (F)"
+      ]
+    },
+    {
+      "id": "inspection",
+      "q": "Inspection date, weather, who attended, areas not inspected (roof voids)",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "inspection|notes"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Inspection date",
+        "Weather; inaccessible areas; roof voids"
+      ]
+    },
+    {
+      "id": "construction",
+      "q": "Construction, age, extension history and heating",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "inspection|notes"
+        },
+        {
+          "from": "documents",
+          "words": "epc"
+        },
+        {
+          "from": "public",
+          "topic": "register"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Age; extension history",
+        "Construction; heating"
+      ]
+    },
+    {
+      "id": "approvals_defects",
+      "q": "When were extensions or outbuildings built? Any approvals, guarantees or known defects?",
+      "who": "client",
+      "get": [
+        {
+          "from": "public",
+          "topic": "register"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Age; extension history"
+      ]
+    },
+    {
+      "id": "rooms",
+      "q": "Room names, floors and dimensions (m x m), with any size word",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "inspection|notes"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Room names and dimensions",
+        "Room dimensions and size words"
+      ]
+    },
+    {
+      "id": "floor_area",
+      "q": "Adopted floor area and how it was measured (IPMS 2 or room sum)",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "inspection|notes"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Adopted GIA (IPMS 2)"
+      ]
+    },
+    {
+      "id": "buildings",
+      "q": "Buildings on the plot: count, footprint, use, any business use, and planning permission for each outbuilding",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "inspection|notes"
+        },
+        {
+          "from": "public",
+          "topic": "register"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Buildings on plot: count, footprint, likely use",
+        "Outbuilding use and permission"
+      ]
+    },
+    {
+      "id": "condition",
+      "q": "Surveyor to decide: overall condition wording and any specialist recommendation (e.g. damp)",
+      "who": "surveyor",
+      "kit_ref": [
+        "Condition issues"
+      ],
+      "judgement": true
+    },
+    {
+      "id": "services",
+      "q": "Mains water, electricity, gas or oil; drainage to mains, septic tank or treatment plant, and where a septic tank discharges",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "inspection|notes"
+        },
+        {
+          "from": "documents",
+          "words": "epc"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Services; mains gas",
+        "Septic tank outfall (watercourse or soakaway)",
+        "Mains water / electricity / gas to the house"
+      ]
+    },
+    {
+      "id": "approved_size",
+      "q": "Approved dwelling floor area to quote (scaled from the approved plans)",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "approved|floor plan|plans|design and access"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "a development plot",
+      "kit_ref": [
+        "Approved dwelling size"
+      ]
+    },
+    {
+      "id": "lot_fields",
+      "q": "Lot areas, and per field: use, boundaries, drainage, access, frontage, ponds, footpaths, lines and poles, cropping history",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "inspection|notes"
+        },
+        {
+          "from": "documents",
+          "words": "plan|particulars"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "land or lots are valued",
+      "kit_ref": [
+        "Lots to value and lot areas (D)",
+        "Land use, boundaries, drainage works (B)",
+        "Overhead lines, poles, wayleaves (B)",
+        "Field-by-field features, frontage, cropping history"
+      ]
+    },
+    {
+      "id": "land_designations",
+      "q": "Land designations: agricultural land grade, NVZ, water-quality priority area, SSSI impact zone",
+      "who": "office",
+      "get": [],
+      "when": "land is valued",
+      "kit_ref": [
+        "ALC grade (B)",
+        "NVZ (B)",
+        "MAGIC land designations (water-quality priority area, CSF, climate change vulnerability, SSSI IRZ)"
+      ]
+    },
+    {
+      "id": "situation",
+      "q": "Situation: distances to towns, stations and amenities, schools, and rail services",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "public",
+          "topic": "road_distance"
+        }
+      ],
+      "kit_ref": [
+        "Situation: distances, amenities, schools",
+        "Rail services and times (C8)"
+      ]
+    },
+    {
+      "id": "ward",
+      "q": "Ward and parish the property is in",
+      "who": "office",
+      "get": [
+        {
+          "from": "public",
+          "topic": "admin"
+        }
+      ],
+      "kit_ref": [
+        "Ward"
+      ]
+    },
+    {
+      "id": "parish_population",
+      "q": "Parish or village population (Census 2021)",
+      "who": "office",
+      "get": [],
+      "kit_ref": [
+        "Parish population"
+      ]
+    },
+    {
+      "id": "title",
+      "q": "Title: registered or not, proprietors, restrictions, covenants and charges",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "title|register|official copy"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Proprietors, restrictions, covenants, charges",
+        "Registered or unregistered"
+      ]
+    },
+    {
+      "id": "unregistered_claim",
+      "q": "For an unregistered part: date official copies were obtained and any evidence for the claim (e.g. ownership certificate on a planning application)",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "title|application"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "part is unregistered",
+      "kit_ref": [
+        "Evidence for a claim to an unregistered part"
+      ]
+    },
+    {
+      "id": "occupation",
+      "q": "Was the property let or occupied by anyone at the valuation date? Any tenancy, licence or grazing, and any change to a let tenancy since 1 May 2026?",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "tenancy|lease|licence"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Tenancies / occupation",
+        "Let dwelling status (C8)"
+      ]
+    },
+    {
+      "id": "grant_schemes",
+      "q": "Any SFI or Countryside Stewardship agreement on the land?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "land is valued",
+      "kit_ref": [
+        "Grant schemes (SFI/CS) (B)"
+      ]
+    },
+    {
+      "id": "lease",
+      "q": "Full lease, any head lease, notices served and any arrears",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "lease"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "the property is let commercially",
+      "kit_ref": [
+        "Lease terms (C)"
+      ]
+    },
+    {
+      "id": "tenant_covenant",
+      "q": "Surveyor to decide: tenant covenant (strong, reasonable or weak) and any guarantor",
+      "who": "surveyor",
+      "judgement": true,
+      "when": "the property is let commercially",
+      "kit_ref": [
+        "Tenant covenant (C)"
+      ]
+    },
+    {
+      "id": "vat",
+      "q": "VAT: any option to tax? State exclusive of VAT, TOGC assumed?",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "lease"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "the property is let commercially",
+      "kit_ref": [
+        "VAT / option to tax (C)"
+      ]
+    },
+    {
+      "id": "designations",
+      "q": "Listed building, conservation area, National Park or Landscape, radon band, Tree Preservation Orders",
+      "who": "office",
+      "get": [],
+      "kit_ref": [
+        "Listed / NHLE",
+        "National Park / National Landscape / conservation area",
+        "Radon band",
+        "Tree Preservation Orders; Article 4 Directions"
+      ]
+    },
+    {
+      "id": "coal_article4",
+      "q": "Coal mining area, and any Article 4 Direction",
+      "who": "office",
+      "get": [
+        {
+          "from": "public",
+          "topic": "coal"
+        },
+        {
+          "from": "public",
+          "topic": "article4"
+        }
+      ],
+      "kit_ref": [
+        "Tree Preservation Orders; Article 4 Directions",
+        "Coal mining"
+      ]
+    },
+    {
+      "id": "flood_risk",
+      "q": "Flood zone and long-term flood risk (rivers, sea and surface water) over the whole plot, and where the highest surface water band falls",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "public",
+          "topic": "flood"
+        }
+      ],
+      "kit_ref": [
+        "Flood Zone (incl. strips on ditches)",
+        "Long-term flood risk: rivers/sea and surface water over the whole plot",
+        "Surface water: where the highest band falls"
+      ]
+    },
+    {
+      "id": "epc",
+      "q": "EPC rating and floor area",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "epc|energy"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "EPC rating and floor area"
+      ]
+    },
+    {
+      "id": "planning_history",
+      "q": "Planning history of the property back to the oldest application, any decision, and any CIL liability or self-build exemption",
+      "who": "client",
+      "get": [
+        {
+          "from": "public",
+          "topic": "register"
+        },
+        {
+          "from": "documents",
+          "words": "decision|notice|cil"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Planning decision (granted/refused)",
+        "Planning history (all applications, back to the oldest)",
+        "CIL liability / self-build exemption"
+      ]
+    },
+    {
+      "id": "planning_policy",
+      "q": "Settlement boundary and Local Plan policies (adopted or emerging), nearby decisions relied on for planning hope, and any conversion, Class Q or Class R prospect",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "decision|notice"
+        },
+        {
+          "from": "public",
+          "topic": "register"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Settlement boundary / policies",
+        "Local Plan adopted / emerging",
+        "Nearby planning decisions (planning hope)"
+      ]
+    },
+    {
+      "id": "council_tax",
+      "q": "Council tax band, if known",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Council tax band"
+      ]
+    },
+    {
+      "id": "rates",
+      "q": "Business rates rateable value",
+      "who": "client",
+      "get": [],
+      "when": "a business or commercial part",
+      "kit_ref": [
+        "Business rates RV (B, C)"
+      ]
+    },
+    {
+      "id": "highway",
+      "q": "Adopted highway extent, road number and class at the access",
+      "who": "office",
+      "get": [
+        {
+          "from": "public",
+          "topic": "road_class"
+        }
+      ],
+      "kit_ref": [
+        "Adopted highway extent, road number, NSG ref"
+      ]
+    },
+    {
+      "id": "rights_of_way",
+      "q": "Public rights of way crossing the access or the land",
+      "who": "office",
+      "get": [
+        {
+          "from": "public",
+          "topic": "prow"
+        }
+      ],
+      "kit_ref": [
+        "Public rights of way crossing the access"
+      ]
+    },
+    {
+      "id": "comparables",
+      "q": "Surveyor to decide: comparables chosen (current, historic, plot or land, commercial, yield evidence): address, date, size and price for each",
+      "who": "surveyor",
+      "judgement": true,
+      "kit_ref": [
+        "Residential comparables (current)",
+        "Historic comparables (pre-2000, E)",
+        "Plot, barn and land comparables (B, D)",
+        "Commercial comparables (C)",
+        "Investment yield evidence (C)"
+      ]
+    },
+    {
+      "id": "market_outlook",
+      "q": "Economic and housing market outlook to quote (Bank of England, RICS survey, HMRC transactions), as at the valuation date",
+      "who": "surveyor",
+      "get": [],
+      "kit_ref": [
+        "Economic outlook",
+        "Residential market outlook",
+        "Market statements for a retrospective date"
+      ]
+    },
+    {
+      "id": "marketability",
+      "q": "Surveyor to decide: marketability and market conditions at the valuation date",
+      "who": "surveyor",
+      "judgement": true,
+      "kit_ref": [
+        "Marketability view"
+      ]
+    },
+    {
+      "id": "fees_proportion",
+      "q": "Surveyor to decide: proportion of fees line (default under 5%)",
+      "who": "surveyor",
+      "judgement": true,
+      "kit_ref": [
+        "Proportion of fees"
+      ]
+    },
+    {
+      "id": "investigations",
+      "q": "Paid tools used for the Investigations line",
+      "who": "surveyor",
+      "get": [],
+      "kit_ref": [
+        "Paid tools used (Investigations line)"
+      ]
+    },
+    {
+      "id": "value",
+      "q": "Surveyor to decide: market value figure(s)",
+      "who": "surveyor",
+      "judgement": true,
+      "kit_ref": [
+        "Value(s), MVU conclusion"
+      ]
+    },
+    {
+      "id": "loan_security",
+      "q": "Surveyor to decide: suitable as loan security, and conditions to state",
+      "who": "surveyor",
+      "judgement": true,
+      "when": "loan security",
+      "kit_ref": [
+        "Suitability as loan security and conditions"
+      ]
+    },
+    {
+      "id": "apr",
+      "q": "Was the land farmed for 2 years before death, or owned for 7? Who farmed it?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "agricultural relief is claimed",
+      "kit_ref": [
+        "APR eligibility (s.115(2) agricultural property; s.117 occupation 2 yrs / ownership 7 yrs)"
+      ]
+    },
+    {
+      "id": "energy_kit",
+      "q": "Solar panels, battery, EV charger or heat pump: owned outright or under a lease or finance?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Solar PV / battery / EV charger ownership"
+      ]
+    },
+    {
+      "id": "changes",
+      "q": "Any changes between the valuation date and today (repairs, damage, items removed)?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": []
+    }
   ],
   "photos": [
-    {"id": "front", "area": "Main building", "shot": "Front elevation", "why": "Report cover and description"},
-    {"id": "rear", "area": "Main building", "shot": "Rear elevation", "why": "Description and extensions"},
-    {"id": "side_street", "area": "Setting", "shot": "Side elevations and the street scene", "why": "Situation and neighbours"},
-    {"id": "roof", "area": "Main building", "shot": "Roof, chimneys and gutters from ground level", "why": "Condition"},
-    {"id": "reception", "area": "Inside", "shot": "Each reception room", "why": "Accommodation and finishes"},
-    {"id": "kitchen", "area": "Inside", "shot": "Kitchen", "why": "Finishes and condition"},
-    {"id": "bedrooms", "area": "Inside", "shot": "Each bedroom", "why": "Accommodation"},
-    {"id": "bathroom", "area": "Inside", "shot": "Bathroom and shower room", "why": "Finishes and condition"},
-    {"id": "heating_services", "area": "Services", "shot": "Boiler, oil tank, meters, septic tank or treatment plant", "why": "Services"},
-    {"id": "energy_kit", "area": "Services", "shot": "Solar panels, battery, EV charger or heat pump", "why": "Ownership check"},
-    {"id": "outbuildings", "area": "Each outbuilding", "shot": "Outside and inside of each building", "why": "Use, construction and condition"},
-    {"id": "grounds", "area": "Grounds", "shot": "Garden, parking and boundaries", "why": "Plot description"},
-    {"id": "land", "area": "Land", "shot": "Each field, with frontage, ponds and watercourses", "why": "Land description"},
-    {"id": "lines_access", "area": "Land and entrance", "shot": "Access, overhead lines and poles", "why": "Access and wayleaves"},
-    {"id": "defects", "area": "Any", "shot": "Defects seen: damp, cracks, rot, roof damage", "why": "Condition section"}
+    {
+      "id": "front",
+      "area": "Main building",
+      "shot": "Front elevation",
+      "why": "Report cover and description"
+    },
+    {
+      "id": "rear",
+      "area": "Main building",
+      "shot": "Rear elevation",
+      "why": "Description and extensions"
+    },
+    {
+      "id": "side_street",
+      "area": "Setting",
+      "shot": "Side elevations and the street scene",
+      "why": "Situation and neighbours"
+    },
+    {
+      "id": "roof",
+      "area": "Main building",
+      "shot": "Roof, chimneys and gutters from ground level",
+      "why": "Condition"
+    },
+    {
+      "id": "reception",
+      "area": "Inside",
+      "shot": "Each reception room",
+      "why": "Accommodation and finishes"
+    },
+    {
+      "id": "kitchen",
+      "area": "Inside",
+      "shot": "Kitchen",
+      "why": "Finishes and condition"
+    },
+    {
+      "id": "bedrooms",
+      "area": "Inside",
+      "shot": "Each bedroom",
+      "why": "Accommodation"
+    },
+    {
+      "id": "bathroom",
+      "area": "Inside",
+      "shot": "Bathroom and shower room",
+      "why": "Finishes and condition"
+    },
+    {
+      "id": "heating_services",
+      "area": "Services",
+      "shot": "Boiler, oil tank, meters, septic tank or treatment plant",
+      "why": "Services"
+    },
+    {
+      "id": "energy_kit",
+      "area": "Services",
+      "shot": "Solar panels, battery, EV charger or heat pump",
+      "why": "Ownership check"
+    },
+    {
+      "id": "outbuildings",
+      "area": "Each outbuilding",
+      "shot": "Outside and inside of each building",
+      "why": "Use, construction and condition"
+    },
+    {
+      "id": "grounds",
+      "area": "Grounds",
+      "shot": "Garden, parking and boundaries",
+      "why": "Plot description"
+    },
+    {
+      "id": "land",
+      "area": "Land",
+      "shot": "Each field, with frontage, ponds and watercourses",
+      "why": "Land description"
+    },
+    {
+      "id": "lines_access",
+      "area": "Land and entrance",
+      "shot": "Access, overhead lines and poles",
+      "why": "Access and wayleaves"
+    },
+    {
+      "id": "defects",
+      "area": "Any",
+      "shot": "Defects seen: damp, cracks, rot, roof damage",
+      "why": "Condition section"
+    }
   ]
 }

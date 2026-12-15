@@ -3,161 +3,739 @@
   "report": "Class Q Prior Approval (Barn to Dwelling)",
   "questions": [
     {
+      "id": "applicant",
+      "who": "client",
+      "q": "Who should be named as applicant(s)? Are there other owners on the deeds?",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.name"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "instruction|terms|advice letter"
+        }
+      ],
+      "prefill": "client.name",
+      "kit_ref": [
+        "Applicant name(s)"
+      ]
+    },
+    {
       "id": "owners",
-      "group": "agent",
-      "q": "Registered owners, title number and charges on the title (from the title register in the job folder)",
-      "prefill": "client.name"
+      "who": "client",
+      "q": "Registered owners, title number and charges on the title (easements, pipelines, restrictions)",
+      "get": [
+        {
+          "from": "documents",
+          "words": "title|register|deeds"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Registered owners, title no., charges (easements, pipelines, restrictions)"
+      ]
+    },
+    {
+      "id": "acquired",
+      "who": "client",
+      "q": "If a developer bought the buildings: when, from whom, did farmland go with them, and has anything other than farming used the buildings or yard since?",
+      "get": [
+        {
+          "from": "documents",
+          "words": "transfer|title"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "If the client bought the buildings",
+      "kit_ref": [
+        "Date a developer client acquired the buildings",
+        "Any non-agricultural use since leaving the unit (Q.1(b)(iii))"
+      ]
+    },
+    {
+      "id": "agreements",
+      "who": "client",
+      "q": "Any tenancy, licence, grazing or lease over the buildings, yard or land (including clubs or other businesses)? Did any end in the last year?",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.tenure"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "lease|tenancy|licence|title"
+        }
+      ],
+      "kit_ref": [
+        "Tenancy, licence, grazing agreement; any termination in last year",
+        "Leases or licences of land or yard to other businesses"
+      ]
     },
     {
       "id": "address",
-      "group": "agent",
-      "q": "Building address and postcode (looked up at the building, not a neighbour's)",
-      "prefill": "client.postcode"
+      "who": "client",
+      "q": "Postal address and postcode of the building itself (as on post and bills, not a neighbour's)",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.postcode"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "title|plan|drawing"
+        }
+      ],
+      "prefill": "client.postcode",
+      "kit_ref": [
+        "Site postcode"
+      ]
     },
     {
-      "id": "history",
-      "group": "agent",
-      "q": "Planning history of the site and neighbours: conditions on the barn's own permission, earlier refusal reasons, and the council's levy (CIL) status"
-    },
-    {
-      "id": "part6_notices",
-      "group": "agent",
-      "q": "Farm buildings notified as permitted development on the unit since 20 March 2013, searched under every address on the farm"
-    },
-    {
-      "id": "hazards",
-      "group": "agent",
-      "q": "Pipeline or HSE hazard zone (title deeds of grant, council map) and military explosives area: result and date checked"
-    },
-    {
-      "id": "designations",
-      "group": "agent",
-      "q": "Conservation area, National Landscape, National Park, listed building, SSSI and its impact risk zone at the building"
-    },
-    {
-      "id": "flood",
-      "group": "agent",
-      "q": "Flood zone and surface water risk band at the building, with date read"
+      "id": "position",
+      "who": "surveyor",
+      "q": "Where is the building: grid reference, and its position against the farmhouse and the lane (from the drawings or base map)",
+      "get": [
+        {
+          "from": "documents",
+          "words": "site plan|block plan|location plan|base map|drawing"
+        }
+      ],
+      "kit_ref": [
+        "Site address and position",
+        "Grid reference",
+        "Positions and bearings (barn vs farmhouse, side of lane)"
+      ]
     },
     {
       "id": "road",
-      "group": "agent",
-      "q": "Access road name, classification and number"
-    },
-    {
-      "id": "limb",
-      "group": "office",
-      "q": "Surveyor to decide: is the building still part of the farm unit, or a former farm building? On what evidence?"
-    },
-    {
-      "id": "dwellings",
-      "group": "office",
-      "q": "Number of buildings and dwellings, existing and resulting floor area (GIA) of each, and total against the cap"
-    },
-    {
-      "id": "footprint",
-      "group": "office",
-      "q": "Footprint and garden (curtilage) area of each building in m² (garden must not exceed footprint)"
-    },
-    {
-      "id": "rear_extension",
-      "group": "office",
-      "q": "Is the rear extension allowance used? If so: depth, storeys, eaves and ridge, and the date of the hard surface"
-    },
-    {
-      "id": "works",
-      "group": "office",
-      "q": "Works per building as on the drawings: roof kept or replaced, new or existing openings, cladding, services, any demolition. Asbestos in roof or cladding?"
-    },
-    {
-      "id": "materials",
-      "group": "office",
-      "q": "Roof and wall materials as they stand now, and proposed windows, doors and rainwater goods"
-    },
-    {
-      "id": "structure",
-      "group": "office",
-      "q": "Structural inspection (date, findings) or engineer's report per building"
-    },
-    {
-      "id": "upper_floor",
-      "group": "office",
-      "q": "Existing upper floor or mezzanine: when built, under which permission, headroom and stair",
-      "when": "If the scheme uses an existing upper floor"
+      "who": "surveyor",
+      "q": "Access road name, classification and number",
+      "get": [
+        {
+          "from": "public",
+          "topic": "road_class"
+        }
+      ],
+      "kit_ref": [
+        "Access road name, classification, number"
+      ]
     },
     {
       "id": "access_parking",
-      "group": "office",
-      "q": "Access: adopted road or not, visibility splays, parking spaces per dwelling and turning"
+      "who": "surveyor",
+      "q": "Access: adopted road or not, visibility splays, parking spaces per dwelling and turning",
+      "get": [
+        {
+          "from": "documents",
+          "words": "proposed site plan|site plan"
+        }
+      ],
+      "kit_ref": [
+        "Access adopted status, visibility splays",
+        "Parking spaces per dwelling, turning"
+      ]
     },
     {
-      "id": "surveys",
-      "group": "office",
-      "q": "Surveyor to decide: commission a contamination desk study, bat survey or historic building record?"
+      "id": "council_address",
+      "who": "office",
+      "q": "Council's postal address for the letter",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Council postal address (short letter form)"
+      ]
     },
     {
-      "id": "noise_siting",
-      "group": "office",
-      "q": "Surveyor to decide: noise and siting argument where livestock, slurry or silage are nearby"
+      "id": "hazards",
+      "who": "surveyor",
+      "q": "Pipeline or HSE hazard zone: any pipeline deed of grant on the title, any HSE zone named in nearby officer reports, and how it was checked",
+      "get": [
+        {
+          "from": "documents",
+          "words": "title|deed of grant|pipeline"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Safety hazard area (HSE pipeline or installation zone)"
+      ]
     },
     {
-      "id": "foul_drainage",
-      "group": "office",
-      "q": "Foul drainage solution"
+      "id": "mod_area",
+      "who": "surveyor",
+      "q": "Military explosives storage area: result and date checked",
+      "get": [
+        {
+          "from": "public",
+          "topic": "mod"
+        }
+      ],
+      "kit_ref": [
+        "Military explosives storage area"
+      ]
     },
     {
-      "id": "pre_app",
-      "group": "office",
-      "q": "Was pre-application advice sought, and what did it say? Long report or short letter to the council?"
+      "id": "designations",
+      "who": "surveyor",
+      "q": "Conservation area, National Landscape, National Park, World Heritage Site, listed building or scheduled monument, SSSI and its impact risk zone at the building",
+      "get": [],
+      "kit_ref": [
+        "SSSI, SSSI impact zone",
+        "Article 2(3) land (conservation area, National Landscape, National Park, WHS)",
+        "Listed building / scheduled monument",
+        "SSSI Impact Risk Zone at the point (does a new rural dwelling trigger NE consultation?)"
+      ]
+    },
+    {
+      "id": "flood",
+      "who": "surveyor",
+      "q": "Flood zone and surface water risk band at the building, with date read",
+      "get": [
+        {
+          "from": "public",
+          "topic": "flood"
+        }
+      ],
+      "kit_ref": [
+        "Flood zone",
+        "Surface-water risk band"
+      ]
+    },
+    {
+      "id": "barn_permission",
+      "who": "surveyor",
+      "q": "Conditions on the barn's own planning permission (decision notice and officer report)",
+      "get": [
+        {
+          "from": "public",
+          "topic": "register"
+        },
+        {
+          "from": "documents",
+          "words": "decision notice|permission|officer report"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "If the barn has its own planning permission",
+      "kit_ref": [
+        "Conditions on the barn's own permission"
+      ]
     },
     {
       "id": "barn_conditions",
-      "group": "office",
+      "who": "surveyor",
+      "judgement": true,
       "q": "Surveyor to decide: how we deal with conditions on the barn's own permission (proceed, apply to vary first, or ask the council)",
       "when": "If the barn has its own planning permission"
     },
     {
-      "id": "fra",
-      "group": "office",
-      "q": "Flood risk assessment author and recommendations (floor level, resilience, warning plan). Will the client accept those conditions?",
-      "when": "Flood Zone 2 or 3 only"
+      "id": "upper_floor",
+      "who": "surveyor",
+      "q": "Existing upper floor or mezzanine: when built, under which permission, headroom and stair",
+      "get": [
+        {
+          "from": "public",
+          "topic": "register"
+        },
+        {
+          "from": "documents",
+          "words": "approved plan|existing plan"
+        }
+      ],
+      "when": "If the scheme uses an existing upper floor",
+      "kit_ref": [
+        "Existing upper floor / mezzanine: date, lawfulness, headroom, stair"
+      ]
     },
     {
-      "id": "refusals",
-      "group": "office",
-      "q": "Surveyor to decide: how the plans answer each earlier refusal reason",
-      "when": "Resubmissions only"
+      "id": "history",
+      "who": "surveyor",
+      "q": "Planning history of the site and neighbours, with earlier refusal reasons and the figures they cited",
+      "get": [
+        {
+          "from": "public",
+          "topic": "register"
+        },
+        {
+          "from": "documents",
+          "words": "decision notice|refusal|officer report"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Planning history (site and neighbours)",
+        "Earlier refusal reasons and figures"
+      ]
     },
     {
-      "id": "use_2023",
-      "group": "client",
-      "q": "What was each building (and each part) used for on 24 July 2023? Any horses, dogs or non-farm items? Dated photos? Will you, or the former farmer, sign a statement?"
+      "id": "own_statements",
+      "who": "client",
+      "q": "Has any earlier application, letter or advert described the building as used for something else (timber, storage, workshop)? When did that use stop?",
+      "get": [
+        {
+          "from": "public",
+          "topic": "register"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Earlier own-statements on building use (old applications, letters)"
+      ]
     },
     {
-      "id": "first_farmed",
-      "group": "client",
-      "q": "When did the land first become a farmed unit, who had it before, and how has it been farmed since March 2013?"
+      "id": "cil",
+      "who": "surveyor",
+      "q": "The council's CIL (levy) status for a new dwelling",
+      "get": [],
+      "kit_ref": [
+        "CIL liability",
+        "CIL status"
+      ]
     },
     {
-      "id": "farm",
-      "group": "client",
-      "q": "Farm area, enterprises and stock numbers; future of the farm and of any livestock, slurry or silage near the barns",
-      "prefill": "client.enterprise"
-    },
-    {
-      "id": "agreements",
-      "group": "client",
-      "q": "Any tenancy, licence, grazing or lease over the buildings, yard or land (including clubs or other businesses)? Did any end in the last year?"
+      "id": "part6_notices",
+      "who": "client",
+      "q": "Which addresses make up the farm unit, and were any farm buildings notified to the council as permitted development under any of them since 20 March 2013 (or in the last 10 years)?",
+      "get": [
+        {
+          "from": "public",
+          "topic": "register"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Part 6 A(a)/B(a) works in last 10 years",
+        "Addresses within the farm unit; Part 6 notifications under them"
+      ]
     },
     {
       "id": "recent_buildings",
-      "group": "client",
-      "q": "Any buildings, tracks or hardstandings put up in the last 10 years, under any farm address, and were they full permission or permitted development?"
+      "who": "client",
+      "q": "Any buildings, tracks or hardstandings put up in the last 10 years, under any farm address, and were they full permission or permitted development?",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Part 6 A(a)/B(a) works in last 10 years"
+      ]
+    },
+    {
+      "id": "pre_app",
+      "who": "surveyor",
+      "q": "Was pre-application advice sought, and what did it say? Long report or short letter to the council?",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "pre-app|pre-application"
+        }
+      ],
+      "kit_ref": [
+        "Pre-application advice sought"
+      ]
+    },
+    {
+      "id": "submission",
+      "who": "office",
+      "q": "Planned submission date (sets which Class Q law and NPPF version apply)",
+      "get": [
+        {
+          "from": "master",
+          "key": "job.deadline"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "NPPF version for W(10)(b)",
+        "Law in force (Class Q version)"
+      ]
+    },
+    {
+      "id": "first_farmed",
+      "who": "client",
+      "q": "When did the land first become a farmed unit, who had it before, and how has it been farmed since March 2013?",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "public",
+          "topic": "register"
+        }
+      ],
+      "kit_ref": [
+        "EAU on or before 20 Mar 2013 / 10 years"
+      ]
+    },
+    {
+      "id": "use_2023",
+      "who": "client",
+      "q": "What was each building (and each part) used for on 24 July 2023? Any horses, dogs or non-farm items? Dated photos? Will you, or the former farmer, sign a statement?",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Use of each building and each part on 24 Jul 2023 (farm store vs leisure stables, kennels, livery)",
+        "Any non-agricultural use since leaving the unit (Q.1(b)(iii))"
+      ]
+    },
+    {
+      "id": "limb",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Surveyor to decide: is the building still part of the farm unit, or a former farm building? On what evidence?"
+    },
+    {
+      "id": "farm",
+      "who": "client",
+      "q": "Farm area (owned and rented), enterprises and stock numbers. Who farms it, and on what basis?",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.enterprise"
+        },
+        {
+          "from": "master",
+          "key": "client.livestock"
+        },
+        {
+          "from": "master",
+          "key": "client.land_area"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "prefill": "client.enterprise",
+      "kit_ref": [
+        "Enterprise, stock, holding size"
+      ]
+    },
+    {
+      "id": "farm_future",
+      "who": "client",
+      "q": "Future of the farm, and any livestock, slurry or silage near the barns",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "site plan|base map"
+        }
+      ],
+      "kit_ref": [
+        "Nearby livestock, slurry, silage"
+      ]
+    },
+    {
+      "id": "scheme",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Surveyor to decide: the intended scheme: number of dwellings, rear extension or not, and the fallback plan",
+      "kit_ref": [
+        "Surveyor's intended scheme (Q(b), dwelling count, fallback plan)"
+      ]
+    },
+    {
+      "id": "dwellings",
+      "who": "surveyor",
+      "q": "Number of buildings and dwellings, resulting floor area (GIA, all floors) of each, and the total against the cap",
+      "get": [
+        {
+          "from": "documents",
+          "words": "proposed floor plan|floor plan|site plan"
+        }
+      ],
+      "kit_ref": [
+        "Number of buildings in the scheme",
+        "Number of dwellings, GIA each, total GIA vs 1,000 m²",
+        "Resulting floor space per dwelling and total for larger dwellings (pre-May-2024 (ba), (d)(i))"
+      ]
+    },
+    {
+      "id": "existing_gia",
+      "who": "surveyor",
+      "q": "Existing floor area (GIA) of each building, and which dwelling each becomes",
+      "get": [
+        {
+          "from": "documents",
+          "words": "existing plan|measured survey|existing floor plan"
+        }
+      ],
+      "kit_ref": [
+        "Existing floor space (GIA) per building and which dwelling it becomes (pre-May-2024 law: existing floor space to larger dwellings max 465 m²)"
+      ]
+    },
+    {
+      "id": "footprint",
+      "who": "surveyor",
+      "q": "Footprint and garden (curtilage) area of each building in m² (garden must not exceed footprint)",
+      "get": [
+        {
+          "from": "documents",
+          "words": "proposed site plan|site plan"
+        }
+      ],
+      "kit_ref": [
+        "Footprint and curtilage per building"
+      ]
+    },
+    {
+      "id": "rear_extension",
+      "who": "surveyor",
+      "q": "Is the rear extension allowance used? If so: depth, storeys, eaves and ridge, and the date of the hard surface",
+      "get": [
+        {
+          "from": "documents",
+          "words": "proposed elevation|proposed plan|advice letter"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Q(b) extension used or not; Q.1(i) limits; hard-surface date"
+      ]
+    },
+    {
+      "id": "rooms",
+      "who": "surveyor",
+      "q": "Per dwelling: bedrooms, room sizes against the space standard, and glazing to each habitable room",
+      "get": [
+        {
+          "from": "documents",
+          "words": "proposed floor plan|elevation"
+        }
+      ],
+      "kit_ref": [
+        "Rooms, space standard, glazing per habitable room"
+      ]
+    },
+    {
+      "id": "materials",
+      "who": "surveyor",
+      "q": "Roof and wall materials as they stand now, and proposed windows, doors and rainwater goods",
+      "get": [
+        {
+          "from": "documents",
+          "words": "elevation|application form"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Materials now (roof, walls)",
+        "Materials proposed (windows, doors, rainwater goods)"
+      ]
+    },
+    {
+      "id": "refusals",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Surveyor to decide: how the plans answer each earlier refusal reason",
+      "when": "Resubmissions only",
+      "kit_ref": [
+        "Response to each earlier refusal reason"
+      ]
+    },
+    {
+      "id": "works",
+      "who": "surveyor",
+      "q": "Works per building as on the drawings: roof kept or replaced, new or existing openings, cladding, services, any demolition. Asbestos in roof or cladding, and is a survey commissioned?",
+      "get": [
+        {
+          "from": "documents",
+          "words": "proposed elevation|floor plan|drawing|asbestos"
+        }
+      ],
+      "kit_ref": [
+        "Building operations per building (roof kept/replaced, new openings, walls, services, partial demolition)",
+        "Asbestos in roof or cladding; survey commissioned"
+      ]
+    },
+    {
+      "id": "structure",
+      "who": "surveyor",
+      "q": "Structural inspection (date, findings) or engineer's report conclusions per building",
+      "get": [
+        {
+          "from": "documents",
+          "words": "structural|engineer"
+        }
+      ],
+      "kit_ref": [
+        "Structural condition",
+        "Structural report conclusions"
+      ]
     },
     {
       "id": "services",
-      "group": "client",
-      "q": "Services (water, electricity, gas, sewer), where yard drains go, and any fuel tanks, chemical stores, burial pits or asbestos near the buildings"
+      "who": "client",
+      "q": "Services (water, electricity, gas, sewer), where yard drains go, and any fuel tanks, chemical stores, burial pits or asbestos near the buildings",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "application form|desk study"
+        }
+      ],
+      "kit_ref": [
+        "Contamination history (fuel, chemicals, asbestos, burial pits)",
+        "Services (water, power, foul drainage)"
+      ]
+    },
+    {
+      "id": "foul_drainage",
+      "who": "surveyor",
+      "q": "Foul drainage solution",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "drainage"
+        }
+      ],
+      "kit_ref": [
+        "Services (water, power, foul drainage)"
+      ]
+    },
+    {
+      "id": "ecology",
+      "who": "surveyor",
+      "q": "Bat, bird or newt findings (PEA or bat report), or earlier consultee letters on the register",
+      "get": [
+        {
+          "from": "documents",
+          "words": "bat|ecology|PEA|PRA"
+        },
+        {
+          "from": "public",
+          "topic": "register"
+        }
+      ],
+      "kit_ref": [
+        "Bats, birds, newts"
+      ]
+    },
+    {
+      "id": "heritage_record",
+      "who": "surveyor",
+      "q": "Surveyor to decide: is historic building recording likely (county archaeology replies on nearby barn conversions)?",
+      "kit_ref": [
+        "Historic building recording likely"
+      ],
+      "judgement": true
+    },
+    {
+      "id": "surveys",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Surveyor to decide: commission a contamination desk study, bat survey or historic building record?"
+    },
+    {
+      "id": "noise_siting",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Surveyor to decide: noise and siting argument where livestock, slurry or silage are nearby"
+    },
+    {
+      "id": "photos",
+      "who": "surveyor",
+      "q": "Date the photographs were taken, and which show the scheme buildings for the appendix",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Photograph date",
+        "Which photographs show the scheme buildings (appendix)"
+      ]
+    },
+    {
+      "id": "fra",
+      "who": "surveyor",
+      "q": "What does the flood risk assessment say: author, floor level, resilience and warning plan?",
+      "get": [
+        {
+          "from": "documents",
+          "words": "flood risk assessment|FRA"
+        },
+        {
+          "from": "public",
+          "topic": "register"
+        }
+      ],
+      "when": "Flood Zone 2 or 3 only",
+      "kit_ref": [
+        "FRA recommendations (FFL m AOD, resilience, warning/evacuation)"
+      ]
+    },
+    {
+      "id": "fra_accept",
+      "q": "Will the client accept the flood risk assessment's conditions (floor level, resilience, warning plan)?",
+      "who": "client",
+      "get": []
+    },
+    {
+      "id": "recreation",
+      "who": "surveyor",
+      "q": "Local plan recreational-disturbance policy near a coastal SPA or Ramsar site (home owners' pack, contribution)",
+      "get": [],
+      "when": "Near a coastal SPA or Ramsar site",
+      "kit_ref": [
+        "Local plan recreational-disturbance policy (home owners' pack, contribution) near coastal SPA/Ramsar"
+      ]
+    },
+    {
+      "id": "app_fee",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Surveyor to decide: planning application fee for the form (it does not go in the report)",
+      "kit_ref": [
+        "Fee"
+      ]
     }
   ],
   "photos": [

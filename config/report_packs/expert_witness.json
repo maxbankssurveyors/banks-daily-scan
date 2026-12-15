@@ -4,179 +4,525 @@
   "questions": [
     {
       "id": "instructions",
-      "group": "agent",
-      "q": "Letter of instruction and court order on file: final or draft, single joint expert or one party's expert, court loss claim or matrimonial valuation"
+      "who": "client",
+      "q": "Letter of instruction and court order: final or draft, date and references, the solicitor handling it, single joint expert or one party's expert, and court loss claim (A) or matrimonial valuation (B)",
+      "get": [
+        {
+          "from": "documents",
+          "words": "instruction|order|terms of engagement"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Report variant (A or B)",
+        "Proceedings issued; directions on experts; SJE or party",
+        "Instruction letter: date, refs, fee earner, operative wording, DRAFT or final"
+      ]
     },
     {
       "id": "case",
-      "group": "agent",
+      "who": "client",
       "q": "Court, claim number and the parties' names and roles as pleaded",
-      "prefill": "card.whos_who"
+      "get": [
+        {
+          "from": "master",
+          "key": "card.whos_who"
+        },
+        {
+          "from": "documents",
+          "words": "claim form|order"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Loss claims only",
+      "prefill": "card.whos_who",
+      "kit_ref": [
+        "Court, claim no., parties as pleaded"
+      ]
+    },
+    {
+      "id": "scope",
+      "who": "client",
+      "q": "Solicitor: please confirm the scope in writing (heads of loss, period, any method), and has the other side served expert evidence?",
+      "get": [
+        {
+          "from": "documents",
+          "words": "instruction"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Loss claims only",
+      "kit_ref": [
+        "Scope, heads of loss, loss period"
+      ]
     },
     {
       "id": "documents",
-      "group": "agent",
-      "q": "Documents the letter lists against those received, and other experts' reports (author, discipline, date)"
-    },
-    {
-      "id": "title",
-      "group": "agent",
-      "q": "Title numbers, proprietors (do they match the parties?), how titles adjoin, and covenants",
-      "prefill": "client.address"
-    },
-    {
-      "id": "planning",
-      "group": "agent",
-      "q": "Planning history from the council register, with outcomes"
-    },
-    {
-      "id": "property_data",
-      "group": "agent",
-      "q": "Council tax band, energy certificate (EPC), radon band, flood zone, farmland grade and protected designations",
-      "when": "Matrimonial valuations only"
-    },
-    {
-      "id": "rainfall",
-      "group": "agent",
-      "q": "Rainfall for the loss period from published hydrological summaries",
-      "when": "Loss claims only"
-    },
-    {
-      "id": "expert_block",
-      "group": "office",
-      "q": "Name block as signed, dated CV, conflict check and report date"
-    },
-    {
-      "id": "inspection",
-      "group": "office",
-      "q": "Inspection date, who attended, weather, areas inspected and not inspected, who measured"
+      "who": "client",
+      "q": "Documents the letter lists against those received, and other experts' reports (author, firm, reference, date, discipline)",
+      "get": [
+        {
+          "from": "documents",
+          "words": "instruction|expert report|report"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Documents said to be enclosed",
+        "Other experts' reports (author, firm, ref, date, discipline)"
+      ]
     },
     {
       "id": "doc_reliance",
-      "group": "office",
-      "q": "Surveyor to decide: which documents are relied on, reviewed only or excluded, and the range of opinion to summarise"
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Surveyor to decide: which documents are relied on, reviewed only or excluded, and the range of opinion to summarise",
+      "kit_ref": [
+        "Relevance of each document (relied / reviewed only / excluded)"
+      ]
     },
     {
-      "id": "area",
-      "group": "office",
-      "q": "Area affected: your measurement and method, or whose estimate you adopt",
-      "when": "Loss claims only"
+      "id": "engagement",
+      "who": "client",
+      "q": "Who is the client and who else will use the report? Please send the signed terms",
+      "get": [
+        {
+          "from": "documents",
+          "words": "terms|engagement"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Matrimonial valuations only",
+      "kit_ref": [
+        "Client and other intended users"
+      ]
     },
     {
-      "id": "loss_period",
-      "group": "office",
-      "q": "Surveyor to decide: loss start date the evidence supports, and does it differ from the instructions?",
-      "when": "Loss claims only"
+      "id": "terms_date",
+      "who": "office",
+      "q": "Date the terms of engagement were signed (typed date or covering email)",
+      "get": [
+        {
+          "from": "documents",
+          "words": "terms|engagement"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Matrimonial valuations only",
+      "kit_ref": [
+        "Date terms signed"
+      ]
     },
     {
-      "id": "heads_rates",
-      "group": "office",
-      "q": "Surveyor to decide: heads of loss, data source for each rate, and the yield unit conversion used",
-      "when": "Loss claims only"
+      "id": "purpose",
+      "who": "surveyor",
+      "q": "Purpose of the report and the valuation basis stated in the terms of engagement",
+      "get": [
+        {
+          "from": "documents",
+          "words": "terms|engagement"
+        }
+      ],
+      "when": "Matrimonial valuations only",
+      "kit_ref": [
+        "Purpose, basis of value"
+      ]
     },
     {
-      "id": "compliance",
-      "group": "office",
-      "q": "Surveyor to decide: comment on rules, building regulations or planning, or leave as outside expertise?",
-      "when": "Loss claims only"
+      "id": "valuation_date",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Surveyor to decide: valuation date and whether valued as a whole or in lots",
+      "when": "Matrimonial valuations only",
+      "kit_ref": [
+        "Valuation date",
+        "Lots"
+      ]
     },
     {
       "id": "report_form",
-      "group": "office",
+      "who": "surveyor",
+      "judgement": true,
       "q": "Surveyor to decide: Red Book report or court expert report, and include the court declaration block?",
       "when": "Matrimonial valuations only"
     },
     {
-      "id": "valuation_date",
-      "group": "office",
-      "q": "Surveyor to decide: valuation date and whether valued as a whole or in lots",
-      "when": "Matrimonial valuations only"
+      "id": "expert_block",
+      "who": "surveyor",
+      "q": "Name block as signed (name, post-nominals, firm and address) and a CV dated before the report",
+      "get": [
+        {
+          "from": "master",
+          "key": "job.owner"
+        },
+        {
+          "from": "documents",
+          "words": "CV"
+        }
+      ],
+      "kit_ref": [
+        "Name, post-nominals, firm and address as signed on expert reports",
+        "Qualifications, experience, training, CV"
+      ]
     },
     {
-      "id": "property_found",
-      "group": "office",
-      "q": "Buildings as built (size, construction, condition, unfinished) and land by OS parcel (area, use, lie, drainage) as found",
-      "when": "Matrimonial valuations only"
-    },
-    {
-      "id": "method",
-      "group": "office",
-      "q": "Surveyor to decide: method, comparables, and effect of covenants, rights of way and unconsented features",
-      "when": "Matrimonial valuations only"
+      "id": "conflict",
+      "who": "surveyor",
+      "q": "Confirm no conflict and no earlier acting for either party, and the report date",
+      "get": [],
+      "kit_ref": [
+        "Conflict, prior involvement with either party",
+        "Report date"
+      ]
     },
     {
       "id": "fee_share",
-      "group": "office",
-      "q": "Share of the firm's fees from this client last year (under 5%?), and any items needing verification",
-      "when": "Matrimonial valuations only"
+      "who": "surveyor",
+      "q": "Share of the firm's fees from this client last year (under 5%?)",
+      "get": [],
+      "when": "Matrimonial valuations only",
+      "kit_ref": [
+        "Proportion of fees from client (<5%)"
+      ]
     },
     {
-      "id": "scope",
-      "group": "client",
-      "q": "Solicitor: please confirm the scope in writing (heads of loss, period, any method), and has the other side served expert evidence?",
-      "when": "Loss claims only"
-    },
-    {
-      "id": "harm_history",
-      "group": "client",
-      "q": "When were the works done and when did the harm start, how often and in which months? Dated photos and any diary",
-      "when": "Loss claims only"
-    },
-    {
-      "id": "farming_before",
-      "group": "client",
-      "q": "Use before the harm: stock and numbers, grazing season, cuts a year, yields (with the unit), fertiliser and reseeding",
-      "when": "Loss claims only"
-    },
-    {
-      "id": "losses",
-      "group": "client",
-      "q": "What changed since: grazing days lost, cuts missed, feed bought in, extra costs and steps taken, with invoices",
-      "when": "Loss claims only"
-    },
-    {
-      "id": "schemes_drains",
-      "group": "client",
-      "q": "Any SFI, Stewardship or delinked payments on the land, and any field drains or outfalls in the affected area?",
-      "when": "Loss claims only"
-    },
-    {
-      "id": "engagement",
-      "group": "client",
-      "q": "Who is the client and other users of the report, and the date the terms were signed (send the signed copy)",
-      "when": "Matrimonial valuations only"
-    },
-    {
-      "id": "house",
-      "group": "client",
-      "q": "House type, walls and roof, built as a house or converted, garage and garden; will it be open at the inspection?",
-      "when": "Matrimonial valuations only"
-    },
-    {
-      "id": "occupiers",
-      "group": "client",
-      "q": "Tenancies, licences or other occupiers; services; any land owned but not on the titles",
-      "when": "Matrimonial valuations only"
-    },
-    {
-      "id": "planning_uses",
-      "group": "client",
-      "q": "Planning applications or enforcement since purchase, any work without permission, and any non-farm use of the yard or buildings",
-      "when": "Matrimonial valuations only"
-    },
-    {
-      "id": "marketing",
-      "group": "client",
-      "q": "Any marketing, offers or other valuations since purchase?",
-      "when": "Matrimonial valuations only"
+      "id": "title",
+      "who": "client",
+      "q": "Title numbers, description, proprietors (do they match the parties?), entry dates and what was paid, how titles adjoin and any gaps, length of ownership, and restrictive covenants",
+      "get": [
+        {
+          "from": "documents",
+          "words": "title|register|official copy|deed"
+        }
+      ],
+      "kit_ref": [
+        "Title no., description, proprietors, entry dates, deeds, price",
+        "How titles adjoin; gaps (unregistered strips, tracks)",
+        "Restrictive covenants limiting use",
+        "Length of ownership / occupation"
+      ]
     },
     {
       "id": "statements",
-      "group": "client",
+      "who": "client",
       "q": "Who wrote each witness statement, their link to the parties, and who will attend the inspection?",
+      "get": [
+        {
+          "from": "documents",
+          "words": "statement|witness"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Loss claims only",
+      "kit_ref": [
+        "Who wrote each statement; relationship to party"
+      ]
+    },
+    {
+      "id": "planning",
+      "who": "surveyor",
+      "q": "Planning history from the council register, with outcomes (neighbour's land for a loss claim; whole holding for a valuation)",
+      "get": [
+        {
+          "from": "public",
+          "topic": "register"
+        }
+      ],
+      "kit_ref": [
+        "Planning history (neighbour's land for A; whole holding for B) with outcomes"
+      ]
+    },
+    {
+      "id": "method",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Surveyor to decide: method, comparables, and effect of covenants, rights of way and unconsented features",
+      "when": "Matrimonial valuations only",
+      "kit_ref": [
+        "Unconsented features on site"
+      ]
+    },
+    {
+      "id": "land_parcels",
+      "who": "surveyor",
+      "q": "Land by OS parcel: field numbers, grid reference, area of each and the total",
+      "get": [
+        {
+          "from": "documents",
+          "words": "title plan|plan"
+        }
+      ],
+      "kit_ref": [
+        "Land area by OS parcel",
+        "NGR, field numbers",
+        "Total land area (summary, 1.5, 2.2)"
+      ]
+    },
+    {
+      "id": "property_found",
+      "who": "surveyor",
+      "q": "Buildings as built (use, size, construction, condition, unfinished) and land as found (lie, use, good heart, surface water, drainage)",
+      "get": [],
+      "when": "Matrimonial valuations only",
+      "kit_ref": [
+        "Buildings as built: use, size, construction, completeness",
+        "Land condition at inspection (lie, use, good heart, surface water, drainage)"
+      ]
+    },
+    {
+      "id": "house",
+      "who": "client",
+      "q": "House type, walls and roof, built as a house or converted, garage and garden, rooms and floor area, works since the last EPC; will it be open at the inspection?",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Matrimonial valuations only",
+      "kit_ref": [
+        "House accommodation, works since EPC",
+        "Dwelling type (detached/semi/terrace), walls, roof, origin, garage, curtilage area",
+        "House floor area"
+      ]
+    },
+    {
+      "id": "verification",
+      "who": "surveyor",
+      "q": "Required verification items for the report, or none",
+      "get": [],
+      "when": "Matrimonial valuations only",
+      "kit_ref": [
+        "Required verification"
+      ]
+    },
+    {
+      "id": "property_data",
+      "who": "office",
+      "q": "Council tax band, energy certificate (EPC), radon band, farmland grade and protected designations or schemes",
+      "get": [],
+      "when": "Matrimonial valuations only",
+      "kit_ref": [
+        "Council tax band",
+        "MAGIC designations and schemes; flood zone; radon; ALC"
+      ]
+    },
+    {
+      "id": "flood",
+      "who": "office",
+      "q": "Flood zone at the property",
+      "get": [
+        {
+          "from": "public",
+          "topic": "flood"
+        }
+      ],
+      "when": "Matrimonial valuations only",
+      "kit_ref": [
+        "MAGIC designations and schemes; flood zone; radon; ALC"
+      ]
+    },
+    {
+      "id": "occupiers",
+      "who": "client",
+      "q": "Tenancies, licences or other occupiers; services; sporting and mineral rights; any land owned but not on the titles",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Matrimonial valuations only",
+      "kit_ref": [
+        "Tenancies; services; sporting and mineral rights"
+      ]
+    },
+    {
+      "id": "planning_uses",
+      "who": "client",
+      "q": "Planning applications or enforcement since purchase, any work without permission, and any non-farm use of the yard or buildings",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "public",
+          "topic": "register"
+        }
+      ],
+      "when": "Matrimonial valuations only",
+      "kit_ref": [
+        "Unconsented features on site"
+      ]
+    },
+    {
+      "id": "marketing",
+      "who": "client",
+      "q": "Any marketing, offers or other valuations since purchase?",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Matrimonial valuations only"
+    },
+    {
+      "id": "inspection",
+      "who": "surveyor",
+      "q": "Inspection date, who attended, weather, areas inspected and not inspected, who measured, and findings",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Inspection date, attendees, weather, findings"
+      ]
+    },
+    {
+      "id": "harm_history",
+      "who": "client",
+      "q": "When were the works done and when did the harm start, how often and in which months? Dated photos and any diary",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "expert report"
+        }
+      ],
+      "when": "Loss claims only",
+      "kit_ref": [
+        "Date works done / harm started"
+      ]
+    },
+    {
+      "id": "area",
+      "who": "surveyor",
+      "q": "Area affected: your measurement and method, or whose estimate you adopt",
+      "get": [
+        {
+          "from": "documents",
+          "words": "expert report|plan"
+        }
+      ],
+      "when": "Loss claims only",
+      "kit_ref": [
+        "Area affected"
+      ]
+    },
+    {
+      "id": "loss_period",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Surveyor to decide: loss start date the evidence supports, and does it differ from the instructions?",
+      "when": "Loss claims only",
+      "kit_ref": [
+        "Scope, heads of loss, loss period"
+      ]
+    },
+    {
+      "id": "farming_before",
+      "who": "client",
+      "q": "Use before the harm: stock and numbers, grazing season, cuts a year, yields (with the unit, fresh or dry matter, bale size), fertiliser and reseeding",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Loss claims only",
+      "kit_ref": [
+        "Farming system, stock, cuts, yields, inputs",
+        "Yield unit and conversion factor"
+      ]
+    },
+    {
+      "id": "losses",
+      "who": "client",
+      "q": "What changed since: grazing days lost, cuts missed, feed bought in, extra costs and steps taken, with invoices",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Loss claims only"
+    },
+    {
+      "id": "yield_fall",
+      "who": "client",
+      "q": "In any year the yield fell: was that for the affected area or the rest of the field, what did the unaffected part yield, and what caused it?",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Loss claims only",
+      "kit_ref": [
+        "Reduced-yield year: which area, what cause"
+      ]
+    },
+    {
+      "id": "schemes_drains",
+      "who": "client",
+      "q": "Any SFI, Stewardship or delinked payments on the land, and any field drains or outfalls in the affected area?",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Loss claims only",
+      "kit_ref": [
+        "Scheme payments on the land"
+      ]
+    },
+    {
+      "id": "rainfall",
+      "who": "surveyor",
+      "q": "Rainfall for the loss period from the published hydrological summaries",
+      "get": [],
+      "when": "Loss claims only",
+      "kit_ref": [
+        "Rainfall for the period"
+      ]
+    },
+    {
+      "id": "heads_rates",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Surveyor to decide: heads of loss, prices, costs and rates with the source for each, and the yield unit conversion used",
+      "when": "Loss claims only",
+      "kit_ref": [
+        "Prices, costs, rates",
+        "Yield unit and conversion factor"
+      ]
+    },
+    {
+      "id": "compliance",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Surveyor to decide: comment on rules, building regulations or planning, or leave as outside expertise?",
       "when": "Loss claims only"
     }
   ],
+  "not_asked": {
+    "Our reference": "The job reference the pack already carries.",
+    "RICS PS edition": "Worked out from the report date using law.md.",
+    "Red Book edition": "Worked out from the valuation date using law.md.",
+    "PII sentence": "Fixed playbook text."
+  },
   "photos": [
     {
       "id": "affected_area",

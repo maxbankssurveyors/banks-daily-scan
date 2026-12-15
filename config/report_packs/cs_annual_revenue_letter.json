@@ -3,87 +3,279 @@
   "report": "Countryside Stewardship annual revenue claim letter",
   "questions": [
     {
-      "id": "agreements_claimed",
-      "group": "agent",
-      "q": "Agreements claimed this year: each agreement number, option codes and titles",
-      "prefill": "card.reference_numbers"
-    },
-    {
-      "id": "submitted_date",
-      "group": "agent",
-      "q": "Date each claim was submitted, and the document it comes from"
-    },
-    {
       "id": "address_block",
-      "group": "agent",
-      "q": "Business name and postal address, as on last year's revenue letter",
-      "prefill": "client.address"
-    },
-    {
-      "id": "heading",
-      "group": "agent",
-      "q": "Heading: MID-TIER, or plain REVENUE CLAIM?"
-    },
-    {
-      "id": "changes",
-      "group": "agent",
-      "q": "Changes since last year: land or options in or out, RPA deductions or open queries"
-    },
-    {
-      "id": "check_sum",
-      "group": "agent",
-      "q": "Check sum per agreement (rate x quantity) and last year's figure"
-    },
-    {
-      "id": "annual_payment",
-      "group": "office",
-      "q": "Annual payment per agreement, to the penny, from the Rural Payments service"
-    },
-    {
-      "id": "salutation",
-      "group": "office",
-      "q": "Who is addressed, and how (first name, Mr Surname, or Dear All)?",
-      "prefill": "client.name"
-    },
-    {
-      "id": "letter_date_signatory",
-      "group": "office",
-      "q": "Letter date, and who signs",
-      "prefill": "job.owner"
-    },
-    {
-      "id": "fee_account",
-      "group": "office",
-      "q": "Fee account: enclosed, to follow, or not sent?"
-    },
-    {
-      "id": "reduction_sentence",
-      "group": "office",
-      "q": "Explain a lower payment in the letter? If yes, amount and reason"
-    },
-    {
-      "id": "bps_sentence",
-      "group": "office",
-      "q": "Keep the line that this payment is separate to the Basic Payment Scheme?"
-    },
-    {
-      "id": "one_letter",
-      "group": "office",
-      "q": "One combined letter, or one per agreement?",
-      "when": "more than one agreement"
+      "q": "Business name and postal address, as on last year's revenue letter (matches the claim summary postcode?)",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "revenue|claim"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "master",
+          "key": "client.address"
+        }
+      ],
+      "prefill": "client.address",
+      "kit_ref": [
+        "Business name and postal address"
+      ]
     },
     {
       "id": "first_claim_contact",
-      "group": "client",
       "q": "Full postal address, business name, who to write to and how to address them",
-      "when": "first claim"
+      "who": "client",
+      "get": [],
+      "when": "first claim",
+      "kit_ref": [
+        "Business name and postal address",
+        "Salutation and contact addressed"
+      ]
+    },
+    {
+      "id": "letter_date_signatory",
+      "q": "Letter date, and who signs (default Luke Banks BSc (Hons) MRICS FAAV)?",
+      "who": "office",
+      "get": [],
+      "kit_ref": [
+        "Letter date",
+        "Signatory"
+      ]
+    },
+    {
+      "id": "salutation",
+      "q": "Who is addressed, and how (first name, Mr Surname, or Dear All)? List every partner name found",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "revenue"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "master",
+          "key": "client.name"
+        }
+      ],
+      "prefill": "client.name",
+      "kit_ref": [
+        "Salutation and contact addressed"
+      ]
+    },
+    {
+      "id": "claim_year",
+      "q": "Claim year (the 1 January to 31 December period the claim covers)",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "claim"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Claim year"
+      ]
+    },
+    {
+      "id": "heading",
+      "q": "Heading: MID-TIER (single Mid Tier agreement), or plain REVENUE CLAIM?",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "agreement|revenue"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Heading form (MID-TIER or plain)"
+      ]
+    },
+    {
+      "id": "agreements_claimed",
+      "q": "Agreements claimed this year: how many, each agreement number and claim ref, and each one's option codes and titles",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "claim|agreement"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "master",
+          "key": "card.reference_numbers"
+        }
+      ],
+      "prefill": "card.reference_numbers",
+      "kit_ref": [
+        "Number of agreements and references",
+        "Option codes and titles per agreement (several agreements only)",
+        "Which agreement this letter covers"
+      ]
+    },
+    {
+      "id": "one_letter",
+      "q": "One combined letter, or one per agreement? (Default: as last year's letters)",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "revenue"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "more than one agreement",
+      "kit_ref": [
+        "One letter or one per agreement"
+      ]
+    },
+    {
+      "id": "submitted_date",
+      "q": "Date each claim was submitted, and the document it comes from",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "claim|statement"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Date each claim submitted"
+      ]
+    },
+    {
+      "id": "annual_payment",
+      "q": "Annual payment per agreement, to the penny, from the Rural Payments service",
+      "who": "office",
+      "get": [],
+      "kit_ref": [
+        "Annual payment figure per agreement"
+      ]
+    },
+    {
+      "id": "reduction_sentence",
+      "q": "Explain a lower payment in the letter? If yes, amount and reason",
+      "who": "office",
+      "get": [],
+      "kit_ref": [
+        "Reduction sentence (RPA deduction or penalty)"
+      ]
+    },
+    {
+      "id": "bps_sentence",
+      "q": "Keep the line that this payment is separate to the Basic Payment Scheme?",
+      "who": "office",
+      "get": [],
+      "kit_ref": [
+        "Keep BPS sentence"
+      ]
+    },
+    {
+      "id": "fee_account",
+      "q": "Fee account: enclosed, to follow, or not sent?",
+      "who": "office",
+      "get": [],
+      "kit_ref": [
+        "Fee account enclosed, to follow, or none"
+      ]
+    },
+    {
+      "id": "overdue_debt",
+      "q": "Overdue account: add the overdue-debt paragraph? If yes, the amount outstanding in Xero on the date of issue, and the wording",
+      "who": "office",
+      "get": [],
+      "when": "unpaid account found",
+      "kit_ref": [
+        "Overdue-debt paragraph and amount"
+      ]
+    },
+    {
+      "id": "check_sum",
+      "q": "Check sum per agreement (agreement rate x claim quantity), last year's figure, and a second sum without any option not done this year",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "agreement|claim"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Rate x quantity check sum and gap to the RPS figure"
+      ]
+    },
+    {
+      "id": "changes",
+      "q": "Changes since last year: parcels or options in or out, option work not done, RPA deductions, claim checks or open queries, and any RPA permission problem",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "claim"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Option work not done this year (client note in claim summary comments section)",
+        "Land or options changed since last year",
+        "Open RPA queries, claim checks, payment queries",
+        "Who submitted the claim (agent permission on the RPA record)"
+      ]
     },
     {
       "id": "land_given_up",
-      "group": "client",
       "q": "Was any land given up, sold or let, or any option work not done this year?",
-      "when": "first claim, or a change found"
+      "who": "client",
+      "get": [],
+      "when": "first claim, or a change found",
+      "kit_ref": [
+        "Option work not done this year (client note in claim summary comments section)",
+        "Land or options changed since last year"
+      ]
+    },
+    {
+      "id": "end_dates",
+      "q": "Any option or agreement ending in the claim year (start and end dates)?",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "agreement"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Option or agreement end date in the claim year"
+      ]
     }
   ],
+  "not_asked": {
+    "Payment month": "Fixed house wording from law.md: \"in December <claim year>\"",
+    "Fee figure": "Never in the letter",
+    "Late submission (after 15 May)": "Worked out from the submitted_date answer against the deadline in law.md"
+  },
   "photos": []
 }

@@ -747,6 +747,11 @@ addItem({ TaskId: "_report|C5-1|class_q", BoardDate: "_reports", Title: "Pack", 
 addItem({ TaskId: "_report|C6-1|old", BoardDate: "", Title: "Gone", Task: JSON.stringify({ questions: [] }) });
 r = await call("/api/reports", { w: worker });
 check("reports: only the live packs, with their id", r.status === 200 && r.json?.reports.length === 1 && r.json.reports[0].id === "C5-1|class_q");
+addItem({ TaskId: "_report|C8-1|fee_proposal", BoardDate: "_planning", Title: "Planning", Task: JSON.stringify({ report: "Fee proposal", questions: [], photos: [] }) });
+addItem({ TaskId: "_report|C9-1|fee_proposal", BoardDate: "_planning", Title: "Not needed", Notes: JSON.stringify({ dismissed: { by: "Ann" } }), Task: JSON.stringify({ questions: [] }) });
+r = await call("/api/reports", { w: worker });
+check("/api/reports counts packs being planned", r.status === 200 && r.json?.planning === 1 && r.json.reports.length === 1
+  && r.json.reports.every((x) => x.id !== "C8-1|fee_proposal"));
 const rp = (id, body) => call(`/api/reports/${encodeURIComponent(id)}`, { method: "POST", body, w: worker });
 r = await rp("C5-1|class_q", { action: "pack", pack_state: { answers: { a: { answer: "yes", ticked: true } }, draft: { by: "Someone else", at: "2000-01-01T00:00:00Z" } } });
 check("pack saved, draft request signed by the sign-in, not the page", r.status === 200 && r.json?.pack_state.answers.a.ticked === true

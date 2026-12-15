@@ -966,117 +966,199 @@
      "group": "agent",
      "q": "Site address and grid reference",
      "answer": "Lambing shed, Bleasdale Farm, Bleasdale, Preston (SD 577 455)",
-     "source": "master spreadsheet and title plan"
+     "source": "master spreadsheet and title plan",
+     "status": "found",
+     "who": "office"
     },
     {
      "id": "council",
      "group": "agent",
      "q": "Council and local plan",
      "answer": "Wyre Council: Wyre Local Plan 2011–2031 (adopted 2019, partial review 2023)",
-     "source": "council website"
+     "source": "council website",
+     "status": "found",
+     "who": "office"
     },
     {
      "id": "flood",
      "group": "agent",
      "q": "Flood zone",
      "answer": "Flood Zone 1 (low risk)",
-     "source": "Environment Agency flood map, read 8 Dec 2026"
+     "source": "Environment Agency flood map, read 8 Dec 2026",
+     "status": "found",
+     "who": "office"
     },
     {
      "id": "aonb",
      "group": "agent",
      "q": "Landscape designations",
      "answer": "Inside the Forest of Bowland National Landscape (AONB)",
-     "source": "Natural England open data"
+     "source": "Natural England open data",
+     "status": "found",
+     "who": "office"
     },
     {
      "id": "listed",
      "group": "agent",
      "q": "Listed buildings within 100 m",
-     "answer": "None found",
-     "source": "Historic England list"
+     "answer": "[check] None within 100 m. A Grade II barn at Bleasdale Hall may be about 120 m east",
+     "source": "Historic England list",
+     "status": "check",
+     "who": "office"
     },
     {
      "id": "history",
      "group": "agent",
      "q": "Planning history on the site",
      "answer": "07/00412/AGR agricultural building, prior approval not required, 2007",
-     "source": "Wyre planning register"
+     "source": "Wyre planning register",
+     "status": "found",
+     "who": "office"
     },
     {
      "id": "road",
      "group": "agent",
      "q": "Road the access joins",
      "answer": "Unclassified road (Bleasdale Lane)",
-     "source": "OS Open Roads"
+     "source": "OS Open Roads",
+     "status": "found",
+     "who": "office"
     },
     {
      "id": "prow",
      "group": "agent",
      "q": "Public footpaths crossing or next to the site",
      "answer": "None crossing. Footpath FP 12 runs 80 m to the north",
-     "source": "Lancashire County Council definitive map"
+     "source": "Lancashire County Council definitive map",
+     "status": "found",
+     "who": "office"
     },
     {
      "id": "desc",
      "group": "office",
      "q": "Description of the development, exactly as on the application form",
-     "hint": "Copy it from the form so every document matches"
+     "hint": "Copy it from the form so every document matches",
+     "status": "ask",
+     "who": "office",
+     "tried": [
+      "not in the job's emails, files or notes"
+     ]
     },
     {
      "id": "area",
      "group": "office",
      "q": "Floor area: existing building and the shop and café",
-     "hint": "From the drawings, in m²"
+     "hint": "From the drawings, in m²",
+     "status": "ask",
+     "who": "surveyor",
+     "tried": [
+      "not in the documents read: 150-4-01 Existing plans.pdf"
+     ]
     },
     {
      "id": "parking",
-     "group": "office",
+     "group": "agent",
      "q": "Parking spaces proposed",
      "answer": "12, plus 1 disabled space",
-     "source": "drawing 150-4-03"
+     "source": "drawing 150-4-03",
+     "status": "found",
+     "who": "surveyor"
     },
     {
      "id": "staff",
-     "group": "office",
+     "group": "client",
      "q": "Jobs created (full-time and part-time)",
-     "hint": "Ask the client if not known"
+     "hint": "Ask the client if not known",
+     "status": "ask",
+     "who": "client",
+     "tried": [
+      "not in the job's emails, files or notes"
+     ]
     },
     {
      "id": "preapp",
      "group": "office",
      "q": "Any pre-application advice from the council?",
-     "hint": "Yes or no; if yes, the reference and what they said"
+     "hint": "Yes or no; if yes, the reference and what they said",
+     "status": "ask",
+     "who": "office",
+     "tried": [
+      "not in the job's emails, files or notes",
+      "no matching documents in the job folder"
+     ]
+    },
+    {
+     "id": "balance",
+     "group": "office",
+     "who": "surveyor",
+     "judgement": true,
+     "status": "ask",
+     "q": "Planning balance: do the jobs and farm income outweigh any harm to the National Landscape?",
+     "hint": "Your view in a sentence or two; the statement builds its conclusion on it",
+     "tried": [
+      "for the surveyor to decide"
+     ]
     },
     {
      "id": "use",
      "group": "client",
-     "q": "How is the lambing shed used now, and since when?"
+     "q": "How is the lambing shed used now, and since when?",
+     "status": "ask",
+     "who": "client",
+     "tried": [
+      "only a person can answer this"
+     ]
     },
     {
      "id": "goods",
      "group": "client",
-     "q": "What will the shop sell, and roughly how much is from the farm or local?"
+     "q": "What will the shop sell, and roughly how much is from the farm or local?",
+     "status": "ask",
+     "who": "client",
+     "tried": [
+      "only a person can answer this"
+     ]
     },
     {
      "id": "cafe",
      "group": "client",
-     "q": "How many seats will the café have?"
+     "q": "How many seats will the café have?",
+     "status": "ask",
+     "who": "client",
+     "tried": [
+      "only a person can answer this"
+     ]
     },
     {
      "id": "hours",
      "group": "client",
-     "q": "Opening hours you want"
+     "q": "Opening hours you want",
+     "status": "ask",
+     "who": "client",
+     "tried": [
+      "only a person can answer this"
+     ]
     },
     {
      "id": "deliveries",
      "group": "client",
-     "q": "Deliveries per week, and by what size of vehicle?"
+     "q": "Deliveries per week, and by what size of vehicle?",
+     "status": "ask",
+     "who": "client",
+     "tried": [
+      "only a person can answer this"
+     ]
     },
     {
      "id": "drainage",
      "group": "client",
-     "q": "How will toilets and the café's waste water drain? (mains, septic tank, treatment plant)"
+     "q": "How will toilets and the café's waste water drain? (mains, septic tank, treatment plant)",
+     "status": "ask",
+     "who": "client",
+     "tried": [
+      "not in the job's emails, files or notes",
+      "no matching documents in the job folder"
+     ]
     }
    ],
    "photos": [
@@ -1148,7 +1230,18 @@
      "shot": "Nearest house that isn't the farm's",
      "why": "For the neighbours' amenity section."
     }
-   ]
+   ],
+   "plan": {
+    "at": "2026-12-15T06:12:00Z",
+    "found": 8,
+    "check": 1,
+    "ask": {
+     "office": 2,
+     "surveyor": 2,
+     "client": 7
+    },
+    "done": true
+   }
   },
   {
    "id": "C901-2|class_q",
@@ -1357,6 +1450,7 @@
    }
   }
  ],
+ "reports_planning": 2,
  "jobs": [
   {
    "Job ref": "C150-4",

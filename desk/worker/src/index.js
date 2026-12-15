@@ -605,13 +605,18 @@ async function addJobNote(request, env, me, rawRef) {
 
 // ---------------------------------------------------------------- GET /api/reports, POST /api/reports/{id}
 // The report packs (register/report_packs.py): the run writes each pack in Task ("_report|<job>|<type>",
-// BoardDate "_reports"); what staff fill in is kept here in Notes as JSON {answers, photos, draft}.
+// BoardDate "_reports"); what staff fill in is kept here in Notes as JSON {answers, photos, draft}. Packs whose needs
+// plan is still being worked out wait under BoardDate "_planning": only their number is sent, for "N more reports
+// being prepared".
 const PACK_MAX = 60000;
+const isPack = (f) => String(f.TaskId || "").startsWith("_report|");
 async function readReports(env) {
   const reports = [];
-  for (const it of await itemsWhere(env, "BoardDate", "_reports")) {
+  const [live, waiting] = await Promise.all([itemsWhere(env, "BoardDate", "_reports"), itemsWhere(env, "BoardDate", "_planning")]);
+  const planning = waiting.filter((it) => isPack(it.fields || {}) && !(obj(parseJson(it.fields?.Notes, null)) || {}).dismissed).length;
+  for (const it of live) {
     const f = it.fields || {};
-    if (!String(f.TaskId || "").startsWith("_report|")) continue;
+    if (!isPack(f)) continue;
     const p = obj(parseJson(f.Task, null));
     if (!p || !Array.isArray(p.questions)) continue;
     const st = obj(parseJson(f.Notes, null)) || {};
@@ -619,7 +624,7 @@ async function readReports(env) {
     reports.push({ ...p, id: String(f.TaskId).slice("_report|".length), pack_state: st });
   }
   reports.sort((a, b) => String(a.due || "9999").localeCompare(String(b.due || "9999")));
-  return json({ reports });
+  return json({ reports, planning });
 }
 
 async function savePack(request, env, me, rawId) {

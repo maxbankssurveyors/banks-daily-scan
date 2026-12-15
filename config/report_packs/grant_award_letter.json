@@ -3,95 +3,316 @@
   "report": "Grant award letter",
   "questions": [
     {
-      "id": "scheme_agreement_no",
-      "group": "agent",
-      "q": "Scheme (SFI, Capital Grants or CS revenue) and agreement number",
-      "prefill": "card.reference_numbers"
-    },
-    {
-      "id": "offer_accepted",
-      "group": "agent",
-      "q": "Has the offer been accepted for the client? If not, the accept-by date"
-    },
-    {
-      "id": "sfi_payments",
-      "group": "agent",
-      "q": "Payments from the agreement document: per year, per quarter and total over the agreement",
-      "when": "SFI offer"
-    },
-    {
-      "id": "capital_items",
-      "group": "agent",
-      "q": "Capital items (code, description, quantity, amount), total grant and claim deadline",
-      "when": "Capital Grants offer"
-    },
-    {
-      "id": "agreement_dates",
-      "group": "agent",
-      "q": "Agreement start and end dates, and Date Generated on the agreement document"
-    },
-    {
       "id": "address_block",
-      "group": "agent",
-      "q": "Client name and postal address as addressed, with county line and postcode",
-      "prefill": "client.address"
+      "q": "Client name as addressed, postal address, county line yes or no, and postcode (as the firm's latest letter to the client)",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "master",
+          "key": "client.address"
+        },
+        {
+          "from": "documents",
+          "words": "agreement|offer"
+        }
+      ],
+      "prefill": "client.address",
+      "kit_ref": [
+        "Client name as addressed",
+        "Postal address",
+        "County line"
+      ]
     },
     {
       "id": "salutation",
-      "group": "agent",
-      "q": "Salutation, as the firm's earlier letter on this scheme used it",
-      "prefill": "client.name"
+      "q": "Salutation, as the firm's earlier SFI letter (or latest letter on any scheme) used it",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "master",
+          "key": "client.name"
+        }
+      ],
+      "prefill": "client.name",
+      "kit_ref": [
+        "Salutation"
+      ]
     },
     {
       "id": "signatory",
-      "group": "agent",
-      "q": "Who signs the letter (job surveyor)",
-      "prefill": "job.owner"
+      "q": "Who signs the letter (who handled the offer, or the job surveyor)",
+      "who": "office",
+      "get": [
+        {
+          "from": "master",
+          "key": "job.owner"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "prefill": "job.owner",
+      "kit_ref": [
+        "Signatory"
+      ]
     },
     {
       "id": "job_ref",
-      "group": "agent",
       "q": "Job ref for the Our ref line",
+      "who": "office",
+      "get": [
+        {
+          "from": "master",
+          "key": "card.reference_numbers"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Capital Grants offer",
       "prefill": "card.reference_numbers",
-      "when": "Capital Grants offer"
+      "kit_ref": [
+        "Job ref (capital shape only)"
+      ]
     },
     {
-      "id": "other_agreements",
-      "group": "agent",
-      "q": "Other live agreements or applications: end dates, double funding on the same parcels, HEFER needed"
+      "id": "scheme_agreement_no",
+      "q": "Scheme (SFI, Capital Grants or CS revenue), shape and agreement number",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "agreement|offer"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "master",
+          "key": "card.reference_numbers"
+        }
+      ],
+      "prefill": "card.reference_numbers",
+      "kit_ref": [
+        "Scheme, shape, agreement number"
+      ]
     },
     {
-      "id": "short_form",
-      "group": "office",
-      "q": "Short form (payments only) or add agreement number, dates and actions table?"
+      "id": "offer_accepted",
+      "q": "Has the offer been accepted for the client? If not, the accept-by date",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "agreement|offer"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Accepted yet?",
+        "Accept-by date"
+      ]
     },
     {
-      "id": "firm_files_claims",
-      "group": "office",
-      "q": "Does the firm file this client's annual declarations or payment claims?"
+      "id": "agreement_dates",
+      "q": "Agreement start and end dates, Date Generated on the agreement document, and is the letter written before the start date?",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "agreement|offer"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Start and end dates",
+        "Letter date"
+      ]
     },
     {
       "id": "letter_date",
-      "group": "office",
       "q": "Date the letter: start date, Date Generated or today?",
-      "when": "written on or after the start date"
+      "who": "surveyor",
+      "get": [],
+      "when": "written on or after the start date",
+      "kit_ref": [
+        "Letter date"
+      ]
+    },
+    {
+      "id": "sfi_payments",
+      "q": "Payments from the agreement document: per year, per quarter and total over the agreement",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "agreement"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "SFI offer",
+      "kit_ref": [
+        "Annual payment",
+        "Quarterly payment",
+        "Total over the agreement"
+      ]
+    },
+    {
+      "id": "actions",
+      "q": "Actions or items in the agreement, and their quantities",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "agreement"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Actions or items, quantities"
+      ]
+    },
+    {
+      "id": "capital_items",
+      "q": "Capital items (code, description, quantity, amount), total grant, completion and claim deadline",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "agreement"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Capital Grants offer",
+      "kit_ref": [
+        "Actions or items, quantities",
+        "Capital total, completion and claim deadline"
+      ]
+    },
+    {
+      "id": "scheme_rules",
+      "q": "Scheme rules at the letter date: payment timing, annual declaration, evidence to keep and inspections",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Payment timing, annual declaration, evidence, inspections"
+      ]
+    },
+    {
+      "id": "capital_rules",
+      "q": "Capital rules in the agreement holder's guide: no early start, pay first, durability, claim deadline",
+      "who": "office",
+      "get": [],
+      "when": "Capital Grants offer",
+      "kit_ref": [
+        "Capital: no early start, pay first, durability, claim deadline"
+      ]
+    },
+    {
+      "id": "short_form",
+      "q": "Short form (payments only) or add agreement number, dates and actions table?",
+      "who": "office",
+      "get": [],
+      "kit_ref": [
+        "Short form or optional block"
+      ]
+    },
+    {
+      "id": "firm_files_claims",
+      "q": "Does the firm file this client's annual declarations or payment claims?",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Who files annual declarations / claims"
+      ]
     },
     {
       "id": "consent_on_file",
-      "group": "office",
-      "q": "Is the client's written consent to accept the offer on file?"
+      "q": "Is the client's written consent to accept the offer on file?",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Client's written consent to accept"
+      ]
     },
     {
       "id": "post_too",
-      "group": "office",
-      "q": "Post the letter as well as email it?"
+      "q": "Post the letter as well as email it?",
+      "who": "office",
+      "get": [],
+      "kit_ref": [
+        "Posted as well as emailed"
+      ]
+    },
+    {
+      "id": "other_agreements",
+      "q": "Other live ELM agreements or applications: end dates, the start-date rule in the offer email, double funding on the same parcels, HEFER needed",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "agreement|offer"
+        }
+      ],
+      "kit_ref": [
+        "Other live ELM agreements (SFI 2023, CS) and end dates",
+        "Start-date rule for an existing ELM revenue agreement",
+        "Double funding on the same parcels",
+        "HEFER needed"
+      ]
+    },
+    {
+      "id": "fee_basis",
+      "q": "Surveyor to decide: fee basis for the invoice (the earlier basis or the one from mid-November 2026)",
+      "who": "surveyor",
+      "judgement": true,
+      "kit_ref": [
+        "Fee basis for the invoice (old or new)"
+      ]
     },
     {
       "id": "works_started",
-      "group": "client",
       "q": "Have any works started or materials been bought yet?",
+      "who": "client",
+      "get": [],
       "when": "Capital Grants offer"
     }
   ],
+  "not_asked": {
+    "Fee wording": "Fixed playbook wording: \"fee account will follow\", no figure",
+    "Fee figure": "Never in the letter",
+    "First payment month, declaration windows": "Worked out from the agreement_dates answer with law.md"
+  },
   "photos": []
 }

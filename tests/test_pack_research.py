@@ -33,7 +33,8 @@ ref = lambda s: s
 PR.digests_for = lambda refs, wb, today, log: {r: {"ref": r, "hash": "h1", "events": []} for r in refs}
 
 packs = {"C1-1|sales_particulars": pack()}
-PR.research(packs, {}, None, rows, ref, {}, log=lambda *_: None, ask=fake_ask)
+cur = PR.research(packs, {}, None, rows, ref, {}, log=lambda *_: None, ask=fake_ask)
+check("research returns the ids whose research is current", cur == {"C1-1|sales_particulars"})
 q = {x["id"]: x for x in packs["C1-1|sales_particulars"]["questions"]}
 check("sure answer goes in with its source", q["acres"]["answer"] == "42 acres" and "E4" in q["acres"]["source"])
 check("unsure answer marked [check]", q["tenure"]["answer"] == "[check] Freehold")
@@ -45,7 +46,8 @@ check("site facts not looked up for a pack with no address", calls[0]["site"] ==
 item = {"Task": json.dumps(packs["C1-1|sales_particulars"])}
 packs2 = {"C1-1|sales_particulars": pack()}
 calls.clear()
-PR.research(packs2, {"_report|C1-1|sales_particulars": item}, None, rows, ref, {}, log=lambda *_: None, ask=fake_ask)
+cur = PR.research(packs2, {"_report|C1-1|sales_particulars": item}, None, rows, ref, {}, log=lambda *_: None, ask=fake_ask)
+check("unchanged evidence: reused research is current", cur == {"C1-1|sales_particulars"})
 check("unchanged evidence: no new research, earlier answers kept", not calls
       and {x["id"]: x for x in packs2["C1-1|sales_particulars"]["questions"]}["acres"]["answer"] == "42 acres")
 
@@ -57,7 +59,8 @@ check("new evidence: researched again", len(calls) == 1)
 PR.digests_for = lambda refs, wb, today, log: {}
 packs4 = {"C1-1|sales_particulars": pack()}
 calls.clear()
-PR.research(packs4, {"_report|C1-1|sales_particulars": item}, None, rows, ref, {}, log=lambda *_: None, ask=fake_ask)
+cur = PR.research(packs4, {"_report|C1-1|sales_particulars": item}, None, rows, ref, {}, log=lambda *_: None, ask=fake_ask)
+check("no evidence on this machine: earlier research is not current", cur == set())
 check("no evidence on this machine: earlier answers reused, nothing asked", not calls
       and {x["id"]: x for x in packs4["C1-1|sales_particulars"]["questions"]}["acres"]["answer"] == "42 acres")
 
@@ -66,6 +69,66 @@ many = {f"C{i}-1|sales_particulars": dict(pack(), id=f"C{i}-1|sales_particulars"
 calls.clear()
 PR.research(many, {}, None, lambda wb, tab: [], ref, {}, log=lambda *_: None, ask=fake_ask, cap=3)
 check("at most `cap` packs researched a run", len(calls) == 3)
+
+# new packs (who / get): only questions with a source besides the master are sent; what was tried is recorded
+PR.digests_for = lambda refs, wb, today, log: {r: {"ref": r, "hash": "h4", "events": [{"x": 1}]} for r in refs}
+docs_seen = []
+class FakeScan:
+    def __init__(self): pass
+    def found(self, jr): return {}
+    def key_docs(self, jr, ty, n=6, extra=()):
+        docs_seen.append(list(extra)); return [{"name": "Agreement.pdf", "id": "1"}]
+RealScan, PR.Scan = PR.Scan, FakeScan
+PR.read_docs = lambda files, token_fn, drive, log, **k: [{"name": f["name"], "modified": "", "text": "t"} for f in files]
+PR.site_for = lambda p, client, cache, log: {"located": {"lat": 1}, "facts": [], "failed": [
+    {"topic": "Flood risk (rivers and sea)", "reason": "service down"}, {"topic": "Coal mining risk", "reason": "unavailable"}]}
+def new_pack(jr="C2-1"):
+    return {"id": f"{jr}|demo", "job_ref": jr, "type": "demo", "report": "Demo", "stage": "s", "questions": [
+        {"id": "name", "q": "Client name", "who": "office", "get": [{"from": "master", "key": "client.name"}]},
+        {"id": "agr", "q": "Agreement number", "who": "office", "get": [{"from": "documents", "words": "agreement|notice"}]},
+        {"id": "flood", "q": "Flood zone", "who": "office", "get": [{"from": "public", "topic": "flood"}]},
+        {"id": "keys", "q": "Who holds the keys?", "who": "client", "get": []},
+        {"id": "fee", "q": "Fee for the work", "who": "surveyor", "judgement": True}]}
+rows2 = lambda wb, tab: {"Jobs": [{"Job ref": "C2-1", "Client ref": "K2"}], "Clients": [{"Client ref": "K2", "Postcode": "AB1 2CD"}]}.get(tab, [])
+calls.clear()
+np = {"C2-1|demo": new_pack()}
+cur = PR.research(np, {}, None, rows2, ref, {}, log=lambda *_: None, ask=lambda payload, cfg, log: calls.append(payload) or {"answers": [
+    {"id": "keys", "answer": "The neighbour", "sure": True}, {"id": "agr", "answer": "AG-1", "source": "Agreement.pdf", "sure": True}]})
+sent = [x["id"] for x in calls[0]["pack"]["questions"]]
+check("only questions with a non-master source are sent", sent == ["agr", "flood"])
+tr = np["C2-1|demo"]["research"]["tried"]
+check("tried: evidence, documents read, public located and failures by reader name",
+      tr["evidence"] is True and tr["documents"] == ["Agreement.pdf"] and tr["public"]["located"] is True
+      and tr["public"]["failed"] == {"flood": "service down", "coal": "unavailable"})
+check("documents words from the questions reach the document pick", docs_seen and docs_seen[-1] == ["agreement|notice"])
+qq = {q["id"]: q for q in np["C2-1|demo"]["questions"]}
+check("research never fills a question only a person answers", "answer" not in qq["keys"] and qq["agr"]["answer"] == "AG-1")
+check("new pack researched is current", cur == {"C2-1|demo"})
+
+calls.clear()
+only_people = {"C3-1|demo": dict(new_pack("C3-1"), questions=[q for q in new_pack()["questions"] if q["id"] in ("name", "keys", "fee")])}
+cur = PR.research(only_people, {}, None, rows2, ref, {}, log=lambda *_: None, ask=fake_ask)
+check("a pack with nothing for the agent to try is not sent to Claude", not calls and cur == set())
+
+check("public_tried: no postcode or address gives the plain reason for every topic",
+      set(PR.public_tried({}, False)["failed"].values()) == {"no site postcode or address on the master"})
+check("public_tried: site not located fails every topic",
+      PR.public_tried({"located": None, "failed": [{"topic": "Site location", "reason": "not located: bad postcode"}]}, True)["failed"]["flood"]
+      .startswith("site not found in public records"))
+
+# Scan.key_docs: the pack's own document words widen the pick
+from collections import defaultdict  # noqa: E402
+sc = RealScan.__new__(RealScan)                    # no scan outputs read: the file list is set here
+sc.files = defaultdict(list, {"C4-1": [{"name": "Section 8 notice.pdf", "id": "n1", "modified": "2026-11-01"},
+                                       {"name": "Tenancy agreement.pdf", "id": "t1", "modified": "2026-10-01"},
+                                       {"name": "Photo.jpg", "id": "p1"}]})
+plain = [f["name"] for f in sc.key_docs("C4-1", "fetf_claim_pack")]
+wide = [f["name"] for f in sc.key_docs("C4-1", "fetf_claim_pack", extra=PR.doc_words({"questions": [
+    {"id": "n", "q": "Notice date", "who": "office", "get": [{"from": "documents", "words": "notice"}]}]}))]
+check("documents words 'notice' pick 'Section 8 notice.pdf' though DOC_WORDS for the type lacks it",
+      "Section 8 notice.pdf" not in plain and "Section 8 notice.pdf" in wide and "Tenancy agreement.pdf" in wide)
+sc.files["C5-1"] = [{"name": f"Notice {i}.pdf", "id": str(i), "modified": f"2026-11-{i + 10:02d}"} for i in range(10)]
+check("up to 8 documents when the pack names its own words", len(sc.key_docs("C5-1", "fetf_claim_pack", extra=["notice"])) == 8)
 
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

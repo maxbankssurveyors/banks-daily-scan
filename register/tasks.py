@@ -724,12 +724,18 @@ def publish_board(tasks, today, settings_path, force=False, wb=None, jobs_only=F
             except Exception as e:                  # noqa: BLE001
                 print(f"Job board: all jobs not written ({type(e).__name__}: {str(e)[:200]})")
             try:                                    # the report packs for the Reports page (register/report_packs.py)
-                from register import report_packs as RP, pack_research as PR
+                from register import report_packs as RP, pack_research as PR, pack_plan as PP
                 packs, existing = RP.packs(wb, rows, ref), lst.read()
+                current = set()
                 try:                                # fill in what every source can answer; never stops the packs
-                    PR.research(packs, existing, wb, rows, ref, cfg, cap=int(cfg.get("pack_research_cap") or 40), token_fn=token)
+                    current = PR.research(packs, existing, wb, rows, ref, cfg, cap=int(cfg.get("pack_research_cap") or 40), token_fn=token)
                 except Exception as e:              # noqa: BLE001
                     print(f"Job board: report pack research not done ({type(e).__name__}: {str(e)[:200]})")
+                for pid, p in packs.items():        # found / check / ask, and what was tried (register/pack_plan.py)
+                    PP.plan(p, pid in current)
+                waiting = sum(1 for p in packs.values() if not p["plan"]["done"])
+                print(f"Report packs: research current for {len(current)}; {waiting} still being planned"
+                      + (" (research has not run on their job's latest evidence yet)" if waiting else ""))
                 RP.publish(lst, packs, existing=existing, finished=RP.finished_fn(wb, rows, ref))
             except Exception as e:                  # noqa: BLE001
                 print(f"Job board: report packs not written ({type(e).__name__}: {str(e)[:200]})")

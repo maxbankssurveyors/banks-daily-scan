@@ -203,4 +203,10 @@ already holds filled in. The Worker serves them at `GET /api/reports` and saves 
 photos marked in, the Draft report request, "not needed") with `POST /api/reports/{id}` into the item's Notes column;
 the run never writes Notes. Photos keep their name, date and checks only: saving the pictures into the job folder
 needs a SharePoint permission not yet given. The drafter that acts on Draft report is not built yet.
+A planned pack's questions carry `status` (found / check / ask), `who` (office / surveyor / client), `judgement` and,
+on asks, `tried` (why each source gave nothing); the pack carries `plan` with the counts. The Questions tab shows them
+in three blocks (found by the agent; for the office and surveyor, with what the agent tried; for the client) under a
+line such as "The agent found 18 of 30. 7 for the office or surveyor, 5 for the client." Old packs with only `group`
+show as before. `GET /api/reports` also returns `planning`, the packs still being prepared, shown under the list as
+"N more reports being prepared". Test: `node desk/test_pack_groups.mjs`.
 

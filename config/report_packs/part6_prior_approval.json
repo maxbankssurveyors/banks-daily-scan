@@ -3,169 +3,643 @@
   "report": "Agricultural Prior Approval (Part 6)",
   "questions": [
     {
-      "id": "roads_aerodrome",
-      "group": "agent",
-      "q": "Roads within 25 m (legal class and distance to the tarmac), nearest A or B road, and nearest licensed aerodrome (staff confirm)"
-    },
-    {
-      "id": "history",
-      "group": "agent",
-      "q": "Planning history of the farm, including appeals, barn conversions in the last 10 years and any building the council cut back as not needed"
-    },
-    {
-      "id": "recent_works",
-      "group": "agent",
-      "q": "Buildings or works on the unit in the last 2 years within 90 m of the site, and their total area"
-    },
-    {
-      "id": "european_sites",
-      "group": "agent",
-      "q": "Protected European wildlife sites within about 10 km, with distances"
-    },
-    {
-      "id": "alc",
-      "group": "agent",
-      "q": "Farmland grade (ALC) at the site"
-    },
-    {
-      "id": "flood",
-      "group": "agent",
-      "q": "Flood zone and surface water risk at the building; is the site under 1 ha?",
-      "when": "Full form only"
-    },
-    {
-      "id": "designations",
-      "group": "agent",
-      "q": "Listed buildings, conservation area, local plan designations (Green Belt, landscape areas), ponds within 250 m and newt zone",
-      "when": "Full form only"
-    },
-    {
-      "id": "law_dates",
-      "group": "agent",
-      "q": "National policy (NPPF) edition and fee table in force on the submission date"
+      "id": "store",
+      "who": "client",
+      "q": "What exactly will the building store? Is the produce sold or used on the farm? Do you keep any livestock?",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "What the building stores; sold off or used on farm"
+      ]
     },
     {
       "id": "form",
-      "group": "office",
-      "q": "Which form (short, full or track), new building or works to an existing one, title wording, appendix list and who signs?"
+      "who": "surveyor",
+      "q": "Which form (short, full or track), and a new building or works to an existing one?",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "drawing|plan"
+        }
+      ],
+      "kit_ref": [
+        "Variant (building full / short form, track)"
+      ]
     },
     {
-      "id": "grid_ref",
-      "group": "office",
-      "q": "Grid reference of the building or track route (all location checks are rerun at it)"
+      "id": "wording",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Surveyor to decide: title wording, closing ask and appendix list (is there a landholding plan?)",
+      "kit_ref": [
+        "Appendix list (landholding plan exists?); title wording",
+        "Closing ask wording"
+      ]
     },
     {
-      "id": "need_case",
-      "group": "office",
-      "q": "Surveyor to decide: need case as a calculation or narrative only, and is the size reasonably necessary?"
-    },
-    {
-      "id": "siting",
-      "group": "office",
-      "q": "Siting reason in one sentence: nearest homes, farm buildings around it, screening and any similar local decisions"
-    },
-    {
-      "id": "european_view",
-      "group": "office",
-      "q": "Surveyor to decide: conclusion on protected wildlife sites and any farmland they rely on"
-    },
-    {
-      "id": "track_route",
-      "group": "office",
-      "q": "Track grid references, length, width, area and distance from hedges and drains",
-      "when": "Tracks only"
-    },
-    {
-      "id": "track_spec",
-      "group": "office",
-      "q": "Surveyor to decide: track build (hardcore or sleepers, peaty soil) and whether to state it in the statement",
-      "when": "Tracks only"
-    },
-    {
-      "id": "store",
-      "group": "client",
-      "q": "What exactly will the building store? Is the produce sold or used on the farm? Do you keep any livestock?"
+      "id": "signatory",
+      "who": "surveyor",
+      "q": "Who signs, and the exact author paragraph",
+      "get": [
+        {
+          "from": "master",
+          "key": "job.owner"
+        }
+      ],
+      "prefill": "job.owner",
+      "kit_ref": [
+        "Signatory and author paragraph wording"
+      ]
     },
     {
       "id": "applicant",
-      "group": "client",
-      "q": "Who will apply: you, a partnership or a company? Full legal name (company number if a company)",
-      "prefill": "client.name"
+      "who": "client",
+      "q": "Who will apply: you, a partnership or a company? Full legal name (company number and registered office if a company)",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.name"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "application form|companies house"
+        }
+      ],
+      "prefill": "client.name",
+      "kit_ref": [
+        "Applicant legal name, type, company no., registered office"
+      ]
     },
     {
       "id": "tenure",
-      "group": "client",
-      "q": "Do you own or rent the land, and is it farmed in hand?",
-      "prefill": "client.tenure"
+      "who": "client",
+      "q": "Do you own the land, or is it let to you on a tenancy? Is it farmed in hand?",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.tenure"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "title|tenancy"
+        }
+      ],
+      "prefill": "client.tenure",
+      "kit_ref": [
+        "Tenure (freehold owner and occupier / tenant; owned + rented)"
+      ]
+    },
+    {
+      "id": "grid_ref",
+      "who": "surveyor",
+      "q": "Grid reference of the building or track route (all location checks are rerun at it)",
+      "get": [
+        {
+          "from": "documents",
+          "words": "site plan|location plan|title plan|map"
+        }
+      ],
+      "kit_ref": [
+        "Site point (grid reference)"
+      ]
     },
     {
       "id": "land",
-      "group": "client",
-      "q": "Plan of all land farmed (owned and rented), area of each block, any block under 1 ha, and this year's cropping",
-      "prefill": "client.land_area"
+      "who": "client",
+      "q": "Plan of all land farmed (owned and rented): total area, area of each block, any block under 1 ha, this year's cropping, cuts a year, livestock or none, and any SFI or other agri-environment actions",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.land_area"
+        },
+        {
+          "from": "master",
+          "key": "client.enterprise"
+        },
+        {
+          "from": "documents",
+          "words": "landholding plan|land plan"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "prefill": "client.land_area",
+      "kit_ref": [
+        "Unit area; each block; any parcel under 1 ha",
+        "Total holding now (owned + all rented, ha and acres)",
+        "Land use, cropping per block, cuts a year, livestock or none",
+        "Agri-environment actions (e.g. SFI cover crops)"
+      ]
     },
     {
       "id": "business",
-      "group": "client",
-      "q": "How long has the land been farmed, and what shows it is a business (accounts, invoices, RPA registration, VAT)?"
+      "who": "client",
+      "q": "How long has the land been farmed, and what shows it is a business (accounts, invoices, RPA registration, VAT)?",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "accounts|invoice"
+        }
+      ],
+      "kit_ref": [
+        "Trade or business use"
+      ]
+    },
+    {
+      "id": "cph_sbi",
+      "who": "client",
+      "q": "CPH and SBI numbers, if the surveyor includes them as business evidence",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.sbi"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Building statements only, if the surveyor includes them",
+      "kit_ref": [
+        "CPH / SBI as business evidence"
+      ]
     },
     {
       "id": "yields_storage",
-      "group": "client",
-      "q": "Cuts a year, bales per cut, bale type and weight; where is it stored now and what goes wrong?"
+      "who": "client",
+      "q": "Cuts a year, bales per cut, bale type and weight, straw or hay yields; where is it stored now and what goes wrong?",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Need calculation inputs (yields, bales, bale weight)",
+        "Current storage and what goes wrong",
+        "Straw:grain ratio, bale weights",
+        "Hay yield"
+      ]
+    },
+    {
+      "id": "grain_yields",
+      "who": "surveyor",
+      "q": "Grain yields to use (winter and spring), from Defra's Agriculture in the UK before the cutoff",
+      "get": [],
+      "when": "Grain stores only",
+      "kit_ref": [
+        "Grain yields (winter/spring)"
+      ]
+    },
+    {
+      "id": "need_case",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Surveyor to decide: need case as a calculation or narrative only, and is the size reasonably necessary?",
+      "kit_ref": [
+        "Need form: calculation or narrative"
+      ]
     },
     {
       "id": "existing_buildings",
-      "group": "client",
-      "q": "Existing buildings on the farm and why they cannot be used; any built or converted in recent years?"
+      "who": "client",
+      "q": "Existing buildings on the farm and why they cannot be used; any converted under Class Q, R or S in the last 10 years?",
+      "get": [
+        {
+          "from": "public",
+          "topic": "register"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Existing buildings; Class Q/R/S in last 10 years"
+      ]
+    },
+    {
+      "id": "recent_works",
+      "who": "surveyor",
+      "q": "Buildings or works on the unit in the last 2 years within 90 m of the site (any permission), and their total area",
+      "get": [
+        {
+          "from": "public",
+          "topic": "register"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Buildings/works in last 2 years within 90 m (any permission) and area (A.1(e) aggregate)"
+      ]
     },
     {
       "id": "livestock_housed",
-      "group": "client",
+      "who": "client",
       "q": "Will livestock be housed, or slurry or manure stored, in the building?",
-      "prefill": "client.livestock"
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ]
     },
     {
       "id": "building",
-      "group": "client",
-      "q": "Building size and build: length, width, bays, eaves, ridge, frame, cladding, roof colour, doors, open sides, floor",
-      "when": "Buildings only"
+      "who": "client",
+      "q": "Building size and build: length, width, bays, eaves, ridge, pitch, frame, cladding, roof colour, doors, open sides, floor, roof water",
+      "get": [
+        {
+          "from": "documents",
+          "words": "drawing|elevation|plan"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Buildings only",
+      "kit_ref": [
+        "Dimensions (L, W, bays, eaves, ridge, pitch, GEA); materials, colours, doors, open sides, floor, roof water"
+      ]
     },
     {
       "id": "height_reason",
-      "group": "client",
+      "who": "client",
       "q": "What sets the eaves and ridge height (trailer tipping, loader, telehandler)?",
-      "when": "Buildings only"
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Buildings only",
+      "kit_ref": [
+        "Reason for eaves/ridge height (machinery clearance)"
+      ]
     },
     {
       "id": "access",
-      "group": "client",
-      "q": "Which gate will be used, will it change, and how big is any hardstanding or new track?"
+      "who": "client",
+      "q": "Which gate will be used, will it change, and how big is any hardstanding or new track?",
+      "get": [
+        {
+          "from": "documents",
+          "words": "site plan"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Access: existing gate, altered or not",
+        "Hardstanding / apron extent"
+      ]
     },
     {
       "id": "water_hedges",
-      "group": "client",
-      "q": "Where will roof water go, and will any hedges, trees, ponds or outside lights be affected?"
+      "who": "client",
+      "q": "Where will roof water go, and will any hedges, trees, ponds or outside lights be affected?",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Hedges, trees, ponds affected; external lighting"
+      ]
     },
     {
       "id": "existing_structure",
-      "group": "client",
+      "who": "client",
       "q": "Existing structure: height, size, when built, and any earlier permitted development changes",
-      "when": "Works to an existing structure only"
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "drawing"
+        }
+      ],
+      "when": "Works to an existing structure only",
+      "kit_ref": [
+        "Existing structure: height, cubic content, build date, earlier PD alterations (works to an existing structure)"
+      ]
+    },
+    {
+      "id": "roads_aerodrome",
+      "who": "surveyor",
+      "q": "Roads within 25 m (legal class and distance to the tarmac) and the nearest A or B road",
+      "get": [
+        {
+          "from": "public",
+          "topic": "road_class"
+        }
+      ],
+      "kit_ref": [
+        "Road legal classification and USRN; m to metalled part; nearest A/B road"
+      ]
+    },
+    {
+      "id": "aerodrome",
+      "who": "surveyor",
+      "q": "Nearest licensed aerodrome (not private strips) and distance to its boundary",
+      "get": [
+        {
+          "from": "public",
+          "topic": "mod"
+        }
+      ],
+      "kit_ref": [
+        "Nearest art 2(1) aerodrome and km to boundary"
+      ]
+    },
+    {
+      "id": "alc",
+      "who": "surveyor",
+      "q": "Farmland grade (ALC) of the land the argument relies on",
+      "get": [
+        {
+          "from": "documents",
+          "words": "ALC|land classification"
+        }
+      ],
+      "kit_ref": [
+        "ALC grade of the land the argument relies on"
+      ]
+    },
+    {
+      "id": "history",
+      "who": "surveyor",
+      "q": "Planning history of the farm (including withdrawn, refused and appeals), and any building the council cut back or refused as not reasonably necessary",
+      "get": [
+        {
+          "from": "public",
+          "topic": "register"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Planning history of the farm (incl. withdrawn, refused, appeals)",
+        "Earlier council decision cutting/refusing a building on \"reasonably necessary\""
+      ]
+    },
+    {
+      "id": "european_sites",
+      "who": "surveyor",
+      "q": "Protected European wildlife sites within about 10 km, with distances, and any farmland they rely on",
+      "get": [],
+      "kit_ref": [
+        "European sites within ~10 km, distances; functionally linked land"
+      ]
+    },
+    {
+      "id": "european_view",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Surveyor to decide: conclusion on protected wildlife sites and any farmland they rely on"
+    },
+    {
+      "id": "siting",
+      "who": "surveyor",
+      "q": "Siting reason in one sentence: nearest homes not on the farm (m), farm buildings around it (m) and screening",
+      "get": [],
+      "kit_ref": [
+        "Visual-amenity / siting sentence (short form conclusion too)",
+        "Nearest dwelling not in the unit (m); context buildings (m)"
+      ]
+    },
+    {
+      "id": "comparables",
+      "who": "surveyor",
+      "q": "Similar local decisions and officer wording to quote",
+      "get": [
+        {
+          "from": "public",
+          "topic": "register"
+        }
+      ],
+      "when": "Full form only",
+      "kit_ref": [
+        "Comparable local decisions and officer wording"
+      ]
+    },
+    {
+      "id": "law_dates",
+      "who": "office",
+      "q": "Planned submission date (sets the NPPF edition and policy codes)",
+      "get": [
+        {
+          "from": "master",
+          "key": "job.deadline"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "NPPF version and policy codes"
+      ]
+    },
+    {
+      "id": "app_fee",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Surveyor to decide: application fee from the table in force on the submission date",
+      "kit_ref": [
+        "Fee"
+      ]
+    },
+    {
+      "id": "policies_map",
+      "who": "surveyor",
+      "q": "Countryside, Green Belt, local gap or Area of Separation on the Policies Map, and the landscape character area",
+      "get": [],
+      "when": "Full form only",
+      "kit_ref": [
+        "Countryside / Green Belt / local gap / Area of Separation",
+        "Landscape character area and descriptors"
+      ]
+    },
+    {
+      "id": "flood",
+      "who": "surveyor",
+      "q": "Flood zone and surface water risk at the building (or along a track and at drains); is the site under 1 ha?",
+      "get": [
+        {
+          "from": "public",
+          "topic": "flood"
+        },
+        {
+          "from": "documents",
+          "words": "site plan"
+        }
+      ],
+      "kit_ref": [
+        "Flood zone and surface water risk; site under 1 ha",
+        "Flood zone along route and at drains"
+      ]
+    },
+    {
+      "id": "newts",
+      "who": "surveyor",
+      "q": "Ponds within 250 m and great crested newt zone; precautions needed?",
+      "get": [],
+      "when": "Full form only",
+      "kit_ref": [
+        "GCN zone; ponds within 250 m"
+      ]
+    },
+    {
+      "id": "designations",
+      "who": "surveyor",
+      "q": "Nearest listed building and distance, scheduled monument, conservation area and protected trees",
+      "get": [],
+      "when": "Full form only",
+      "kit_ref": [
+        "Nearest listed building and distance; scheduled monument",
+        "Conservation area, TPO, Article 4"
+      ]
+    },
+    {
+      "id": "article4",
+      "who": "surveyor",
+      "q": "Is the site in an Article 4 direction area?",
+      "get": [
+        {
+          "from": "public",
+          "topic": "article4"
+        }
+      ],
+      "when": "Full form only",
+      "kit_ref": [
+        "Conservation area, TPO, Article 4"
+      ]
+    },
+    {
+      "id": "track_route",
+      "who": "surveyor",
+      "q": "Track grid references, start and end, length, width, area, bends and why, distance from hedges and drains, and the existing track it joins",
+      "get": [
+        {
+          "from": "documents",
+          "words": "site plan|track plan"
+        }
+      ],
+      "when": "Tracks only",
+      "kit_ref": [
+        "Route start, end, length, width, area, deviations and why, offsets",
+        "Existing farm track length and access point"
+      ]
+    },
+    {
+      "id": "track_level",
+      "who": "surveyor",
+      "q": "Ground level along the track (m AOD)",
+      "get": [],
+      "when": "Tracks only",
+      "kit_ref": [
+        "Ground level (m AOD)"
+      ]
+    },
+    {
+      "id": "track_spec",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Surveyor to decide: track build (hardcore or sleepers, peaty soil) and whether to state the spec in the statement",
+      "when": "Tracks only",
+      "kit_ref": [
+        "Soil type (peat / mineral) and RP4 spec",
+        "Track surface type (hardcore / sleepers) and whether to state the RP4 spec (C6)"
+      ]
     },
     {
       "id": "track_use",
-      "group": "client",
+      "who": "client",
       "q": "Where does the track start and end and why does it bend; what uses it, how often, and what happens on that ground in wet weather?",
-      "when": "Tracks only"
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Tracks only",
+      "kit_ref": [
+        "Track users and frequency",
+        "Route start, end, length, width, area, deviations and why, offsets"
+      ]
     },
     {
       "id": "track_build",
-      "group": "client",
-      "q": "Surface and stone source, where dug soil goes, gates, ditch crossings, and any live grant agreement",
-      "when": "Tracks only"
+      "who": "client",
+      "q": "Surface and stone source, peaty soils or not, where dug soil goes, gates, ditch crossings, and any live grant agreement (number and dates)",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Tracks only",
+      "kit_ref": [
+        "Gates; ditch crossing, culvert, outfall",
+        "Capital grant agreement number and dates (live)",
+        "Track surface type (hardcore / sleepers) and whether to state the RP4 spec (C6)"
+      ]
+    },
+    {
+      "id": "stock",
+      "who": "client",
+      "q": "Current stock numbers and trend",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.livestock"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "Tracks only",
+      "prefill": "client.livestock",
+      "kit_ref": [
+        "Stock numbers and trend"
+      ]
+    },
+    {
+      "id": "parallel",
+      "who": "client",
+      "q": "Any other planning application planned for the farm now?",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "public",
+          "topic": "register"
+        }
+      ],
+      "when": "Tracks only",
+      "kit_ref": [
+        "Parallel applications"
+      ]
     }
   ],
+  "not_asked": {
+    "GPDO text, PPG IDs": "Fixed law text the drafter quotes from the kit's law notes; no input needed."
+  },
   "photos": [
     {
       "id": "site",

@@ -8,7 +8,8 @@ answers the master already holds filled in and their source shown. Staff tick an
 press Draft report.
 
 In the "Job board" List each pack is one item: TaskId "_report|<job ref>|<type>", BoardDate "_reports" while it is
-wanted, Task = the pack (JSON, written by the run only). What staff do (answers, ticks, photos marked in, the draft
+wanted and its needs plan is worked out (register/pack_plan.py), "_planning" while that plan is still being worked out
+(off the page; the board only shows how many), Task = the pack (JSON, written by the run only). What staff do (answers, ticks, photos marked in, the draft
 request) is saved by the desk Worker in the Notes column as JSON, and the run never writes it. A pack that is no longer
 wanted (the report is in the files, or the job moved on and nothing was filled in) gets BoardDate "" and leaves the
 page; what staff filled in stays in the List.
@@ -25,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CFG = ROOT / "config"
 PREFIX = "_report|"
 LIVE = "_reports"
+PLANNING = "_planning"
 
 # prefill keys in config/report_packs/*.json -> (tab, column) on the master
 PREFILL = {
@@ -100,14 +102,25 @@ def wanted(job, triggers, files):
     return out
 
 
+def _prefill_key(q):
+    """The master key a question is pre-filled from: its prefill, else the first master source in its get."""
+    if q.get("prefill"): return q["prefill"]
+    return next((s.get("key") for s in q.get("get") or [] if isinstance(s, dict) and s.get("from") == "master"), "")
+
+
 def build_pack(tpl, jr, job, client, card, visit=""):
-    """One pack (the page's report shape) from a template and the master's rows for the job."""
+    """One pack (the page's report shape) from a template and the master's rows for the job. A template question
+    with who/get/judgement (register/pack_needs.py) carries them, and its page group is worked out from them;
+    an older template keeps its group. kit_ref stays in the template (the List item has a size limit)."""
+    from register.pack_needs import derived_group
     rows = {"client": client, "job": job, "card": card}
     qs = []
     for q in tpl.get("questions", []):
-        item = {"id": q["id"], "group": q.get("group", "office"), "q": q["q"]}
+        item = {"id": q["id"], "group": derived_group(q) if "who" in q else q.get("group", "office"), "q": q["q"]}
+        for k in ("who", "get", "judgement"):
+            if k in q: item[k] = q[k]
         if q.get("when"): item["hint"] = q["when"]
-        key = PREFILL.get(q.get("prefill") or "")
+        key = PREFILL.get(_prefill_key(q) or "")
         if key:
             v = _txt(rows[key[0]].get(key[1]))
             if v:
@@ -163,28 +176,34 @@ def dismissed(f):
 
 def publish(lst, wanted_packs, existing=None, log=print, finished=lambda pid: False):
     """Write the packs to the List; take off the ones no longer wanted. -> number of items written.
-    A pack someone has started, or asked to draft, stays on the page until its report is in the job's files, even if
-    the job's stage moves on. finished(pack id) -> True when it is. Answers are never touched."""
+    A pack goes on the page (BoardDate "_reports") once its needs plan is done (pack["plan"]["done"], set by
+    register/pack_plan.py); until then it waits under "_planning". A pack someone has started, or asked to draft, is
+    always on the page, and stays there until its report is in the job's files, even if the job's stage moves on.
+    finished(pack id) -> True when it is. Answers are never touched."""
     from shared.board_list import TASK_JSON_MAX
     existing = lst.read() if existing is None else existing
-    n = 0
+    n = live = planning = 0
     for pid, p in wanted_packs.items():
         tid, text = PREFIX + pid, json.dumps(p, ensure_ascii=False, separators=(",", ":"))
         if dismissed(existing.get(tid, {})): continue          # staff said "not needed": never brought back
-        if len(text) > TASK_JSON_MAX and p.get("research"):   # keep the answers, drop the raw research copy
-            p = dict(p, research={"fp": p["research"].get("fp"), "at": p["research"].get("at"), "answers": []})
+        if len(text) > TASK_JSON_MAX and p.get("research"):   # keep the answers and what was tried, drop the raw research copy
+            r = p["research"]
+            p = dict(p, research={k: r[k] for k in ("fp", "at", "tried") if r.get(k) is not None} | {"answers": []})
             text = json.dumps(p, ensure_ascii=False, separators=(",", ":"))
         if len(text) > TASK_JSON_MAX:
             log(f"Report packs: {pid} is too long for the List; left off"); continue
         cur = existing.get(tid, {})
-        if cur.get("Task") == text and cur.get("BoardDate") == LIVE: continue
-        lst.write(existing, tid, {"Title": f"{p['report']} for {p['job_ref']}"[:255], "BoardDate": LIVE, "Task": text}); n += 1
+        where = LIVE if (p.get("plan") or {}).get("done") or started(cur) or cur.get("BoardDate") == LIVE else PLANNING   # once shown or started: never back to planning
+        if where == LIVE: live += 1
+        else: planning += 1
+        if cur.get("Task") == text and cur.get("BoardDate") == where: continue
+        lst.write(existing, tid, {"Title": f"{p['report']} for {p['job_ref']}"[:255], "BoardDate": where, "Task": text}); n += 1
     for tid, f in list(existing.items()):
         pid = tid[len(PREFIX):]
-        if not tid.startswith(PREFIX) or f.get("BoardDate") != LIVE or pid in wanted_packs: continue
-        if started(f) and not dismissed(f) and not finished(pid): continue      # someone is filling it in: it stays until the report is written
+        if not tid.startswith(PREFIX) or f.get("BoardDate") not in (LIVE, PLANNING) or pid in wanted_packs: continue
+        if f.get("BoardDate") == LIVE and started(f) and not dismissed(f) and not finished(pid): continue  # someone is filling it in: it stays until the report is written
         lst.write(existing, tid, {"BoardDate": ""}); n += 1
-    log(f"Report packs: {len(wanted_packs)} on the Reports page; {n} items written")
+    log(f"Report packs: {live} on the Reports page, {planning} being planned; {n} items written")
     return n
 
 

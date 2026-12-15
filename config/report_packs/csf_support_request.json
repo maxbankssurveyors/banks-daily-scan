@@ -4,115 +4,342 @@
   "questions": [
     {
       "id": "contact_name",
-      "group": "agent",
-      "q": "Contact name (the farmer)",
-      "prefill": "client.name"
+      "q": "Contact name and title (Mr, Mrs, Ms), for \"Mr <Surname>\" in the text",
+      "who": "client",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.name"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "csf|application"
+        }
+      ],
+      "prefill": "client.name",
+      "kit_ref": [
+        "Contact name and title"
+      ]
     },
     {
       "id": "address",
-      "group": "agent",
-      "q": "Postal address with postcode, from RPA or CSF papers, not planning papers",
-      "prefill": "client.address"
+      "q": "Postal address with postcode, from RPA or CSF papers, not planning papers or map names",
+      "who": "client",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.address"
+        },
+        {
+          "from": "master",
+          "key": "client.postcode"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "csf|application"
+        }
+      ],
+      "prefill": "client.address",
+      "kit_ref": [
+        "Address and postcode"
+      ]
     },
     {
       "id": "phone",
-      "group": "agent",
       "q": "Farmer's phone number",
-      "prefill": "client.phone"
+      "who": "client",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.phone"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "csf"
+        }
+      ],
+      "prefill": "client.phone",
+      "kit_ref": [
+        "Telephone, email"
+      ]
     },
     {
       "id": "email",
-      "group": "agent",
       "q": "Farmer's email",
-      "prefill": "client.email"
+      "who": "client",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.email"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "csf"
+        }
+      ],
+      "prefill": "client.email",
+      "kit_ref": [
+        "Telephone, email"
+      ]
     },
     {
       "id": "business_name",
-      "group": "agent",
-      "q": "Farm business name as registered with the RPA"
+      "q": "Farm business name as registered with the RPA",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "application|capital|csf"
+        },
+        {
+          "from": "master",
+          "key": "client.name"
+        }
+      ],
+      "kit_ref": [
+        "Farm business name"
+      ]
     },
     {
       "id": "sbi",
-      "group": "agent",
-      "q": "SBI (9 digits; CPH left off)",
-      "prefill": "client.sbi"
-    },
-    {
-      "id": "enterprise",
-      "group": "agent",
-      "q": "Enterprise (dairy, beef, sheep, mixed, arable)",
-      "prefill": "client.enterprise"
-    },
-    {
-      "id": "earlier_csf",
-      "group": "agent",
-      "q": "Earlier CSF contact on file: forms, visits, signed support forms, Environment Agency emails"
-    },
-    {
-      "id": "rpa_letter",
-      "group": "agent",
-      "q": "Is this answering an RPA request for more information? Letter date, deadline and the items it names"
-    },
-    {
-      "id": "non_table1",
-      "group": "agent",
-      "q": "Codes in the plans or application that are not in Annex 2 Table 1 (kept off the form)"
-    },
-    {
-      "id": "advice_boxes",
-      "group": "agent",
-      "q": "Advice boxes to tick, from the item types"
-    },
-    {
-      "id": "form_date",
-      "group": "office",
-      "q": "Form date"
-    },
-    {
-      "id": "items",
-      "group": "office",
-      "q": "Which Table 1 items go on the form, or is this a site-visit request with no item code yet?"
-    },
-    {
-      "id": "problem_fix",
-      "group": "office",
-      "q": "For each item: the problem now, how the item fixes it, and the extent (some or all)",
-      "when": "items have codes"
-    },
-    {
-      "id": "csf_history",
-      "group": "office",
-      "q": "The five Yes/No answers: contacted CSF before; in last 24 months; visit offered; support letter received; recommended by the Environment Agency"
-    },
-    {
-      "id": "history_conflict",
-      "group": "office",
-      "q": "The file shows different CSF contact: keep your answers? Was any earlier draft sent? Send an existing support form to RPA too?",
-      "when": "file differs from CSF history answers"
-    },
-    {
-      "id": "date_box",
-      "group": "office",
-      "q": "Date box: support letter date, the form date, or blank?"
-    },
-    {
-      "id": "further_info",
-      "group": "office",
-      "q": "Anything for Further information (map, quantities, parcels, RPA deadline)? Default blank"
+      "q": "SBI (9 digits; the CPH is left off)",
+      "who": "client",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.sbi"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "application|csf"
+        }
+      ],
+      "prefill": "client.sbi",
+      "kit_ref": [
+        "SBI"
+      ]
     },
     {
       "id": "area",
-      "group": "client",
       "q": "Total area farmed, as you state it (ha, or ha and acres)",
-      "prefill": "client.land_area"
+      "who": "client",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.land_area"
+        },
+        {
+          "from": "documents",
+          "words": "csf|application"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "repeat request: the earlier CSF form's wording unless you give a new figure",
+      "prefill": "client.land_area",
+      "kit_ref": [
+        "Area farmed"
+      ]
+    },
+    {
+      "id": "enterprise",
+      "q": "Enterprise: dairy, beef, sheep, mixed or arable? Any arable as well as stock?",
+      "who": "client",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.enterprise"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "csf|application"
+        }
+      ],
+      "prefill": "client.enterprise",
+      "kit_ref": [
+        "Enterprise"
+      ]
     },
     {
       "id": "livestock",
-      "group": "client",
       "q": "Livestock numbers today, and housing if you want it mentioned",
+      "who": "client",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.livestock"
+        },
+        {
+          "from": "documents",
+          "words": "csf"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "farm has livestock",
       "prefill": "client.livestock",
-      "when": "farm has livestock"
+      "kit_ref": [
+        "Current livestock numbers"
+      ]
+    },
+    {
+      "id": "earlier_csf",
+      "q": "Earlier CSF contact on file: forms (sent or not), visits, signed support forms, Environment Agency emails. An earlier CSF form for the same farm?",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "csf|catchment"
+        }
+      ],
+      "kit_ref": [
+        "Earlier CSF contact (evidence)"
+      ]
+    },
+    {
+      "id": "rpa_letter",
+      "q": "Is this answering an RPA request for more information? Letter date, deadline and the items it names",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "RPA \"more information\" letter"
+      ]
+    },
+    {
+      "id": "non_table1",
+      "q": "Codes in the plans or application that are not in Annex 2 Table 1 (kept off the form, noted in the handover)",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "plan|application|capital"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Non-Table 1 codes"
+      ]
+    },
+    {
+      "id": "form_date",
+      "q": "Form date",
+      "who": "office",
+      "get": [],
+      "kit_ref": [
+        "Form date"
+      ]
+    },
+    {
+      "id": "items",
+      "q": "Which Table 1 items (codes) go on the form, or is this a site-visit request for a building or yard with no item code yet?",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "application|plan|csf"
+        }
+      ],
+      "when": "answering an RPA letter: only the items it names",
+      "kit_ref": [
+        "Capital items needing CSF support (codes), or the building or yard needing a visit"
+      ]
+    },
+    {
+      "id": "problem_fix",
+      "q": "For each item: the problem now, how the item fixes it, and the extent (some or all), in your words",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "csf"
+        }
+      ],
+      "when": "items have codes; repeat request: the earlier form's line",
+      "kit_ref": [
+        "Problem and how the item helps"
+      ]
+    },
+    {
+      "id": "csf_history",
+      "q": "The five Yes/No answers: contacted CSF before; in last 24 months; visit offered; support letter received; recommended by the Environment Agency",
+      "who": "office",
+      "get": [],
+      "kit_ref": [
+        "CSF history (five Yes/No answers)"
+      ]
+    },
+    {
+      "id": "history_conflict",
+      "q": "The file shows different CSF contact: keep your answers? Was any earlier draft sent? Send an existing support form to RPA too?",
+      "who": "office",
+      "get": [],
+      "when": "file differs from CSF history answers",
+      "kit_ref": [
+        "CSF history (five Yes/No answers)"
+      ]
+    },
+    {
+      "id": "date_box",
+      "q": "Date box: support letter date, the form date, or blank?",
+      "who": "office",
+      "get": [],
+      "when": "not on the June 2025 form",
+      "kit_ref": [
+        "\"Date\" box"
+      ]
+    },
+    {
+      "id": "further_info",
+      "q": "Anything for Further information (map, quantities, parcels, RPA deadline)? Default blank",
+      "who": "surveyor",
+      "get": [],
+      "kit_ref": [
+        "Further information"
+      ]
     }
+  ],
+  "not_asked": {
+    "CPH": "not used: the firm gives the SBI only",
+    "Advice tick boxes": "worked out by the drafter from the item codes (item-type rule), never from an earlier form",
+    "Agent details": "fixed firm details the drafter writes"
+  },
+  "retired": [
+    "advice_boxes"
   ],
   "photos": []
 }

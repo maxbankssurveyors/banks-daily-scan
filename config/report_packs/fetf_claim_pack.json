@@ -4,160 +4,681 @@
   "questions": [
     {
       "id": "agreement",
-      "group": "agent",
-      "q": "Agreement or GFA: scheme and year, number, holder name exactly as written, start and end dates",
-      "prefill": "card.reference_numbers"
+      "q": "Agreement or GFA: scheme and year, number and version (or FETF reference), holder name exactly as written, start and end dates. Which agreement is this claim on?",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "agreement|offer|gfa"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "master",
+          "key": "card.reference_numbers"
+        }
+      ],
+      "prefill": "card.reference_numbers",
+      "kit_ref": [
+        "Scheme and agreement year (CS Capital Grants 20xx, FETF <year> theme)",
+        "Agreement holder name (exact, in full)",
+        "Agreement number and version / FETF reference",
+        "Agreement start and end dates"
+      ]
     },
     {
       "id": "sbi",
-      "group": "agent",
       "q": "SBI",
-      "prefill": "client.sbi"
+      "who": "office",
+      "get": [
+        {
+          "from": "master",
+          "key": "client.sbi"
+        },
+        {
+          "from": "documents",
+          "words": "agreement|offer|gfa"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "prefill": "client.sbi",
+      "kit_ref": [
+        "SBI"
+      ]
+    },
+    {
+      "id": "job_ref",
+      "q": "Job ref for the subject and cover (job folder code with suffix, not the client number)",
+      "who": "office",
+      "get": [
+        {
+          "from": "master",
+          "key": "card.reference_numbers"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Job ref for subject and cover"
+      ]
+    },
+    {
+      "id": "scheme_rules",
+      "q": "Which year's claim rules apply (claim address, deadline, item code year)?",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "gfa|agreement"
+        }
+      ],
+      "when": "FETF",
+      "kit_ref": [
+        "Scheme year rules (address, deadline, code year)"
+      ]
     },
     {
       "id": "farm_address",
-      "group": "agent",
-      "q": "Farm postal address, copied from the award or offer letter (not the invoice)",
-      "prefill": "client.address"
+      "q": "Farm name and postal address, copied from the award or offer letter (not the invoice). Do other sources differ?",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "offer|agreement|gfa"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "master",
+          "key": "client.address"
+        }
+      ],
+      "prefill": "client.address",
+      "kit_ref": [
+        "Farm name and postal address (verbatim)"
+      ]
     },
     {
       "id": "items_agreed",
-      "group": "agent",
-      "q": "Items agreed: code, parcel, quantity, unit, rate, completion and claim-by dates"
+      "q": "Items agreed: code, parcel, quantity, unit and rate, with any notes written against an item",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "agreement|offer|gfa"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Items agreed: code, parcel, quantity, unit, rate, value",
+        "Agreement free-text conditions per item"
+      ]
     },
     {
-      "id": "already_claimed",
-      "group": "agent",
-      "q": "What is already claimed and paid on this agreement, and the quantity left per item and parcel"
-    },
-    {
-      "id": "invoices_on_file",
-      "group": "agent",
-      "q": "Invoices on file: number, supplier, date, items, net, VAT, gross (FETF: make, model, item code)"
-    },
-    {
-      "id": "payments_match",
-      "group": "agent",
-      "q": "Bank payments on file, and do they add up to the invoice total?"
-    },
-    {
-      "id": "dates_before_start",
-      "group": "agent",
-      "q": "Any order, invoice or payment dated before the agreement start date?"
-    },
-    {
-      "id": "consent_on_file",
-      "group": "agent",
-      "q": "Consent on file (planning, prior approval, other), and does its described use and building match the item?"
-    },
-    {
-      "id": "extra_evidence",
-      "group": "agent",
-      "q": "Extra evidence named in the agreement or CSF approval form (e.g. an Environment Agency letter), and is it on file?"
-    },
-    {
-      "id": "photo_count",
-      "group": "agent",
-      "q": "Photos held per item against units agreed; any part-done photos to leave out"
-    },
-    {
-      "id": "redaction",
-      "group": "agent",
-      "q": "Attachments, invoices included, showing sort code, account number or IBAN: redact before sending"
-    },
-    {
-      "id": "claim_by_risk",
-      "group": "agent",
-      "q": "Days left to the claim-by date, and any late-claim risk",
-      "prefill": "job.deadline"
-    },
-    {
-      "id": "claim_lines",
-      "group": "office",
-      "q": "Which items and parcels are in this claim, and is it a part or final claim for each?"
+      "id": "grant_rate",
+      "q": "Grant rate for each item (percentage paid towards it) and whether it is paid on actual or average cost",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "gfa|agreement"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "FETF",
+      "kit_ref": [
+        "Grant rate and cost basis"
+      ]
     },
     {
       "id": "extension",
-      "group": "office",
-      "q": "Has an extension been granted? Current completion and claim-by dates"
+      "q": "Completion and claim-by dates now. Has an extension been granted in writing?",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "agreement|offer|gfa"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Completion and claim-by dates; extension"
+      ]
+    },
+    {
+      "id": "claim_by_risk",
+      "q": "Days left to the claim-by date, and any late-claim band",
+      "who": "office",
+      "get": [
+        {
+          "from": "master",
+          "key": "job.deadline"
+        },
+        {
+          "from": "documents",
+          "words": "agreement|offer|gfa"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "prefill": "job.deadline",
+      "kit_ref": [
+        "Late-claim band"
+      ]
+    },
+    {
+      "id": "already_claimed",
+      "q": "What is already claimed on this agreement (claim no., date, items, parcels, quantities), and the quantity left per item and parcel",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "claim|agreement"
+        }
+      ],
+      "kit_ref": [
+        "Earlier claims on this agreement (claim no., date, items, parcels, quantities)",
+        "Remaining quantity per item and parcel"
+      ]
+    },
+    {
+      "id": "claim_lines",
+      "q": "Which items, parcels and quantities are in this claim as keyed on the Rural Payments service, and is each part or final?",
+      "who": "surveyor",
+      "get": [],
+      "kit_ref": [
+        "Items, parcels and quantity in this claim; part or final per item",
+        "Parcel of each claim line"
+      ]
+    },
+    {
+      "id": "parcel_clash",
+      "q": "Any unit placed in a field with no such item in the agreement, or paired gates in one opening? Leave out, or claim under the neighbouring agreement parcel?",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "agreement"
+        }
+      ],
+      "kit_ref": [
+        "Item allowed in the parcel a unit is placed in",
+        "Units per opening (double gates)"
+      ]
     },
     {
       "id": "rps_claim",
-      "group": "office",
-      "q": "Claim number and date submitted on the Rural Payments service"
-    },
-    {
-      "id": "photo_layout",
-      "group": "office",
-      "q": "Who builds the photo document: admin deck or surveyor document?"
-    },
-    {
-      "id": "sender",
-      "group": "office",
-      "q": "Who sends the evidence email to RPA?"
-    },
-    {
-      "id": "consent_plan",
-      "group": "office",
-      "q": "Consent use differs from the item: what is the plan (new consent, letter from the council)?",
-      "when": "consent use does not match"
+      "q": "Claim number and date submitted on the Rural Payments service",
+      "who": "surveyor",
+      "get": [],
+      "kit_ref": [
+        "Claim number",
+        "Date submitted on RPS"
+      ]
     },
     {
       "id": "rps_tickboxes",
-      "group": "office",
-      "q": "RPS claim form: claim profile text (items not fully claimed and why) and supporting-documents ticks"
+      "q": "Claim form entries: claim profile text (items not fully claimed and why), supporting-documents ticks; FETF hand entries per item (make, model, serial, invoice no., dates)",
+      "who": "surveyor",
+      "get": [],
+      "kit_ref": [
+        "RPS form tick-boxes: claim profile text, supporting documents",
+        "Claim form hand entries"
+      ]
+    },
+    {
+      "id": "invoices_on_file",
+      "q": "Invoices on file: number, supplier, supplier VAT number (letterhead or footer), date, addressee, lines, net, VAT, gross. FETF: make, model and item code per item, addressed to the GFA business?",
+      "who": "office",
+      "get": [
+        {
+          "from": "documents",
+          "words": "invoice|quote"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Invoice details (number, supplier, date, addressee, VAT no., lines, net, VAT, gross)",
+        "FETF invoice: make, model, FETF code per item",
+        "Make and model per item",
+        "Invoice addressee = GFA business",
+        "Supplier VAT number"
+      ]
+    },
+    {
+      "id": "works",
+      "q": "The works as built, from the invoice lines (and drawings for sizes)",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "invoice|quote"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Works specification (\"The works\")"
+      ]
+    },
+    {
+      "id": "payments_match",
+      "q": "Bank payments on file (date, payee, amount, method, deposit): do they add up to the invoice total, and were they paid before the claim?",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "invoice"
+        }
+      ],
+      "kit_ref": [
+        "Payment (date, payee, amount, method, deposit)",
+        "Paid before the claim date"
+      ]
+    },
+    {
+      "id": "dates_before_start",
+      "q": "Any order, invoice or payment dated before the agreement start date?",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "invoice|agreement|gfa"
+        }
+      ],
+      "kit_ref": [
+        "Purchase, order or start date vs agreement start"
+      ]
+    },
+    {
+      "id": "consent_on_file",
+      "q": "Did the work need planning or another consent? Decision notice on file, and does its described use and building match the item?",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "public",
+          "topic": "register"
+        }
+      ],
+      "kit_ref": [
+        "Consent needed; decision notice on file",
+        "Consent's described use and building vs item"
+      ]
+    },
+    {
+      "id": "consent_plan",
+      "q": "Consent use differs from the item, or a condition document is missing: what is the plan (new consent, council letter, ask EA, hold)?",
+      "who": "surveyor",
+      "get": [],
+      "when": "consent use does not match",
+      "kit_ref": [
+        "Consent's described use and building vs item"
+      ]
+    },
+    {
+      "id": "extra_evidence",
+      "q": "Evidence the agreement notes, the CSF approval form and the item rules ask for (e.g. EA letter, serial numbers, before photos): on file or missing?",
+      "who": "surveyor",
+      "get": [
+        {
+          "from": "documents",
+          "words": "agreement|offer|gfa"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "CSF approval form \"Additional requirements\" (e.g. EA SSAFO letter)",
+        "Item evidence needs",
+        "Serial number needed per item"
+      ]
+    },
+    {
+      "id": "redaction",
+      "q": "Attachments, invoices included, showing sort code, account number or IBAN: redact before sending",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "invoice"
+        }
+      ],
+      "kit_ref": [
+        "Bank details on any attachment"
+      ]
+    },
+    {
+      "id": "photo_count",
+      "q": "Photos held: how many per batch and date taken, against units agreed; any part-done photos to leave out",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Photos held: count, batch, date",
+        "Photos per unit vs units agreed",
+        "Part-done photo (posts only, item not fitted)",
+        "Photo date"
+      ]
+    },
+    {
+      "id": "duplicates",
+      "q": "Any duplicate photos (the same image twice)? Keep one of each, or all?",
+      "who": "surveyor",
+      "get": [],
+      "kit_ref": [
+        "Duplicate images"
+      ]
+    },
+    {
+      "id": "rpa_query",
+      "q": "RPA's \"we need more information\" letter: the points queried, reply address, deadline, and the business name as RPA prints it",
+      "who": "office",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "replying to an RPA query",
+      "kit_ref": [
+        "Points queried, reply address, deadline",
+        "Business name for a query reply"
+      ]
+    },
+    {
+      "id": "query_files",
+      "q": "For each RPA point: which file answers it and what it shows (item code, make, serial readable, which part of a system)? Any point not met?",
+      "who": "surveyor",
+      "get": [],
+      "when": "replying to an RPA query",
+      "kit_ref": [
+        "What each new client file shows (item, code, make, plate readable)",
+        "File for each RPA point",
+        "Which part of a two-part system is shown"
+      ]
+    },
+    {
+      "id": "sender",
+      "q": "Who sends the evidence email to RPA, and what is attached (photo PDF only, or with invoices, statements, consents)?",
+      "who": "office",
+      "get": [],
+      "kit_ref": [
+        "Sender and attachment set (sets the email form)"
+      ]
+    },
+    {
+      "id": "photo_layout",
+      "q": "Photo document: surveyor document, deck 2 per page (no stage), or deck 4 per page (with stage)?",
+      "who": "surveyor",
+      "get": [],
+      "kit_ref": [
+        "Photo document layout / builder"
+      ]
     },
     {
       "id": "marked_map",
-      "group": "office",
-      "q": "Do we send a marked agreement map (photo X and arrows) with this claim?"
-    },
-    {
-      "id": "fee",
-      "group": "office",
-      "q": "Surveyor to decide: Banks claim fee for this job (if an invoice line is needed)"
+      "q": "Do we send a marked agreement map (photo X and arrows) with this claim?",
+      "who": "surveyor",
+      "get": [],
+      "kit_ref": [
+        "Map page wanted"
+      ]
     },
     {
       "id": "qty_done",
-      "group": "client",
-      "q": "How much of each item is finished (metres, number, area), and in which fields?"
+      "q": "How much of each item is finished (metres, number, area), and in which fields?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Items, parcels and quantity in this claim; part or final per item"
+      ]
     },
     {
       "id": "photo_fields",
-      "group": "client",
-      "q": "For each numbered photo: which field (last 4 digits), and is it before, during or after the work?"
+      "q": "For each numbered photo: which field (last 4 digits), and is it before, during or after the work? Any photo not part of this claim?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Parcel per photo",
+        "Stage per photo (before / during / completed)",
+        "Part-done photo (posts only, item not fitted)"
+      ]
+    },
+    {
+      "id": "missing_photos",
+      "q": "Please send one completed photo of each unit not yet photographed, and of each field with a claim line, with its field",
+      "who": "client",
+      "get": [],
+      "when": "a unit or claim line has no photo",
+      "kit_ref": [
+        "Completed photo per claim line (item + parcel)",
+        "Photos per unit vs units agreed"
+      ]
+    },
+    {
+      "id": "all_new",
+      "q": "Are all the lengths and units in this claim new, and none of them in the earlier claim?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "not the first claim",
+      "kit_ref": [
+        "Lengths / units in this claim are new"
+      ]
     },
     {
       "id": "invoices",
-      "group": "client",
-      "q": "Please send every invoice for the work (supplier, date, items, VAT number)"
+      "q": "Please send every invoice for the work (supplier, date, items, VAT number)",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "invoice"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Invoice details (number, supplier, date, addressee, VAT no., lines, net, VAT, gross)"
+      ]
     },
     {
       "id": "statements",
-      "group": "client",
-      "q": "Please send bank statements showing each payment, any deposit included, from the business account"
+      "q": "Please send bank statements showing each payment, any deposit included, from the business account",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Payment (date, payee, amount, method, deposit)",
+        "Paid before the claim date"
+      ]
     },
     {
       "id": "start_date",
-      "group": "client",
-      "q": "When were the items ordered or the work started?"
-    },
-    {
-      "id": "other_funding",
-      "group": "client",
-      "q": "Has any of this work had other public funding or another grant?"
+      "q": "When were the items ordered or the work started?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "invoice|quote"
+        }
+      ],
+      "kit_ref": [
+        "Purchase, order or start date vs agreement start"
+      ]
     },
     {
       "id": "own_labour",
-      "group": "client",
-      "q": "Did you or your staff do any of the work? If so, please send signed timesheets"
+      "q": "Did you or your staff do any of the work? If so, please send signed timesheets",
+      "who": "client",
+      "get": [
+        {
+          "from": "documents",
+          "words": "invoice"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Own labour"
+      ]
+    },
+    {
+      "id": "other_funding",
+      "q": "Has any of this work had other public funding or another grant?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "kit_ref": [
+        "Other public funding"
+      ]
+    },
+    {
+      "id": "gateway_prow",
+      "q": "Where is each gateway you have done (field and side)? Does a public footpath or bridleway pass through it?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "public",
+          "topic": "prow"
+        }
+      ],
+      "when": "gateway or track item claimed; public records are a lead only",
+      "kit_ref": [
+        "Gateway on a public right of way (RP1 and similar)"
+      ]
     },
     {
       "id": "floor",
-      "group": "client",
       "q": "Is the floor under the new roof concrete or another sealed surface, and when was it laid?",
-      "when": "roofing item"
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "documents",
+          "words": "invoice"
+        }
+      ],
+      "when": "roofing item",
+      "kit_ref": [
+        "Floor or base condition (roofing items)"
+      ]
+    },
+    {
+      "id": "fetf_photos",
+      "q": "Please send a photo of each item out of its packaging and in place, and a clear photo of its serial plate or certificate (or the number where marked, with a supplier note if no plate is fitted)",
+      "who": "client",
+      "get": [],
+      "when": "FETF",
+      "kit_ref": [
+        "FETF: item out of packaging, serial plate",
+        "Serial number / plate photo",
+        "Serial where no plate is fitted",
+        "Which part of a two-part system is shown"
+      ]
+    },
+    {
+      "id": "invoice_reissue",
+      "q": "Can the supplier re-issue an invoice that is not addressed to the GFA business or has no make and model (with make, model and item code)?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "FETF invoice incomplete",
+      "kit_ref": [
+        "Make and model per item",
+        "Invoice addressee = GFA business"
+      ]
+    },
+    {
+      "id": "query_labels",
+      "q": "For each file you send, which item and which RPA point is it for?",
+      "who": "client",
+      "get": [
+        {
+          "from": "evidence"
+        }
+      ],
+      "when": "replying to an RPA query",
+      "kit_ref": [
+        "What each new client file shows (item, code, make, plate readable)"
+      ]
     }
+  ],
+  "not_asked": {
+    "Photo format accepted by RPA": "fixed RPA rule (law.md); the drafter converts HEIC and decks itself",
+    "Banks claim fee": "never in the pack: invoiced separately from a human-set figure only"
+  },
+  "retired": [
+    "fee"
   ],
   "photos": [
     {
