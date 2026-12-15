@@ -1411,7 +1411,8 @@
    "Card updated": "2026-12-10",
    "Confidence": "medium",
    "client_contact": {
-    "Phone": "01524 000 222"
+    "Phone": "01524 000 222",
+    "Email": "wetherfell@example.com"
    },
    "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients"
   },
@@ -1433,6 +1434,9 @@
    "In plain English": "We applied for a government farm payment (SFI) for Mrs Pike. It was approved, so we now send our bill.",
    "Card updated": "2026-12-03",
    "Confidence": "high",
+   "client_contact": {
+    "Email": "eleanor.pike@example.com"
+   },
    "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients"
   },
   {
@@ -1453,6 +1457,9 @@
    "In plain English": "The dairy has permission for a slurry store, but must get the council to approve the drainage first.",
    "Card updated": "2026-12-01",
    "Confidence": "high",
+   "client_contact": {
+    "Email": "larkbeck@example.com"
+   },
    "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients"
   },
   {
@@ -1471,6 +1478,9 @@
    "In plain English": "A formal valuation of a house and land for the estate.",
    "Card updated": "2026-12-05",
    "Confidence": "high",
+   "client_contact": {
+    "Email": "lindqvist@example.com"
+   },
    "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients"
   },
   {
@@ -1506,6 +1516,9 @@
    "In plain English": "A grazing licence for a field Mr Fenwold lets each summer.",
    "Card updated": "2026-12-06",
    "Confidence": "medium",
+   "client_contact": {
+    "Email": "fenwold@example.com"
+   },
    "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients"
   },
   {
@@ -1540,6 +1553,9 @@
    "In plain English": "A Capital Grant for hedges and gates.",
    "Card updated": "2026-11-30",
    "Confidence": "medium",
+   "client_contact": {
+    "Email": "fellside@example.com"
+   },
    "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients"
   },
   {

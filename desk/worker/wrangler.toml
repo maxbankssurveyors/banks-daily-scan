@@ -41,6 +41,8 @@ binding = "ASSETS"
 run_worker_first = true   # every request, the page and its files too, passes the sign-in check in the Worker
 
 [vars]
+# where client folders live: a signed PDF goes in Clients/<"C17 - ..." client folder>/<"C17-1 - ..." job folder>
+CLIENTS_FOLDER = "https://bankssurveyors.sharepoint.com/sites/BanksCharteredSurveyors/Shared Documents/Banks Chartered surveyors/Clients"
 # The SharePoint site id (host,site-guid,web-guid) and the "Job board" List id, from setup/create_board_list.py.
 # They must be ids: the app can only reach the one List, so it cannot look the site up by its path.
 SITE_ID = "bankssurveyors.sharepoint.com,ec348c44-e4c6-40a0-866a-669b177568f8,9706c6b0-4904-4551-8c40-cd0296e68f7c"

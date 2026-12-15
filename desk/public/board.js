@@ -7,7 +7,7 @@
 import { icon } from "./icons.js";
 import { renderPack, packProgress, drafting } from "./pack.js";
 import { renderJobs, renderJob } from "./jobs.js";
-import { agreementStore, signPage, waitingCount } from "./agreements.js";
+import { agreementStore, signPage, waitingCount, autoSaveSigned } from "./agreements.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 // The Worker sets the meta tag when it serves the page, and then ?api= is ignored. Otherwise ?api= is only for
@@ -22,7 +22,8 @@ const els = new Map();   // task id -> card <li>, reused so focus survives a ref
 
 // ---------------- data ----------------
 const store = API ? liveStore() : demoStore();
-const agreements = agreementStore(API, () => state.me);   // e-signing on each job's page (agreements.js)
+// e-signing on each job's page and BanksSign (agreements.js); the job lookup fills in the client on the send form
+const agreements = agreementStore(API, () => state.me, { job: (ref) => store.job(ref), jobs: () => loadJobs() });
 
 function demoStore() {
   const key = (b) => `banks-board-demo-${b.date}`;
@@ -813,6 +814,16 @@ async function load() {
   me.value = state.me;
   render();
   waitingCount(agreements).then(showSignCount).catch(() => {});   // e-signing may not be set up yet: no count then
+  if (!autoSaved) { autoSaved = true; setTimeout(saveSigned, 0); }
+}
+// once per page load, after the board shows: signed agreements to their job folders (never blocks, never asks)
+let autoSaved = false;
+function saveSigned() {
+  autoSaveSigned(agreements).then((changed) => {
+    if (!changed.length) return;
+    waitingCount(agreements).then(showSignCount).catch(() => {});
+    if (state.view === "sign" && $("#ag-form-sign")?.hidden !== false) drawSign();   // never while someone is filling in the form
+  }).catch(() => {});
 }
 
 $("#me").onchange = (e) => {

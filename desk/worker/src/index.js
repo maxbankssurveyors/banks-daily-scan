@@ -3,7 +3,8 @@
 // emailsync writes the board each morning; this Worker reads it and saves what people do during the day).
 //
 //   GET  /auth/login       Microsoft sign-in (OpenID Connect, code flow with PKCE), then back to ?next=;
-//                          ?mail=1 also asks for delegated Mail.Send (connects the person's Outlook for BanksSign)
+//                          ?mail=1 also asks for delegated Mail.Send and Files.ReadWrite.All (connects the person's
+//                          Outlook for BanksSign: signing emails, and saving signed PDFs to job folders)
 //   GET  /auth/callback    where Microsoft sends people back; sets the __Host-board_session cookie
 //   GET  /auth/logout      clears the session, then shows /signed-out
 //   GET  /api/board        today's board: {date, built_at, team, me, tasks}
@@ -19,6 +20,8 @@
 //   GET  /api/agreements/{id}               one agreement, its signatures and its audit trail
 //   GET  /api/agreements/{id}/document.pdf  the original PDF
 //   POST /api/agreements/{id}/void          withdraw it {reason}; /downloaded notes that the signed PDF was saved
+//   POST /api/agreements/{id}/save          body application/pdf (the signed PDF the page built): saves it into the
+//                          job's SharePoint folder with a staff member's own Microsoft token -> {agreement}
 //   POST /api/agreements/{id}/email/{n}     {}: (re)send signer n's signing email, only when it is their turn
 //                          (agreements are sent with notify email or none; signer rows carry emailed_at, email_error)
 //   GET  /api/mail         {connected, connect_url}: has the signed-in person connected their Outlook
@@ -121,6 +124,10 @@ async function handle(request, env) {
   if (path === "/api/jobs" || path.startsWith("/api/jobs/")) {
     if (request.method !== "GET") throw new HttpError(405, "Use GET to read jobs.");
     return path === "/api/jobs" ? readJobs(env) : readJob(env, decodeURIComponent(path.slice("/api/jobs/".length)));
+  }
+  if (path === "/api/templates" || path.startsWith("/api/templates/")) {
+    if (request.method !== "GET") throw new HttpError(405, "Use GET to read the templates.");
+    return readTemplate(env, path === "/api/templates" ? "" : decodeURIComponent(path.slice("/api/templates/".length)));
   }
   if (path === "/api/reports") {
     if (request.method !== "GET") throw new HttpError(405, "Use GET to read the reports.");
@@ -265,10 +272,14 @@ function safeNext(next) {
   return next;
 }
 
-// What sign-in asks Microsoft for. ?mail=1 (Connect your Outlook) adds offline_access and delegated Mail.Send,
-// so BanksSign can email signers from the person's own mailbox (desk/sign/README.md, "Emailing signers").
+// What sign-in asks Microsoft for. ?mail=1 (Connect your Outlook) adds offline_access, delegated Mail.Send and
+// delegated Files.ReadWrite.All, so BanksSign can email signers from the person's own mailbox and save signed PDFs
+// into job folders they can open (desk/sign/README.md, "Emailing signers" and "Saving the signed PDF").
+// Each later refresh asks for one of the two only (MAIL_REFRESH or FILES_REFRESH), so one never breaks the other.
 const SIGNIN_SCOPE = "openid profile email";
-const MAIL_SCOPE = "openid profile email offline_access https://graph.microsoft.com/Mail.Send";
+const MAIL_SCOPE = "openid profile email offline_access https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Files.ReadWrite.All";
+const MAIL_REFRESH = "offline_access https://graph.microsoft.com/Mail.Send";
+const FILES_REFRESH = "offline_access https://graph.microsoft.com/Files.ReadWrite.All";
 
 async function login(env, url) {
   const state = random(), nonce = random(), verifier = random();
@@ -325,9 +336,9 @@ async function callback(request, env, url) {
     console.error(`desk worker: sign-in refused, not on STAFF: ${email ? `account ${await fingerprint(email)}` : "(no sign-in name)"}`);
     return page(403, "Staff only", STAFF_ONLY, "Sign in with another account", [clear]);
   }
-  // Connect your Outlook: keep the refresh token (encrypted) when Microsoft granted Mail.Send. Never logged, and a
-  // failure here never stops the sign-in.
-  if (body.refresh_token && grantsMail(body.scope) && mailReady(env)) {
+  // Connect your Outlook: keep the refresh token (encrypted) when Microsoft granted Mail.Send or Files.ReadWrite.All.
+  // Never logged, and a failure here never stops the sign-in.
+  if (body.refresh_token && (grantsMail(body.scope) || grantsFiles(body.scope)) && mailReady(env)) {
     try { await saveMailToken(env, email, name, body.refresh_token); }
     catch (err) { console.error(`desk worker: could not save the Outlook connection for account ${await fingerprint(email)}:`, err?.message || err); }
   }
@@ -914,7 +925,7 @@ async function agreements(request, env, me, url, myEmail) {
     if (request.method === "POST") return createAgreement(request, env, me, myEmail);
     throw new HttpError(405, "Use GET to read agreements, or POST to send one.");
   }
-  const m = /^\/([^/]+)(?:\/(document\.pdf|void|downloaded)|\/(email)\/([1-9]\d?))?$/.exec(rest);
+  const m = /^\/([^/]+)(?:\/(document\.pdf|void|downloaded|save)|\/(email)\/([1-9]\d?))?$/.exec(rest);
   if (!m || !UUID.test(m[1])) throw new HttpError(404, NO_AGREEMENT);
   const id = m[1], what = m[2] || m[3];
   if (!what || what === "document.pdf") {
@@ -923,6 +934,7 @@ async function agreements(request, env, me, url, myEmail) {
   }
   if (request.method !== "POST") throw new HttpError(405, "Use POST to change an agreement.");
   if (what === "email") return emailAgain(request, env, id, Number(m[4]));
+  if (what === "save") return saveSigned(request, env, me, myEmail, id);
   return what === "void" ? voidAgreement(request, env, me, id) : downloadedAgreement(request, env, me, id);
 }
 
@@ -938,7 +950,8 @@ async function signerLink(env, id, position) {
   return `${String(env.SIGN_ORIGIN || SIGN_SITE).replace(/\/+$/, "")}/s/${id}/${position}/${mac}`;
 }
 
-// envelopes rows + their signers rows -> the Envelope shape: each envelope with `expired` and its signers in
+// envelopes rows + their signers rows -> the Envelope shape: each envelope with `expired`, the job-folder fields
+// (saved_at, saved_url, save_error, save_tried_at; null until a save is tried) and its signers in
 // order, each signer with `turn` (the first one still waiting, while the agreement is out and in date) and
 // `link` (while they are waiting and the agreement is out and in date; otherwise null).
 async function envelopes(env, rows, signerRows) {
@@ -952,7 +965,8 @@ async function envelopes(env, rows, signerRows) {
     const next = open ? list.find((s) => s.status === "waiting") : null;
     const signers = await Promise.all(list.map(async (s) => ({ ...s, turn: s === next,
       link: open && s.status === "waiting" ? await signerLink(env, e.id, s.position) : null })));
-    return { ...e, expired, signers };
+    return { ...e, saved_at: e.saved_at ?? null, saved_url: e.saved_url ?? null, save_error: e.save_error ?? null,
+      save_tried_at: e.save_tried_at ?? null, expired, signers };
   }));
 }
 
@@ -1140,6 +1154,7 @@ const MAX_ATTACH = 2 * 1024 * 1024;    // bigger PDFs go by link only (Graph's 4
 const NO_MAIL = "Email is not set up yet. Ask Maxwell.";
 const mailReady = (env) => !!env.DB && String(env.MAIL_KEY || "").length >= 32;
 const grantsMail = (scope) => String(scope || "").split(/\s+/).some((s) => /(^|\/)Mail\.Send$/i.test(s));
+const grantsFiles = (scope) => String(scope || "").split(/\s+/).some((s) => /(^|\/)Files\.ReadWrite\.All$/i.test(s));
 
 let aes = { raw: null, key: null };
 async function mailKey(env) {
@@ -1172,21 +1187,23 @@ async function mailStatus(env, email, url) {
   return json({ connected, connect_url: `/auth/login?mail=1&next=${encodeURIComponent(next)}` });
 }
 
-// Sends one email from senderEmail's own mailbox: swaps their refresh token for an access token (keeping the new
-// refresh token Microsoft returns), then Graph /me/sendMail. Graph takes one body, so `text` (the same words) is
-// not sent. -> {ok: true}, or {error}: "connect" when the person must connect Outlook (again), else a short reason.
-async function sendMail(env, senderEmail, { to, toName, subject, html, attachment }) {
-  if (!mailReady(env)) return { error: NO_MAIL };
-  const email = String(senderEmail || "").trim().toLowerCase();
+// A Microsoft access token for `email`'s own account, with one delegated `scope` (MAIL_REFRESH or FILES_REFRESH):
+// swaps their stored refresh token (keeping the new one Microsoft returns, whichever scope asked). -> {token}, or
+// {error}: "connect" when the person must connect Outlook (again), "failed" when Microsoft said no for another
+// reason (the caller says what could not be done), else a short reason. With `forget` (mail), a
+// refused refresh token (invalid_grant) is deleted, as before; without it (files), a refusal, such as consent for
+// Files.ReadWrite.All not given yet, keeps the row, because mail may still work with it. Never logs a token.
+async function userToken(env, email, scope, { forget = false } = {}) {
+  email = String(email || "").trim().toLowerCase();
   if (!email) return { error: "connect" };
   const row = await env.DB.prepare("SELECT refresh_token FROM mail_tokens WHERE email = ?").bind(email).first();
   if (!row) return { error: "connect" };
-  const forget = () => env.DB.prepare("DELETE FROM mail_tokens WHERE email = ?").bind(email).run();
+  const drop = () => env.DB.prepare("DELETE FROM mail_tokens WHERE email = ?").bind(email).run();
   let refresh;
   try { refresh = await openToken(env, row.refresh_token); }
   catch {
     console.error(`desk worker: an Outlook connection could not be read (MAIL_KEY changed?), account ${await fingerprint(email)}`);
-    await forget();
+    if (forget) await drop();
     return { error: "connect" };
   }
 
@@ -1196,21 +1213,25 @@ async function sendMail(env, senderEmail, { to, toName, subject, html, attachmen
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ client_id: env.CLIENT_ID, client_secret: env.CLIENT_SECRET, grant_type: "refresh_token",
-        refresh_token: refresh, scope: MAIL_SCOPE }),
+        refresh_token: refresh, scope }),
     });
     body = await r.json().catch(() => null);
   } catch (err) {
     console.error("desk worker: Outlook token request failed:", err?.message || err);
     return { error: "Microsoft could not be reached. Try again in a minute." };
   }
-  if (body?.error === "invalid_grant") {        // revoked, expired or consent withdrawn: connect again
+  if (forget && body?.error === "invalid_grant") {        // revoked, expired or consent withdrawn: connect again
     console.error(`desk worker: Outlook connection refused (invalid_grant), removed: account ${await fingerprint(email)}`);
-    await forget();
+    await drop();
+    return { error: "connect" };
+  }
+  if (!forget && refused(body)) {                        // no consent for this scope yet, or revoked: connect again
+    console.error(`desk worker: Microsoft refused the ${scope.split("/").pop()} token (${body.error}): account ${await fingerprint(email)}`);
     return { error: "connect" };
   }
   if (!r.ok || !body?.access_token) {
     console.error(`desk worker: Outlook token request failed: ${r.status} ${body?.error || ""}`);
-    return { error: "Microsoft would not let the email be sent just now. Try again in a minute." };
+    return { error: "failed" };
   }
   if (typeof body.refresh_token === "string" && body.refresh_token && body.refresh_token !== refresh) {
     try {
@@ -1218,6 +1239,20 @@ async function sendMail(env, senderEmail, { to, toName, subject, html, attachmen
         .bind(await sealToken(env, body.refresh_token), new Date().toISOString(), email).run();
     } catch (err) { console.error("desk worker: could not keep the new Outlook token:", err?.message || err); }
   }
+  return { token: body.access_token };
+}
+// Microsoft's answers that mean the person has to connect (again): revoked or expired (invalid_grant), or consent
+// missing for the scope asked (consent_required, interaction_required, AADSTS65001).
+const refused = (body) => ["invalid_grant", "consent_required", "interaction_required"].includes(body?.error)
+  || /AADSTS65001\b/.test(String(body?.error_description || "")) || (Array.isArray(body?.error_codes) && body.error_codes.includes(65001));
+
+// Sends one email from senderEmail's own mailbox: a Mail.Send token (userToken), then Graph /me/sendMail. Graph takes
+// one body, so `text` (the same words) is not sent. -> {ok: true}, or {error}: "connect" when the person must connect
+// Outlook (again), else a short reason.
+async function sendMail(env, senderEmail, { to, toName, subject, html, attachment }) {
+  if (!mailReady(env)) return { error: NO_MAIL };
+  const t = await userToken(env, senderEmail, MAIL_REFRESH, { forget: true });
+  if (t.error) return { error: t.error === "failed" ? "Microsoft would not let the email be sent just now. Try again in a minute." : t.error };
 
   const message = { subject, body: { contentType: "HTML", content: html },
     toRecipients: [{ emailAddress: { address: to, name: toName } }] };
@@ -1229,7 +1264,7 @@ async function sendMail(env, senderEmail, { to, toName, subject, html, attachmen
   try {
     s = await fetch(`${G}/me/sendMail`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${body.access_token}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${t.token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ message, saveToSentItems: true }),
     });
   } catch (err) {
@@ -1319,6 +1354,245 @@ async function emailSigner(env, id, position) {
   ]);
   return result;
 }
+
+// ---------------------------------------------------------------- saving the signed PDF (desk/sign/README.md)
+// POST /api/agreements/{id}/save, body application/pdf: the signed PDF a staff browser built (the free plan's CPU
+// cannot build it here). Saved into the job's SharePoint folder with a delegated Files.ReadWrite.All token of the
+// signed-in person, or else of the sender, so it only reaches folders that person can open. The job folder is the
+// child of the job card's client `folder` whose name is the job ref, or starts with it and then a non-digit. The
+// body is passed to Graph as it came (one buffer, never copied or converted). -> {agreement} either way: how it went
+// is on saved_at / saved_url / save_error / save_tried_at and in the audit trail (saved / save_failed).
+const MAX_SIGNED = 12 * 1024 * 1024;
+const SIMPLE_UPLOAD = 4 * 1024 * 1024;  // Graph's limit for one PUT .../content; bigger goes by an upload session
+const NO_FILES = "Saving to SharePoint is not set up yet. Ask Maxwell.";
+const JOB_REF = /^C\d{1,5}-\d{1,4}$/;
+const CLIENT_REF = /^C\d{1,5}$/;   // a client-level agreement (terms of business): saved in the client's own folder
+class SaveError extends Error {}
+
+async function saveSigned(request, env, me, myEmail, id) {
+  if (mediaType(request) !== "application/pdf") throw new HttpError(415, "Send the signed agreement as a PDF.");
+  const e = await env.DB.prepare("SELECT id, job_ref, title, status, completed_at, sender_email, saved_at FROM envelopes WHERE id = ?").bind(id).first();
+  if (!e) throw new HttpError(404, NO_AGREEMENT);
+  if (e.status !== "completed") throw new HttpError(409, "Only an agreement signed by everyone can be saved to the job folder.");
+  const ref = String(e.job_ref || "").trim();
+  if (!ref) throw new HttpError(400, "This agreement has no job or client reference, so it has no folder.");
+  const pdf = await readBytes(request, MAX_SIGNED, "That PDF is too big to save. It can be up to 12 MB.");
+  if (e.saved_at) return json({ agreement: await oneAgreement(env, id) });   // already in the job folder: no second copy
+  if (pdf.length < 5 || utf8(pdf.subarray(0, 5)) !== "%PDF-") throw new HttpError(400, "That file is not a PDF.");
+
+  let saved = null, error;
+  try { saved = await saveToJobFolder(env, ref, fileNameFor(e), pdf, [myEmail, e.sender_email]); }
+  catch (err) {
+    if (err instanceof SaveError || err instanceof HttpError) error = err.message;
+    else {
+      console.error(`desk worker: saving the signed PDF of ${id} failed:`, err?.message || err);
+      error = "The PDF could not be saved just now. Try again later.";
+    }
+  }
+  const at = new Date().toISOString();
+  await env.DB.batch([
+    saved
+      ? env.DB.prepare("UPDATE envelopes SET saved_at = ?, saved_url = ?, save_error = NULL, save_tried_at = ? WHERE id = ?").bind(at, saved, at, id)
+      : env.DB.prepare("UPDATE envelopes SET save_error = ?, save_tried_at = ? WHERE id = ?").bind(error, at, id),
+    addEvent(env, id, at, me, saved ? "saved" : "save_failed", staffIp(request)),
+  ]);
+  return json({ agreement: await oneAgreement(env, id) });
+}
+
+// "{completed date} {title} - signed.pdf": the date in UK time, characters SharePoint refuses ("*:<>?/\|#%) and
+// control characters removed, at most 150 characters (the title is cut, the ending kept).
+const LONDON_DAY = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Europe/London" });
+function fileNameFor(e) {
+  const when = Date.parse(e.completed_at);
+  const clean = (v) => String(v).replace(/["*:<>?/\\|#%\x00-\x1f\x7f]/g, "").replace(/\s+/g, " ").trim();
+  const date = LONDON_DAY.format(Number.isNaN(when) ? new Date() : new Date(when));
+  const end = " - signed.pdf";
+  const title = clean(e.title).slice(0, 150 - end.length - date.length - 1).trim() || "Agreement";
+  return `${date} ${title}${end}`;
+}
+
+// Tries each person in turn (the signed-in one, then the sender): a Files.ReadWrite.All token, then the save. Moves
+// on to the next person when there is no token, or when the client folder cannot be opened with theirs.
+// -> the saved file's webUrl; throws SaveError with the reason for the page.
+async function saveToJobFolder(env, rawRef, name, pdf, people) {
+  if (!mailReady(env)) throw new SaveError(NO_FILES);
+  const ref = String(rawRef).replace(/\s+/g, "").toUpperCase();
+  const clientLevel = CLIENT_REF.test(ref);
+  const it = JOB_REF.test(ref) ? (await itemsWhere(env, "TaskId", `_job|${ref}`))[0] : null;
+  const raw = obj(parseJson(it?.fields?.Task, null))?.folder;   // a SharePoint URL, possibly with spaces in it
+  const folder = typeof raw === "string" && /^https:\/\/[^\x00-\x20\x7f][^\x00-\x1f\x7f]*$/i.test(raw.trim()) ? raw.trim() : "";
+  const noFolder = new SaveError(clientLevel ? `No client folder for ${ref} was found.` : `No job folder for ${ref} was found.`);
+  // the Clients folder: CLIENTS_FOLDER, else the card's folder's parent. The master's folder link can be out of date
+  // (a client folder renamed "C17 - ..."), so the client folder is also found by its ref among Clients' folders.
+  const clients = String(env.CLIENTS_FOLDER || "").trim() || (folder ? folder.replace(/\/[^/]+\/?$/, "") : "");
+  const clientRef = ref.replace(/-\d+$/, "");
+  if (!folder && !clients) { console.error(`desk worker: the job card for ${ref} has no client folder`); throw noFolder; }
+  const tried = new Set();
+  let last = new SaveError("connect");
+  for (const who of people) {
+    const email = String(who || "").trim().toLowerCase();
+    if (!email || tried.has(email)) continue;
+    tried.add(email);
+    const t = await userToken(env, email, FILES_REFRESH);
+    if (t.error) {
+      if (t.error !== "connect" && last.message === "connect") {
+        last = new SaveError(t.error === "failed" ? "Microsoft would not let the PDF be saved just now. Try again later." : t.error);
+      }
+      continue;
+    }
+    let client = folder ? await openFolder(t.token, folder) : { status: 404 };
+    if (client.status === 404 && clients) {     // by the client ref, inside Clients
+      const root = await openFolder(t.token, clients);
+      if (!root.status) {
+        const id = await jobFolder(t.token, root.drive, root.id, clientRef);
+        client = id ? { drive: root.drive, id } : { status: 404 };
+      } else client = root;
+    }
+    if (client.status) {
+      console.error(`desk worker: the client folder for ${ref} could not be opened: ${client.status}`);
+      last = client.status === 404 ? noFolder : spRefused(client.status);
+      if ([401, 403, 404].includes(client.status)) continue;   // not theirs to open: try the next person
+      throw last;
+    }
+    const { drive } = client;
+    if (clientLevel) return upload(t.token, drive, client.id, name, pdf);   // terms of business: the client folder itself
+    const job = await jobFolder(t.token, drive, client.id, ref);
+    if (!job) {
+      console.error(`desk worker: no folder starting ${ref} in the client folder`);
+      throw new SaveError(`The client folder has no ${ref} folder yet. Make one starting "${ref} - ", then press Save now.`);
+    }
+    return upload(t.token, drive, job, name, pdf);
+  }
+  throw last;
+}
+
+// ---------------- agreement templates (desk/sign/README.md, "Templates") ----------------
+// The templates' wording (the firm's own and licensed model agreements) is kept out of this public repo: it lives in
+// KV under tpl:index (the list: id, kind, title, level, new, fields) and tpl:{id} (the whole template), uploaded by
+// sign/upload-templates.mjs from the private "BanksSign templates" folder. Staff only (behind the sign-in above).
+const TEMPLATE_ID = /^[a-z0-9-]{1,60}$/;
+async function readTemplate(env, id) {
+  if (!env.FILES) throw new HttpError(503, "Templates are not set up yet.");
+  if (!id) {
+    const index = await env.FILES.get("tpl:index", "json");
+    return json({ templates: Array.isArray(index?.templates) ? index.templates : [], staff: index?.staff || {} });
+  }
+  if (!TEMPLATE_ID.test(id)) throw new HttpError(404, "There is no template by that name.");
+  const t = await env.FILES.get(`tpl:${id}`, "json");
+  if (!t) throw new HttpError(404, "There is no template by that name.");
+  return json({ template: t });
+}
+
+// A SharePoint folder URL -> {drive, id}, or {status} when Graph refused. The master holds plain library paths
+// (https://x.sharepoint.com/sites/Y/Shared%20Documents/.../Clients/Z), which /shares will not open (403), so these go
+// site -> its libraries -> the path inside the library. Anything else (a sharing link) still goes through /shares.
+async function openFolder(token, url) {
+  let u;
+  try { u = new URL(url); } catch { return { status: 404 }; }
+  let parts;
+  try { parts = u.pathname.split("/").filter(Boolean).map(decodeURIComponent); } catch { return { status: 404 }; }
+  if (parts.length >= 3 && /^(sites|teams)$/i.test(parts[0])) {
+    const site = await userGraph(token, "GET", `${G}/sites/${u.hostname}:/${parts.slice(0, 2).map(encodeURIComponent).join("/")}?$select=id`);
+    if (!site.ok) { await site.body?.cancel().catch(() => {}); return { status: site.status }; }
+    const siteId = (await site.json())?.id;
+    const ds = await userGraph(token, "GET", `${G}/sites/${encodeURIComponent(siteId)}/drives?$select=id,webUrl`);
+    if (!ds.ok) { await ds.body?.cancel().catch(() => {}); return { status: ds.status }; }
+    const low = (a) => a.map((x) => x.toLowerCase()).join("/");
+    let best = null;   // the library whose address is the longest start of the folder's
+    for (const d of (await ds.json())?.value || []) {
+      let dp;
+      try { dp = new URL(d.webUrl).pathname.split("/").filter(Boolean).map(decodeURIComponent); } catch { continue; }
+      if (dp.length <= parts.length && low(parts.slice(0, dp.length)) === low(dp) && (!best || dp.length > best.n)) best = { id: d.id, n: dp.length };
+    }
+    if (!best) return { status: 404 };
+    const rest = parts.slice(best.n).map(encodeURIComponent).join("/");
+    const it = await userGraph(token, "GET", `${G}/drives/${encodeURIComponent(best.id)}/root${rest ? `:/${rest}` : ""}?$select=id,folder`);
+    if (!it.ok) { await it.body?.cancel().catch(() => {}); return { status: it.status }; }
+    const item = await it.json();
+    return item?.id && item.folder ? { drive: best.id, id: item.id } : { status: 404 };
+  }
+  const share = await userGraph(token, "GET", `${G}/shares/u!${toB64url(enc(url))}/driveItem?$select=id,name,folder,parentReference`);
+  if (!share.ok) { await share.body?.cancel().catch(() => {}); return { status: share.status }; }
+  const item = await share.json();
+  return item?.id && item?.parentReference?.driveId ? { drive: item.parentReference.driveId, id: item.id } : { status: 404 };
+}
+
+// The job's folder among the client folder's children, following Graph's pages: the name is the ref, or starts with
+// it and then a non-digit ("C612-1 Grazing licence", never "C612-10 ..."). An exact name wins. -> its id, or null.
+async function jobFolder(token, drive, parent, ref) {
+  const want = ref.toUpperCase();
+  let url = `${G}/drives/${encodeURIComponent(drive)}/items/${encodeURIComponent(parent)}/children?$select=id,name,folder&$top=200`;
+  let best = null;
+  for (let page = 0; url; page++) {
+    if (page >= 50) break;
+    const r = await userGraph(token, "GET", url);
+    if (!r.ok) {
+      await r.body?.cancel().catch(() => {});
+      console.error(`desk worker: the client folder's list could not be read: ${r.status}`);
+      throw spRefused(r.status);
+    }
+    const body = await r.json();
+    for (const c of Array.isArray(body?.value) ? body.value : []) {
+      const n = String(c?.name || "").toUpperCase();
+      if (!c?.folder || !c.id || !n.startsWith(want)) continue;
+      if (n === want) return c.id;
+      if (!best && !/[0-9]/.test(n[want.length])) best = c.id;
+    }
+    url = typeof body?.["@odata.nextLink"] === "string" ? body["@odata.nextLink"] : null;
+  }
+  return best;
+}
+
+// Uploads the PDF into the job folder (conflictBehavior rename: never over another file). Up to 4 MB one PUT; bigger
+// an upload session and one PUT of the whole file to its (pre-authorised) uploadUrl. -> the file's webUrl.
+async function upload(token, drive, folderId, name, pdf) {
+  const at = `${G}/drives/${encodeURIComponent(drive)}/items/${encodeURIComponent(folderId)}:/${encodeURIComponent(name)}:`;
+  let r;
+  if (pdf.length <= SIMPLE_UPLOAD) {
+    r = await userGraph(token, "PUT", `${at}/content?@microsoft.graph.conflictBehavior=rename`, { body: pdf, type: "application/pdf" });
+  } else {
+    const s = await userGraph(token, "POST", `${at}/createUploadSession`,
+      { body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "rename", name } }), type: "application/json" });
+    const session = s.ok ? await s.json().catch(() => null) : null;
+    if (!s.ok) await s.body?.cancel().catch(() => {});
+    const to = typeof session?.uploadUrl === "string" && session.uploadUrl.startsWith("https://") ? session.uploadUrl : null;
+    if (!to) {
+      console.error(`desk worker: upload session refused: ${s.status}`);
+      throw spRefused(s.ok ? 502 : s.status);
+    }
+    try {   // the uploadUrl carries its own authorisation: no token goes with it
+      r = await fetch(to, { method: "PUT", headers: { "Content-Range": `bytes 0-${pdf.length - 1}/${pdf.length}` }, body: pdf });
+    } catch (err) {
+      console.error("desk worker: upload failed:", err?.message || err);
+      throw new SaveError("SharePoint could not be reached. Try again later.");
+    }
+  }
+  if (r.status !== 200 && r.status !== 201) {
+    const said = await r.json().catch(() => null);
+    console.error(`desk worker: upload failed: ${r.status} ${said?.error?.code || ""}`);
+    throw spRefused(r.status);
+  }
+  const item = await r.json().catch(() => null);
+  if (typeof item?.webUrl !== "string" || !item.webUrl) throw new SaveError("SharePoint did not say where the PDF was saved.");
+  return item.webUrl;
+}
+
+// One Graph call with a person's own token (never the app's). Network failures become a SaveError.
+async function userGraph(token, method, url, { body, type } = {}) {
+  if (!url.startsWith(`${G}/`)) throw new Error("refusing to send a user token outside Graph");
+  try {
+    return await fetch(url, { method, body,
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...(type ? { "Content-Type": type } : {}) } });
+  } catch (err) {
+    console.error(`desk worker: Graph ${method} with a user token failed:`, err?.message || err);
+    throw new SaveError("SharePoint could not be reached. Try again later.");
+  }
+}
+
+const spRefused = (status) => new SaveError(status === 401 || status === 403 ? "SharePoint would not let the PDF be saved in the job folder."
+  : status === 413 || status === 507 ? "The job folder has no room for the PDF."
+  : status === 429 || status >= 500 ? "SharePoint is busy. Try again later."
+  : "SharePoint would not save the PDF.");
 
 // ---------------------------------------------------------------- /internal (the sign Worker, no session)
 // POST /internal/next-signer {id} with X-Internal-Key = LINK_KEY, through the sign Worker's service binding: a

@@ -49,7 +49,10 @@ const G = "https://graph.microsoft.com/v1.0/sites/SITE-1/lists/LIST-1/items";
 const world = { items: new Map(), next: 1, calls: [], keyFetches: 0, tokenFetches: 0, tokenBodies: [], codeBodies: [],
   pageSize: 2, fail412: 0, during412: null, graphError: null, signin: null, created: 0, duringCreate: null,
   // Outlook (delegated Mail.Send): live refresh tokens -> mailbox, access tokens -> mailbox, what was sent
-  refresh: new Map(), access: new Map(), rtN: 0, refreshBodies: [], invalidGrant: false, sent: [], sendStatus: 202 };
+  refresh: new Map(), access: new Map(), rtN: 0, refreshBodies: [], invalidGrant: false, sent: [], sendStatus: 202,
+  // SharePoint files with a user token (Files.ReadWrite.All): mailboxes without that consent, shared folders by URL,
+  // drive items, who may open what, the uploads, upload sessions
+  noFiles: new Set(), shares: new Map(), pathCalls: 0, shareCalls: 0, driveItems: new Map(), denied: new Set(), uploads: [], sessions: new Map(), childPage: 2 };
 
 function addItem(fields) {
   const id = String(world.next++);
@@ -98,10 +101,15 @@ globalThis.fetch = async (input, init = {}) => {
       world.refreshBodies.push(form);
       const box = world.refresh.get(form.refresh_token);
       if (world.invalidGrant || !box) return resp({ error: "invalid_grant", error_description: "AADSTS70000 token revoked" }, 400);
+      const files = /Files\.ReadWrite\.All/.test(form.scope || "");
+      if (files && world.noFiles.has(box)) {           // asked for a scope the person has not consented to (yet)
+        return resp({ error: "invalid_grant", error_description: "AADSTS65001: The user or administrator has not consented to use the application.",
+          error_codes: [65001], suberror: "consent_required" }, 400);
+      }
       world.refresh.delete(form.refresh_token);
-      const rt = `rt-${++world.rtN}`, at = `mail-at-${world.rtN}`;
+      const rt = `rt-${++world.rtN}`, at = `${files ? "files" : "mail"}-at-${world.rtN}`;
       world.refresh.set(rt, box); world.access.set(at, box);
-      return resp({ token_type: "Bearer", expires_in: 3599, access_token: at, refresh_token: rt, scope: "https://graph.microsoft.com/Mail.Send" });
+      return resp({ token_type: "Bearer", expires_in: 3599, access_token: at, refresh_token: rt, scope: form.scope.replace(/\boffline_access\b ?/, "") });
     }
   }
   if (url.startsWith(G)) {
@@ -155,6 +163,69 @@ globalThis.fetch = async (input, init = {}) => {
     if (world.sendStatus !== 202) return resp({ error: { code: "ErrorSendFailed", message: "detail mail-at-secret" } }, world.sendStatus);
     world.sent.push({ from: box, ...JSON.parse(init.body) });
     return new Response(null, { status: 202 });
+  }
+  if (url.startsWith("https://graph.microsoft.com/v1.0/shares/") || url.startsWith("https://graph.microsoft.com/v1.0/drives/")
+      || url.startsWith("https://graph.microsoft.com/v1.0/sites/example.sharepoint.com:") || url.startsWith("https://graph.microsoft.com/v1.0/sites/site-x/")) {
+    const auth = (headers.get("authorization") || "").replace(/^Bearer /, "");
+    const box = world.access.get(auth);
+    if (!box || !auth.startsWith("files-at-")) return resp({ error: { code: "InvalidAuthenticationToken" } }, 401);
+    const u = new URL(url);
+    // a plain library path: the site, its libraries, then the path inside the library (as the master holds them)
+    if (method === "GET" && u.pathname === "/v1.0/sites/example.sharepoint.com:/sites/Clients") {
+      world.pathCalls++;
+      return world.denied.has(box) ? resp({ error: { code: "accessDenied" } }, 403) : resp({ id: "site-x" });
+    }
+    if (method === "GET" && u.pathname === "/v1.0/sites/site-x/drives") {
+      return resp({ value: [{ id: "drive-2", webUrl: "https://example.sharepoint.com/sites/Clients/Other" },
+        { id: "drive-1", webUrl: "https://example.sharepoint.com/sites/Clients/Shared%20Documents" }] });
+    }
+    const rm = /^\/v1\.0\/drives\/drive-1\/root:\/(.+)$/.exec(u.pathname);
+    if (method === "GET" && rm) {
+      const item = world.shares.get("https://example.sharepoint.com/sites/Clients/Shared Documents/" + decodeURIComponent(rm[1]));
+      return item ? resp({ id: item.id, name: item.name, folder: { childCount: 0 } }) : resp({ error: { code: "itemNotFound" } }, 404);
+    }
+    const sm = /^\/v1\.0\/shares\/u!([\w-]+)\/driveItem$/.exec(u.pathname);
+    if (method === "GET" && sm) {                    // a sharing URL -> its drive item, if this person may open it
+      world.shareCalls++;
+      const item = world.shares.get(Buffer.from(sm[1], "base64url").toString());
+      if (!item) return resp({ error: { code: "itemNotFound" } }, 404);
+      if (world.denied.has(box)) return resp({ error: { code: "accessDenied" } }, 403);
+      return resp({ id: item.id, name: item.name, folder: { childCount: 0 }, parentReference: { driveId: "drive-1" } });
+    }
+    const cm = /^\/v1\.0\/drives\/drive-1\/items\/([^/]+)\/children$/.exec(u.pathname);
+    if (method === "GET" && cm) {                    // a folder's children, a few at a time
+      const kids = [...world.driveItems.values()].filter((it) => it.parent === decodeURIComponent(cm[1]));
+      const skip = Number(u.searchParams.get("$skiptoken") || 0);
+      const body = { value: kids.slice(skip, skip + world.childPage).map((k) => ({ id: k.id, name: k.name, ...(k.folder ? { folder: { childCount: 0 } } : { file: {} }) })) };
+      if (skip + world.childPage < kids.length) { u.searchParams.set("$skiptoken", String(skip + world.childPage)); body["@odata.nextLink"] = u.toString(); }
+      return resp(body);
+    }
+    const um = /^\/v1\.0\/drives\/drive-1\/items\/([^/:]+):\/([^/:]+):\/(content|createUploadSession)$/.exec(u.pathname);
+    if (um) {
+      const folder = world.driveItems.get(decodeURIComponent(um[1])), name = decodeURIComponent(um[2]);
+      if (!folder?.folder) return resp({ error: { code: "itemNotFound" } }, 404);
+      if (um[3] === "content" && method === "PUT") {
+        const bytes = Buffer.from(init.body);
+        world.uploads.push({ by: box, folder: folder.id, name, bytes, how: "simple", conflict: u.searchParams.get("@microsoft.graph.conflictBehavior"),
+          type: headers.get("content-type") });
+        return resp({ id: `file-${world.uploads.length}`, name, webUrl: `https://example.sharepoint.com/${folder.name}/${encodeURIComponent(name)}` }, 201);
+      }
+      if (um[3] === "createUploadSession" && method === "POST") {
+        const sid = `s${world.sessions.size + 1}`;
+        world.sessions.set(sid, { by: box, folder, name, item: JSON.parse(init.body).item });
+        return resp({ uploadUrl: `https://upload.example.test/session/${sid}`, expirationDateTime: new Date(Date.now() + 864e5).toISOString() });
+      }
+    }
+    return resp({ error: `unexpected Graph files call ${method} ${url}` }, 599);
+  }
+  if (url.startsWith("https://upload.example.test/session/")) {   // an upload session's pre-authorised URL
+    const sess = world.sessions.get(url.split("/").pop());
+    if (!sess || method !== "PUT") return resp({ error: "no session" }, 404);
+    if (headers.get("authorization")) return resp({ error: "a token was sent to the upload URL" }, 400);
+    const bytes = Buffer.from(init.body);
+    if (headers.get("content-range") !== `bytes 0-${bytes.length - 1}/${bytes.length}`) return resp({ error: "bad Content-Range" }, 400);
+    world.uploads.push({ by: sess.by, folder: sess.folder.id, name: sess.name, bytes, how: "session", conflict: sess.item?.["@microsoft.graph.conflictBehavior"] });
+    return resp({ id: `file-${world.uploads.length}`, name: sess.name, webUrl: `https://example.sharepoint.com/${sess.folder.name}/${encodeURIComponent(sess.name)}` }, 201);
   }
   return resp({ error: `unexpected fetch ${method} ${url}` }, 599);
 };
@@ -879,7 +950,8 @@ check("past expires_at: expired, no links, nobody's turn", r.json?.agreement.exp
 }
 // ---------------------------------------------------------------- signing emails (desk/sign/README.md "Emailing signers")
 {
-  const MAIL_SCOPE = "openid profile email offline_access https://graph.microsoft.com/Mail.Send";
+  const MAIL_SCOPE = "openid profile email offline_access https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Files.ReadWrite.All";
+  const MAIL_REFRESH = "offline_access https://graph.microsoft.com/Mail.Send";
   const MAIL_KEY = "mail-key-for-tests-".repeat(3);
   env.MAIL_KEY = MAIL_KEY;
   const tokens = () => rows("SELECT * FROM mail_tokens ORDER BY email");
@@ -906,7 +978,7 @@ check("past expires_at: expired, no links, nobody's turn", r.json?.agreement.exp
   // Connect your Outlook
   r = await raw("/auth/login?mail=1&next=%2F%23sign", { w: worker });
   const mq = new URL(r.location).searchParams;
-  check("mail login: authorize URL asks for offline_access and Mail.Send", r.status === 302 && mq.get("scope") === MAIL_SCOPE
+  check("mail login: authorize URL asks for offline_access, Mail.Send and Files.ReadWrite.All", r.status === 302 && mq.get("scope") === MAIL_SCOPE
     && mq.get("prompt") === "select_account" && mq.get("code_challenge_method") === "S256");
   r = await call("/api/mail", { w: worker });
   check("GET /api/mail before connecting: not connected, connect_url back to /#sign", r.status === 200 && r.json?.connected === false
@@ -958,7 +1030,7 @@ check("past expires_at: expired, no links, nobody's turn", r.json?.agreement.exp
     && msg.attachments[0].name === "FBT Glebe Farm.pdf" && msg.attachments[0].contentType === "application/pdf"
     && Buffer.from(msg.attachments[0].contentBytes, "base64").equals(Buffer.from(PDF)));
   const rb = world.refreshBodies.at(-1) || {};
-  check("email: refresh token swapped (same scope, app secret), the rotated one kept", rb.grant_type === "refresh_token" && rb.scope === MAIL_SCOPE
+  check("email: refresh token swapped (Mail.Send only, app secret), the rotated one kept", rb.grant_type === "refresh_token" && rb.scope === MAIL_REFRESH
     && rb.client_secret === "secret-1" && tokenOf("ann@example.test").refresh_token !== annRow.refresh_token
     && world.refresh.has(await openTok(tokenOf("ann@example.test").refresh_token)) && !world.refresh.has(await openTok(annRow.refresh_token)));
   check("answer: signer 1 emailed_at set, no error; signer 2 not yet", !!M.signers[0].emailed_at && M.signers[0].email_error === null
@@ -1102,7 +1174,184 @@ check("past expires_at: expired, no links, nobody's turn", r.json?.agreement.exp
     delete env.BOARD;
   }
 
-  check("tokens never logged, never stored in plain text", !logs.some((l) => /\brt-\d|mail-at-/.test(l))
+  // ---------------------------------------------------------------- the signed PDF saved to the job folder
+  // (desk/sign/README.md "Saving the signed PDF to the job folder"): Files.ReadWrite.All with a person's own token
+  {
+    const FILES_REFRESH = "offline_access https://graph.microsoft.com/Files.ReadWrite.All";
+    const MOSS = "https://example.sharepoint.com/sites/Clients/Shared Documents/Moss Farm";
+    world.shares.set(MOSS, { id: "client-moss", name: "Moss Farm" });
+    const kid = (id, name, folder = true, parent = "client-moss") => world.driveItems.set(id, { id, name, folder, parent });
+    kid("client-moss", "Moss Farm", true, "root");
+    kid("f-10", "C612-10 Hedge grant");              // must never be taken for C612-1
+    kid("f-file", "C612-1 notes.txt", false);         // a file, not a folder
+    kid("f-20", "C612-20 Barn lease");
+    kid("f-1", "C612-1 Grazing licence");             // on the second page of children
+    const jobCard = (ref, extra = {}) => addItem({ TaskId: `_job|${ref}`, BoardDate: "_job", Title: `Job ${ref}`,
+      Task: JSON.stringify({ "Job ref": ref, Client: "Moss Farm", folder: MOSS, ...extra }) });
+    jobCard("C612-1"); jobCard("C612-2"); jobCard("C612-4", { folder: "" });
+    const SIGNED = new TextEncoder().encode("%PDF-1.7\n% signed copy, secret-pdf-words\n" + "s".repeat(5000));
+    const sizedPdf = (n) => { const b = new Uint8Array(n).fill(32); b.set(new TextEncoder().encode("%PDF-1.7\n")); return b; };
+    const completed = async (opts = {}, extra = {}) => {
+      const a = (await send({ notify: "none", signers: [{ name: "Pat" }], job: "C612-1", title: "Licence, Moss Farm", ...opts }, extra)).json.agreement;
+      sql.prepare("UPDATE envelopes SET status = 'completed', completed_at = ? WHERE id = ?").run("2026-12-15T10:00:00.000Z", a.id);
+      return a;
+    };
+    const save = (id, body = SIGNED, opts = {}) => call(`/api/agreements/${id}/save`, { method: "POST", raw: body, type: "application/pdf", w: worker, ...opts });
+    const evs = (id, what) => rows("SELECT who FROM events WHERE envelope_id = ? AND what = ?", id, what).map((e) => e.who).join();
+    const ups = () => world.uploads.length;
+
+    // success: Ann (connected) saves Ann's agreement
+    const S1 = await completed();
+    let up = ups();
+    const annBefore = tokenOf("ann@example.test").refresh_token;
+    r = await save(S1.id);
+    const u1 = world.uploads.at(-1), a1 = r.json?.agreement;
+    check("save: 200 {agreement}, one simple PUT into the job folder 'C612-1 Grazing licence' (found on page 2), not 'C612-10 ...'",
+      r.status === 200 && ups() === up + 1 && u1.folder === "f-1" && u1.how === "simple" && u1.type === "application/pdf");
+    check("save: file name '2026-12-15 Licence, Moss Farm - signed.pdf', conflictBehavior=rename, the exact bytes, Ann's own token",
+      u1.name === "2026-12-15 Licence, Moss Farm - signed.pdf" && u1.conflict === "rename" && u1.bytes.equals(Buffer.from(SIGNED))
+      && u1.by === "ann@example.test");
+    check("save: saved_at, saved_url (the file's webUrl), save_error null, save_tried_at; event 'saved' by the person", !!a1?.saved_at
+      && a1.saved_url === `https://example.sharepoint.com/C612-1 Grazing licence/${encodeURIComponent(u1.name)}` && a1.save_error === null && !!a1.save_tried_at
+      && evs(S1.id, "saved") === "Ann" && evs(S1.id, "save_failed") === "");
+    const fb = world.refreshBodies.at(-1) || {};
+    check("save: the master's plain library path is opened by site and library, never through /shares (which refuses it)",
+      world.pathCalls > 0 && world.shareCalls === 0);
+    check("save: refresh asks for Files.ReadWrite.All only; the rotated token kept", fb.scope === FILES_REFRESH && fb.grant_type === "refresh_token"
+      && tokenOf("ann@example.test").refresh_token !== annBefore && world.refresh.has(await openTok(tokenOf("ann@example.test").refresh_token)));
+    up = ups();
+    r = await save(S1.id);
+    check("save again once saved: nothing uploaded twice, still saved", r.status === 200 && ups() === up && r.json?.agreement.saved_url === a1.saved_url);
+
+    // the rows every agreements route sends carry the job-folder fields
+    const listed = (await call("/api/agreements?status=all", { w: worker })).json?.agreements || [];
+    const four = (a) => ["saved_at", "saved_url", "save_error", "save_tried_at"].every((k) => k in a);
+    check("rows carry saved_at, saved_url, save_error, save_tried_at: status=all (completed included), ?job, detail, create",
+      listed.length > 0 && listed.every(four) && listed.find((a) => a.id === S1.id)?.saved_url === a1.saved_url
+      && listed.some((a) => a.status === "completed")
+      && (await call("/api/agreements?job=C612-1", { w: worker })).json?.agreements.every(four)
+      && (await call(`/api/agreements/${S1.id}`, { w: worker })).json?.agreement.saved_url === a1.saved_url
+      && four(S1) && S1.saved_at === null && S1.save_error === null);
+
+    // the job folder must exist: C612-2 has only 'C612-20 ...'; C612-4's card has no folder; C99-9 has no card
+    up = ups();
+    for (const [job, title] of [["C612-2", "Two"], ["C612-4", "Four"], ["C99-9", "Nine"]]) {
+      const X = await completed({ job, title });
+      r = await save(X.id);
+      check(`no job folder for ${job}: 200, save_error says so, save_tried_at, event save_failed, nothing uploaded`, r.status === 200
+        && r.json?.agreement.save_error === (job === "C612-2" ? 'The client folder has no C612-2 folder yet. Make one starting "C612-2 - ", then press Save now.'
+          : `No job folder for ${job} was found.`) && !!r.json.agreement.save_tried_at && r.json.agreement.saved_at === null
+        && evs(X.id, "save_failed") === "Ann" && ups() === up);
+    }
+
+    // the master's folder link is out of date (or missing): the client folder is found by its ref inside CLIENTS_FOLDER
+    {
+      const CLIENTS = "https://example.sharepoint.com/sites/Clients/Shared Documents/Clients";
+      world.shares.set(CLIENTS, { id: "clients-root", name: "Clients" });
+      kid("clients-root", "Clients", true, "root");
+      kid("c-6120", "C6120 - Not this one", true, "clients-root");
+      kid("c-612", "C612 - Moss Farm", true, "clients-root");
+      kid("j-7", "C612-7 - Barn conversion", true, "c-612");
+      jobCard("C612-7", { folder: "https://example.sharepoint.com/sites/Clients/Shared Documents/Moss Farm Old" });
+      jobCard("C612-8", { folder: "" });
+      kid("j-8", "C612-8 - Hedges", true, "c-612");
+      env.CLIENTS_FOLDER = CLIENTS;
+      up = ups();
+      for (const [job, folder] of [["C612-7", "j-7"], ["C612-8", "j-8"]]) {
+        const X = await completed({ job, title: "Fallback" });
+        r = await save(X.id);
+        check(`stale or missing folder link (${job}): found Clients/'C612 - Moss Farm' by ref (not C6120), saved in its ${job} folder`,
+          r.status === 200 && !!r.json?.agreement.saved_at && world.uploads.at(-1)?.folder === folder);
+      }
+      check("fallback: one upload each", ups() === up + 2);
+      // terms of business belong to the client: a client ref saves into the client's own folder
+      const T = await completed({ job: "c612", title: "Terms of Business" });
+      r = await save(T.id);
+      check("client-level agreement (job box 'c612'): saved in Clients/'C612 - Moss Farm' itself, not a job folder",
+        r.status === 200 && !!r.json?.agreement.saved_at && world.uploads.at(-1)?.folder === "c-612" && ups() === up + 3);
+      const T2 = await completed({ job: "C999", title: "Terms of Business" });
+      r = await save(T2.id);
+      check("client-level agreement with no client folder: 'No client folder for C999 was found.'",
+        r.json?.agreement.save_error === "No client folder for C999 was found." && ups() === up + 3);
+      delete env.CLIENTS_FOLDER;
+      up = ups();
+    }
+
+    // no usable token: "connect"
+    const CARA = (await signIn({ email: "cara@example.test", w: worker })).session;
+    const SC = await completed({}, { session: CARA });
+    r = await save(SC.id, SIGNED, { session: CARA });
+    check("no token (Cara, who sent it, never connected): save_error 'connect', nothing uploaded", r.status === 200
+      && r.json?.agreement.save_error === "connect" && r.json.agreement.saved_at === null && ups() === up && evs(SC.id, "save_failed") === "Cara");
+
+    // falls back from the person pressing it to the sender
+    const SB = await completed({ title: "Bob's licence" }, { session: BOB2 });
+    r = await save(SB.id, SIGNED, { session: CARA });
+    check("save: Cara has no token, so it is saved with the sender's (Bob's); event by Cara", r.status === 200 && !!r.json?.agreement.saved_at
+      && world.uploads.at(-1).by === "bob@example.test" && evs(SB.id, "saved") === "Cara");
+
+    // Files.ReadWrite.All not consented: no row deleted (mail still works), and on to the sender
+    world.noFiles.add("ann@example.test");
+    const SA = await completed({ title: "Ann no files" });
+    r = await save(SA.id);
+    check("files consent missing (AADSTS65001): 'connect', and Ann's Outlook connection is kept", r.json?.agreement.save_error === "connect"
+      && !!tokenOf("ann@example.test") && (await call("/api/mail", { w: worker })).json?.connected === true);
+    sent = world.sent.length;
+    r = await send({ notify: "email", signers: TWO, title: "Still emails" });
+    check("... and Ann's emails still go (the mail refresh asks for Mail.Send only)", r.json?.agreement.signers[0].emailed_at && world.sent.length === sent + 1
+      && world.refreshBodies.at(-1).scope === MAIL_REFRESH);
+    const SB2 = await completed({ title: "Bob's other licence" }, { session: BOB2 });
+    r = await save(SB2.id);
+    check("files consent missing for Ann: falls back to the sender (Bob)", !!r.json?.agreement.saved_at && world.uploads.at(-1).by === "bob@example.test");
+    world.noFiles.delete("ann@example.test");
+
+    // the person pressing it cannot open the client folder: on to the sender
+    world.denied.add("ann@example.test");
+    const SB3 = await completed({ title: "Bob's third" }, { session: BOB2 });
+    r = await save(SB3.id);
+    world.denied.delete("ann@example.test");
+    check("client folder refused (403) with Ann's token: saved with the sender's", !!r.json?.agreement.saved_at && world.uploads.at(-1).by === "bob@example.test");
+
+    // over 4 MB: an upload session, one PUT with Content-Range, no token on the upload URL
+    const S4 = await completed({ title: "Big: lease? <draft>" });
+    const big4 = sizedPdf(4 * 1024 * 1024 + 1);
+    r = await save(S4.id, big4);
+    const u4 = world.uploads.at(-1);
+    check("over 4 MB: upload session (conflictBehavior rename), one PUT of the whole file, saved", r.status === 200 && u4.how === "session"
+      && u4.conflict === "rename" && u4.bytes.length === big4.length && u4.folder === "f-1" && !!r.json?.agreement.saved_url);
+    check("file name: characters SharePoint refuses removed", u4.name === "2026-12-15 Big lease draft - signed.pdf");
+    const S5 = await completed({ title: "t".repeat(150) });
+    r = await save(S5.id, sizedPdf(4 * 1024 * 1024));
+    check("exactly 4 MB: one simple PUT; long title cut to a 150-character name, ending kept", world.uploads.at(-1).how === "simple"
+      && world.uploads.at(-1).name.length === 150 && world.uploads.at(-1).name.endsWith("t - signed.pdf"));
+
+    // refusals
+    const OUT = (await send({ notify: "none", signers: [{ name: "Pat" }], job: "C612-1", title: "Not signed yet" })).json.agreement;
+    up = ups();
+    check("save: not completed 409, unknown 404, GET 405", (await save(OUT.id)).status === 409
+      && (await save("00000000-0000-4000-8000-000000000000")).status === 404 && (await call(`/api/agreements/${OUT.id}/save`, { w: worker })).status === 405);
+    const NJ = await completed({ title: "No job" });
+    sql.prepare("UPDATE envelopes SET job_ref = '' WHERE id = ?").run(NJ.id);
+    const S6 = await completed({ title: "Refusals" });
+    check("save: no job ref 400; not a PDF 400; not application/pdf 415; over 12 MB 413; nothing uploaded or recorded",
+      (await save(NJ.id)).status === 400 && (await save(S6.id, new TextEncoder().encode("hello, not a pdf"))).status === 400
+      && (await call(`/api/agreements/${S6.id}/save`, { method: "POST", raw: SIGNED, type: "application/octet-stream", w: worker })).status === 415
+      && (await save(S6.id, sizedPdf(12 * 1024 * 1024 + 1))).status === 413 && ups() === up
+      && rows("SELECT save_tried_at FROM envelopes WHERE id = ?", S6.id)[0].save_tried_at === null);
+    check("save from another site: 403", (await save(S6.id, SIGNED, { origin: "https://evil.example" })).status === 403 && ups() === up);
+
+    // a connection with Files.ReadWrite.All only is kept too
+    await signIn({ w: worker, mail: true, email: "cara@example.test", grantScope: "https://graph.microsoft.com/Files.ReadWrite.All" });
+    r = await save(SC.id, SIGNED, { session: CARA });
+    check("sign-in granting Files.ReadWrite.All only: stored, and Cara's save now works", !!tokenOf("cara@example.test")
+      && !!r.json?.agreement.saved_at && r.json.agreement.save_error === null && world.uploads.at(-1).by === "cara@example.test");
+    check("every mail refresh asked for Mail.Send only, every files refresh for Files.ReadWrite.All only",
+      world.refreshBodies.every((b) => b.scope === MAIL_REFRESH || b.scope === FILES_REFRESH)
+      && world.refreshBodies.some((b) => b.scope === FILES_REFRESH));
+    check("no PDF contents or file tokens logged", !logs.some((l) => /secret-pdf-words|files-at-/.test(l)));
+  }
+
+  check("tokens never logged, never stored in plain text", !logs.some((l) => /\brt-\d|mail-at-|files-at-/.test(l))
     && !JSON.stringify(tokens()).includes("rt-"));
   delete env.MAIL_KEY;
 }

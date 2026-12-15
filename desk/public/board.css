@@ -756,6 +756,8 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .ag-void label { font-size: 15px; font-weight: 700; }
 .ag-void .ag-actions { margin-top: 0; }
 .ag textarea, .ag input[type="text"], .ag input[type="email"] { width: 100%; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); font-size: 16px; }
+.ag-form select { width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); font-size: 16px; color: var(--plum); }
+.ag-form select option, .ag-form select optgroup { background: var(--surface); color: var(--ink, inherit); }
 .ag textarea { resize: vertical; }
 .ag textarea:focus, .ag input:focus { outline: none; border-color: var(--indigo); box-shadow: 0 0 0 3px var(--focus-glow); }
 .ag input::placeholder, .ag textarea::placeholder { color: var(--muted); }
@@ -815,3 +817,28 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .btn-priority:hover { background: var(--note-bg); }
 .jobs-today { white-space: nowrap; }
 .jobs-today .btn { min-height: 34px; }
+
+/* ---------- BanksSign: signed PDF saved to the job folder; client filled in from the job card ---------- */
+.ag-save { margin: 10px 0 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--ground); color: var(--plum); font-size: 14px; overflow-wrap: anywhere; }
+.ag-save-ok { border-color: var(--ok-line); background: var(--ok-bg); color: var(--ok-strong); font-weight: 700; }
+.ag-save-ok span { font-weight: 400; color: var(--muted); }
+.ag-save-failed { border-color: var(--warn-line); background: var(--warn-bg); }
+.ag-save-none { color: var(--muted); }
+.ag-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 4px; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--ground); }
+.ag-pick .ag-label { flex-basis: 100%; }
+.ag-filled { grid-column: 2 / -1; color: var(--tan-dark); font-weight: 700; }
+@media (max-width: 760px) { .ag-filled { grid-column: 2; } }
+/* BanksSign: the template's fields (agreements.js, "the Banks template") */
+.ag-tpl { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--ground); }
+.ag-radio { display: flex; gap: 8px; align-items: center; font-size: 15px; }
+.ag-radio input { width: 18px; height: 18px; accent-color: var(--primary); }
+.ag-tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px 14px; }
+.ag-tf { display: grid; gap: 3px; align-content: start; }
+.ag-tf-wide { grid-column: 1 / -1; }
+.ag-tf .ag-label { font-size: 13px; }
+.ag-tf input, .ag-tf select, .ag-tf textarea { width: 100%; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); font-size: 15px; color: var(--plum); }
+.ag-tf.is-auto input, .ag-tf.is-auto textarea, .ag-tf.is-auto select { border-color: var(--tan); background: var(--note-bg); }
+.ag-tf.is-auto .ag-label::after { content: " · from the job card"; font-weight: 400; color: var(--tan-dark); }
+.ag-tpl-new { color: var(--tan-dark); font-weight: 700; }
+.ag-tmore summary { cursor: pointer; font-weight: 700; color: var(--indigo); padding: 4px 0; }
+.ag-tmore[open] summary { margin-bottom: 8px; }

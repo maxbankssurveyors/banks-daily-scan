@@ -152,6 +152,14 @@ anything else under `/internal` is 404). `POST /api/agreements/{id}/email/{n}` s
 attached, bigger ones by link only. A failed email never stops an agreement: the signer's `email_error` says why
 (`connect` when the sender must connect Outlook first), and "Copy link" still works.
 
+When everyone has signed, the page builds the signed PDF and sends it to `POST /api/agreements/{id}/save`
+(`application/pdf`, up to 12 MB). The Worker saves it into the job's SharePoint folder (the child of the job card's
+client `folder` named after the job ref) as `{date} {title} - signed.pdf`, with the delegated
+`Files.ReadWrite.All` token of the person whose browser sent it, or else the sender's, so it only reaches folders
+they can open. Connect Outlook (`?mail=1`) asks for that permission too; each later refresh asks for `Mail.Send` or
+`Files.ReadWrite.All` alone, so a missing files consent never breaks emails. The agreement's `saved_at`,
+`saved_url`, `save_error` (`connect`, or a plain reason) and `save_tried_at` say how it went.
+
 ### Settings
 
 In `worker/wrangler.toml` (not secret): `SITE_ID`, `LIST_ID`, `SIGN_ORIGIN`, and the `DB` and `FILES` bindings (their ids

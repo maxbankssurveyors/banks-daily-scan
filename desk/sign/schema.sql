@@ -19,7 +19,12 @@ CREATE TABLE IF NOT EXISTS envelopes (
   voided_at    TEXT,
   void_reason  TEXT,
   notify       TEXT NOT NULL DEFAULT 'none', -- email: each signer is emailed in turn; none: staff send links
-  sender_email TEXT                         -- whose Outlook sends the emails: the staff sign-in of created_by
+  sender_email TEXT,                        -- whose Outlook sends the emails: the staff sign-in of created_by
+  -- the signed PDF in the job folder (15 Dec 2026): when and where it was saved, or why it could not be
+  saved_at TEXT,
+  saved_url TEXT,
+  save_error TEXT,
+  save_tried_at TEXT
 );
 CREATE INDEX IF NOT EXISTS envelopes_job ON envelopes (job_ref);
 CREATE INDEX IF NOT EXISTS envelopes_status ON envelopes (status);

@@ -38,6 +38,7 @@ export function ukTime(iso, seconds = false) {
 const WHAT = {
   created: "Sent for signing", viewed: "Opened the signing link", signed: "Signed", declined: "Declined to sign",
   completed: "Everyone has signed", voided: "Withdrawn", downloaded: "Signed PDF saved by staff",
+  emailed: "Signing link emailed", email_failed: "Signing email not sent", saved: "Saved to the job folder", save_failed: "Not saved to the job folder",
 };
 
 // characters the standard fonts (WinAnsi) cannot show, and what to show instead
@@ -50,7 +51,7 @@ const SWAP = {
 };
 
 // text -> text the font can draw: one line, nothing it cannot encode
-function cleaner(font) {
+export function cleaner(font) {
   const known = new Map();
   const can = (ch) => {
     if (!known.has(ch)) { let ok = true; try { font.widthOfTextAtSize(ch, 10); } catch { ok = false; } known.set(ch, ok); }
@@ -70,7 +71,7 @@ function cleaner(font) {
 }
 
 // cleaned text -> lines no wider than width; a word too long for a line (a hash, a browser name) is broken
-function wrap(text, font, size, width) {
+export function wrap(text, font, size, width) {
   const fits = (t) => font.widthOfTextAtSize(t, size) <= width;
   const lines = [];
   let line = "";
@@ -94,7 +95,7 @@ function wrap(text, font, size, width) {
  * -> Uint8Array, the signed PDF
  */
 export async function buildSignedPdf(originalBytes, agreement, events = []) {
-  const { PDFDocument, StandardFonts, rgb, degrees } = await loadPdfLib();
+  const { PDFDocument, StandardFonts, rgb, degrees, PDFName } = await loadPdfLib();
   let pdf;
   try { pdf = await PDFDocument.load(originalBytes, { updateMetadata: false }); }
   catch (err) {
@@ -132,13 +133,64 @@ export async function buildSignedPdf(originalBytes, agreement, events = []) {
     page.drawText(text, { x: at.x, y: at.y, size, font: helv, color: grey, rotate: degrees(at.r) });
   });
 
+  // 1b. a PDF made from a Banks template says where its signature boxes are (template-pdf.js): each signer's
+  // signature, name and date go in their box. Boxes are grouped by party ("client", "tenant"...); a signer takes the
+  // group whose party matches their role, else the next unclaimed group in the document's order. Witness boxes stay
+  // blank (a witness signs on paper).
+  const embedSig = async (s) => {
+    if (!s.signature) return null;
+    try { return /^data:image\/jpe?g/i.test(s.signature) ? await pdf.embedJpg(s.signature) : await pdf.embedPng(s.signature); }
+    catch { return null; }
+  };
+  let boxes = [];
+  try {
+    const raw = pdf.getInfoDict().lookup(PDFName.of("BanksSignBoxes"));
+    const parsed = raw ? JSON.parse(raw.decodeText()) : [];
+    if (Array.isArray(parsed)) boxes = parsed.filter((b) => b && Number.isInteger(b.page) && b.page >= 0 && b.page < n && b.who !== "witness");
+  } catch { boxes = []; }
+  if (boxes.length) {
+    const groups = [];
+    for (const b of boxes) { let g = groups.find((x) => x.who === b.who); if (!g) groups.push(g = { who: b.who, label: b.label, boxes: [] }); g.boxes.push(b); }
+    const said = (v) => String(v || "").toLowerCase();
+    for (const s of signers.filter((x) => x.status === "signed")) {
+      const role = said(s.role);
+      let g = role && groups.find((x) => !x.taken && (role.includes(x.who) || x.who.includes(role) || said(x.label).includes(role)));
+      g ||= groups.find((x) => !x.taken);
+      if (!g) break;
+      g.taken = true;
+      const img = await embedSig(s);
+      for (const b of g.boxes) {
+        const p = originals[b.page];
+        if (img) {
+          const k = Math.min((b.w - 40) / img.width, 34 / img.height, 1);   // sits on the signature line, 56 up the box
+          p.drawImage(img, { x: b.x + 16, y: b.y + 58, width: img.width * k, height: img.height * k });
+        } else {
+          const typed = clean(ital, s.typed_name || s.name || "");
+          const size = Math.min(20, 20 * (b.w - 40) / Math.max(b.w - 40, ital.widthOfTextAtSize(typed, 20)));
+          p.drawText(typed, { x: b.x + 16, y: b.y + 61, size, font: ital, color: navy });
+        }
+        p.drawText(clean(helv, s.name || "").slice(0, 40), { x: b.x + 42, y: b.y + 19, size: 8.5, font: helv, color: plum });
+        p.drawText(clean(helv, ukTime(s.signed_at).split(",")[0]), { x: b.x + 212, y: b.y + 19, size: 8.5, font: helv, color: plum });
+      }
+    }
+  }
+
   // a simple writer for the added pages: moves down the page, starts a new page when it runs out of room
   let page, y, kind;
   const footer = () => {
     const t = clean(helv, `Signed electronically. Agreement ${id8}. ${kind}.`);
     page.drawText(t, { x: (A4[0] - helv.widthOfTextAtSize(t, 7)) / 2, y: 24, size: 7, font: helv, color: grey });
   };
-  const newPage = (k) => { kind = k; page = pdf.addPage(A4); y = A4[1] - M; footer(); };
+  const tan = rgb(0x86 / 255, 0x77 / 255, 0x60 / 255), tanLight = rgb(0xa3 / 255, 0x95 / 255, 0x80 / 255);
+  const newPage = (k) => {   // the job board's letterhead band (template-pdf.js), smaller
+    kind = k; page = pdf.addPage(A4); footer();
+    page.drawRectangle({ x: 0, y: A4[1] - 74, width: A4[0], height: 74, color: navy });
+    page.drawText("BANKS", { x: M, y: A4[1] - 38, size: 17, font: bold, color: rgb(1, 1, 1), characterSpacing: 3 });
+    page.drawText("CHARTERED SURVEYORS", { x: M + 1, y: A4[1] - 50, size: 6, font: bold, color: tanLight, characterSpacing: 1.3 });
+    const tag = clean(bold, `BANKSSIGN  \u00b7  ${String(k).toUpperCase()}`);
+    page.drawText(tag, { x: A4[0] - M - bold.widthOfTextAtSize(tag, 7) - tag.length * 0.8, y: A4[1] - 41, size: 7, font: bold, color: tanLight, characterSpacing: 0.8 });
+    y = A4[1] - 74 - 30;
+  };
   const room = (h) => { if (y - h < M) { newPage(kind); return true; } return false; };
   const write = (s, { f = helv, size = 10, color = plum, x = M, width = W, gap = 1.35 } = {}) => {
     for (const line of wrap(clean(f, s), f, size, width)) {
@@ -149,7 +201,10 @@ export async function buildSignedPdf(originalBytes, agreement, events = []) {
   };
   const space = (h) => { y -= h; };
   const hr = () => { room(10); y -= 6; page.drawLine({ start: { x: M, y }, end: { x: M + W, y }, thickness: 0.6, color: rule }); y -= 6; };
-  const heading = (t) => { write(t, { f: bold, size: 20, color: navy }); space(4); };
+  const heading = (t) => {
+    write(t, { f: bold, size: 20, color: navy }); space(6);
+    page.drawRectangle({ x: M, y, width: 30, height: 1.8, color: tan }); space(10);
+  };
 
   // 2. Signatures
   newPage("Signatures");
@@ -158,8 +213,9 @@ export async function buildSignedPdf(originalBytes, agreement, events = []) {
   write(`Agreement ${a.id || ""}${a.file_name ? `, ${a.file_name}` : ""}`, { size: 9, color: grey });
   hr();
   for (const s of signers) {
-    room(140);
+    room(150);
     space(10);
+    const cardTop = y + 4, cardPage = page;
     write(`Signer ${s.position}${s.role ? `: ${s.role}` : ""}`, { f: bold, size: 11, color: navy });
     write(s.name || "", { size: 11 });
     space(8);
@@ -186,6 +242,7 @@ export async function buildSignedPdf(originalBytes, agreement, events = []) {
     const said = s.status === "signed" ? `Signed ${ukTime(s.signed_at)} (UK time)${s.signature ? "" : ", by typing their name"}`
       : s.status === "declined" ? `Declined${s.decline_reason ? `: ${s.decline_reason}` : ""}` : "Not signed";
     write(said, { size: 9, color: grey });
+    if (page === cardPage) page.drawRectangle({ x: M - 12, y: y - 2, width: 3, height: cardTop - y + 2, color: s.status === "signed" ? tan : rule });
     space(8);
   }
 

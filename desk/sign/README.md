@@ -150,3 +150,77 @@ The PDF is attached when it is 2 MB or less (bigger ones: the line says "attache
 signature" and the link is the only way in), to stay inside Graph's 4 MB message limit and the free plan's CPU.
 For signer 2 onwards the first line adds who has already signed: "{name} has signed; it is now your turn." (two or more: "A and B have signed; ...")
 Every value put into the HTML is escaped.
+
+## Saving the signed PDF to the job folder (decided by Maxwell, 15 Dec 2026)
+
+When everyone has signed, the signed PDF is saved into the job's folder in SharePoint by itself.
+
+- The PDF is still built in a staff browser (the free plan's 10 ms CPU cannot build it in a Worker). Whenever the board
+  loads, the page looks for agreements that are `completed`, have a job ref, no `saved_at`, and either no
+  `save_tried_at` or one more than 6 hours ago. For each (one at a time, at most 3 per load) it builds the PDF with
+  `buildSignedPdf` exactly as the download does and sends it to `POST /api/agreements/{id}/save` as
+  `application/pdf` (cap 12 MB). It never asks the person anything; failures only show on the agreement.
+- The desk Worker saves it with a Microsoft token of the signed-in person, or else the sender's (`sender_email`),
+  from `mail_tokens`, asking for scope `offline_access https://graph.microsoft.com/Files.ReadWrite.All` only (mail
+  keeps asking for Mail.Send only, so one never breaks the other). Delegated: it reaches only folders that person
+  can open. `GET /auth/login?mail=1` now asks for `openid profile email offline_access Mail.Send Files.ReadWrite.All`.
+  No usable token: `save_error` "connect".
+- The folder: the job card's `folder` (the client's SharePoint folder URL, from the master's Clients tab) is resolved
+  with `GET /shares/u!{base64url(url)}/driveItem`; the job folder is the child folder whose name is the job ref or
+  starts with it followed by a non-digit ("C612-1 Grazing licence", never "C612-10 ..."). No client folder or no job
+  folder: `save_error` "No job folder for C612-1 was found." (never saved anywhere else).
+- File name: `{completed date YYYY-MM-DD} {title} - signed.pdf`, characters `"*:<>?/\|#%` and control characters
+  removed, at most 150 characters; `@microsoft.graph.conflictBehavior=rename`. Up to 4 MB: one `PUT
+  .../items/{folder id}:/{name}:/content`; bigger: an upload session, one PUT.
+- Success: `saved_at`, `saved_url` (the file's webUrl), `save_error` null, event `saved` (who = the person whose
+  browser built it). Failure: `save_error` short plain reason, `save_tried_at` now, event `save_failed`.
+  Answer `{agreement}` either way (200), 409 if not completed, 404 unknown, 400 no job ref.
+- Agreement rows carry `saved_at`, `saved_url`, `save_error`. The page shows "Saved to the job folder" (link) or
+  "Not saved to the job folder: {reason}" with "Save now" (retries at once) and, for "connect", Connect Outlook.
+- Entra (Maxwell): add the delegated Microsoft Graph permission `Files.ReadWrite.All` and grant consent. Each
+  person presses Connect Outlook once more so their connection includes it.
+
+## Filling in the client (15 Dec 2026)
+
+On the send form, typing or picking a job ref (`C612-1`), or a client ref (`C612`) that has exactly one job, fills
+signer 1 with the job card's `Client` and `client_contact.Email` (GET `/api/jobs/{ref}`), unless someone already
+typed in signer 1. A client ref with several jobs lists them to pick from. The job page's own form starts with its
+client filled in the same way. The person can change or remove it before sending.
+
+## Client-level agreements (15 Dec 2026)
+
+Terms of business belong to the client, not to one job (Maxwell). The job box takes a client ref (`C379`) as well as a
+job ref. A client-level agreement fills signer 1 from any of that client's job cards, and its signed PDF is saved in
+the client's own folder (`Clients/C379 - ...`, found by ref among Clients' folders), never in a job folder. With
+several jobs the form keeps the client ref and offers the jobs only as a choice.
+
+## What needs signing (15 Dec 2026)
+
+The send form asks "What needs signing?" from a dropdown, not a free title (Maxwell). The list (`SIGN_KINDS` in
+public/agreements.js) comes from what staff sent by DocuSign and noted on monday: terms of business and forms of
+appointment most, then tenancies, licences, undertakings, wayleaves and easements, agency agreements, inventories,
+conflict letters and heads of terms. "Something else" opens a box to type it. An optional "Which property, field or
+deal?" is added after a dash, so signers see e.g. "Farm business tenancy - Glebe Farm". A client ref starts on terms
+of business.
+
+## Templates (15 Dec 2026)
+
+Every choice in "What needs signing?" can come with a Banks template (Maxwell: the most recent template, or failing
+that the most recent one used with a client, made universal, every word of content kept, in the job board's design).
+- **Where they live:** the wording is the firm's own and licensed model agreements (CAAV), so it is NOT in this
+  public repo. The JSON templates are in Maxwell's private `BanksSign templates/` folder (with `SPEC.md`, the format,
+  and `staff.json`, staff full names and qualifications for pre-filling), and in KV (`FILES`) under `tpl:index` and
+  `tpl:{id}`. Upload after any change, from desk/worker: `node ../sign/upload-templates.mjs "<BanksSign templates folder>"`.
+- **Worker:** `GET /api/templates` (the list, with each template's fields and signing parties) and
+  `GET /api/templates/{id}`, staff only.
+- **Send form:** choosing a type with a template offers "Use our template, filled in for you" (the default) or "Upload
+  my own PDF". Fields are pre-filled from the job card (`from`: client.name, client.address, client.email,
+  client.phone, client.ref, job.ref, job.title, job.service, job.fee, surveyor.name/quals from staff.json, today,
+  refs.sbi from the card's reference numbers), marked "from the job card", and can be changed. Everything else is
+  typed. Required fields must be filled before sending. "Preview the PDF" shows it first. Signer rows follow the
+  template's parties (signer 1 the client's party, a row per other party).
+- **PDF (public/template-pdf.js):** A4, the board's navy letterhead band and tan rule, numbered clauses with hanging
+  numbers, tables, ruled blanks, signature boxes. Where each box landed is written into the PDF's info dict
+  (`BanksSignBoxes`); the signed copy (signed-pdf.js) puts each signer's signature, name and date in their party's
+  boxes (matched by role, else in order), and its Signatures and certificate pages carry the same band.
+- Templates marked `new` were written fresh (no source existed): the form says Luke checks the wording before first use.

@@ -1,13 +1,16 @@
 // Agreements: e-signing on each job's page and on BanksSign, its own page in the menu. desk/sign/README.md is the contract.
 // Staff send a PDF for signing. Each signer gets a private link. With notify=email (the default) the desk Worker
 // emails each signer their link from the sender's own Outlook when it is their turn; "Copy link" is always there
-// as the fallback. Signers sign in order. When everyone has signed, "Download signed PDF" builds the signed copy
-// in this browser (signed-pdf.js) and staff save it in the job folder.
+// as the fallback. Signers sign in order. When everyone has signed, the board builds the signed copy in a staff
+// browser (signed-pdf.js) and sends it to the desk Worker, which saves it in the job folder (autoSaveSigned, after
+// each board load; "Save now" on the agreement). "Download signed PDF" is always there too.
+// The send form fills signer 1 from the job card (Client, client_contact.Email) when a job ref is typed or picked.
 // Two modes, as the rest of the page:
 //   live: GET/POST {api}/agreements..., the desk Worker
 //   demo: made-up agreements for job C150-4, kept in this browser only (localStorage)
 
 import { buildSignedPdf, loadPdfLib } from "./signed-pdf.js";
+import { renderTemplate, longDate } from "./template-pdf.js";
 import { icon } from "./icons.js";
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -21,7 +24,7 @@ const CHIP = { out: "Out for signing", completed: "Signed", declined: "Declined"
 const chipKey = (a) => (expired(a) ? "expired" : CHIP[a.status] ? a.status : "out");
 const firstName = (n) => String(n || "").trim().split(/\s+/)[0] || "them";
 const sizeOf = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
-const DEMO_NOTE = "Demo: these agreements are made up and kept in this browser only. Nothing is sent to anyone, and no emails really go out.";
+const DEMO_NOTE = "Demo: these agreements are made up and kept in this browser only. Nothing is sent to anyone, no emails really go out, and nothing is really saved to a job folder.";
 const NOT_CONNECTED = "Your Outlook is not connected yet, so emails can't be sent.";
 let lastMail = null;   // the last GET {api}/mail answer: {connected, connect_url}
 // the Connect Outlook link: the API's connect_url, coming back to this page afterwards
@@ -47,9 +50,52 @@ function sentLine(a, demo) {
 const signedName = (fileName) => `${String(fileName || "Agreement").replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]+/g, "-").trim() || "Agreement"} - signed.pdf`;
 
 // ---------------- data ----------------
-export function agreementStore(api, me = () => "") {
-  return api ? liveAgreements(api) : demoAgreements(me);
+// lookup: { job(ref) -> the job card or null, jobs() -> every job's short row }, from the board, for filling in the client
+export function agreementStore(api, me = () => "", lookup = {}) {
+  const s = api ? liveAgreements(api) : demoAgreements(me);
+  const cards = new Map();   // job ref -> {at, card promise}: one read per ref for 10 minutes
+  s.job = (ref) => {
+    const k = String(ref || "").toUpperCase(), hit = cards.get(k);
+    if (hit && Date.now() - hit.at < 6e5) return hit.card;
+    const card = Promise.resolve(lookup.job ? lookup.job(k) : null).catch(() => { cards.delete(k); return null; });
+    cards.set(k, { at: Date.now(), card });
+    return card;
+  };
+  s.jobs = async () => (lookup.jobs ? lookup.jobs() : []);
+  // the agreement templates (README "Templates"): the list once per page load, each template once
+  let index = null;
+  const tpls = new Map();
+  s.templates = () => (index ||= (api ? fetch(`${api}/templates`, { credentials: "include" }).then((r) => (r.ok ? r.json() : { templates: [] }))
+    : Promise.resolve(DEMO_TEMPLATES)).catch(() => { index = null; return { templates: [] }; }));
+  s.template = (id) => {
+    if (!tpls.has(id)) tpls.set(id, (api ? fetch(`${api}/templates/${encodeURIComponent(id)}`, { credentials: "include" })
+      .then((r) => { if (!r.ok) throw new Error("That template could not be loaded."); return r.json(); }).then((j) => j.template)
+      : Promise.resolve(DEMO_TEMPLATE_BODIES[id])).catch((e) => { tpls.delete(id); throw e; }));
+    return tpls.get(id);
+  };
+  return s;
 }
+
+// the demo's one template: made up, short, for trying the form (the real ones come from the Worker)
+const DEMO_FIELDS = [
+  { key: "client_name", label: "Client name", from: "client.name", type: "text", required: true },
+  { key: "client_address", label: "Client address", from: "client.address", type: "textarea", required: true },
+  { key: "job_title", label: "The job", from: "job.title", type: "text", required: true },
+  { key: "fee", label: "Fee (£, plus VAT)", from: "job.fee", type: "money", required: true },
+  { key: "surveyor_name", label: "Surveyor", from: "surveyor.name", type: "text", required: true },
+  { key: "date", label: "Date", from: "today", type: "text", required: true },
+];
+const DEMO_TEMPLATES = { staff: {}, templates: [{ id: "demo-terms", kind: "Terms of business", title: "Terms of Business (demo)",
+  level: "client", new: false, fields: DEMO_FIELDS, parties: ["client|Signed by the Client"] }] };
+const DEMO_TEMPLATE_BODIES = { "demo-terms": { id: "demo-terms", kind: "Terms of business", title: "Terms of Business (demo)", fields: DEMO_FIELDS, blocks: [
+  { t: "h1", text: "Terms of Business (demo)" },
+  { t: "p", text: "Demo wording only. These terms are between Banks Chartered Surveyors and **{{client_name}}** of {{client_address}}, dated {{date}}." },
+  { t: "h2", n: "1", text: "The work" },
+  { t: "li", n: "1.1", text: "We will act for you on: {{job_title}}. {{surveyor_name}} will look after the job." },
+  { t: "h2", n: "2", text: "Fees" },
+  { t: "li", n: "2.1", text: "Our fee is £{{fee}} plus VAT, payable within 30 days of our fee account." },
+  { t: "sign", who: "client", label: "Signed by the Client" },
+] } };
 
 function liveAgreements(api) {
   const call = async (path, init = {}, base = "/agreements") => {
@@ -84,6 +130,11 @@ function liveAgreements(api) {
     async mail() { return json(await call("", {}, "/mail"), "Could not check your Outlook"); },
     // (re)send the email to the signer whose turn it is
     async email(id, position) { return (await json(await post(`${one(id)}/email/${encodeURIComponent(position)}`, {}), "The email was not sent")).agreement; },
+    // the signed PDF to the job folder in SharePoint: {agreement} with saved_at/saved_url, or save_error
+    async save(id, blob) {
+      return (await json(await call(`${one(id)}/save`, { method: "POST", headers: { "content-type": "application/pdf" }, body: blob }),
+        "It was not saved to the job folder")).agreement;
+    },
   };
 }
 
@@ -101,6 +152,10 @@ function demoAgreements(me) {
     if (all) return all;
     try { all = JSON.parse(localStorage.getItem(DEMO_KEY) || "null"); } catch { all = null; }
     if (!Array.isArray(all)) { all = demoSeed(); save(); }
+    else {   // a demo kept from before: add any made-up agreement it does not have yet
+      const extra = demoSeed().filter((x) => !all.some((e) => e.id === x.id));
+      if (extra.length) { all.push(...extra); save(); }
+    }
     return all;
   };
   const find = (id) => { const e = load().find((x) => x.id === id); if (!e) throw new Error("There is no such agreement."); return e; };
@@ -134,7 +189,7 @@ function demoAgreements(me) {
       const e = {
         id, job_ref: form.get("job"), title: form.get("title"), file_name: file.name, file_sha256: await sha256(bytes), file_size: bytes.length,
         status: "out", notify, sender_email: null, created_by: who(), created_at: at, expires_at: new Date(Date.parse(at) + 30 * 864e5).toISOString(),
-        completed_at: null, voided_by: null, voided_at: null, void_reason: null,
+        completed_at: null, voided_by: null, voided_at: null, void_reason: null, saved_at: null, saved_url: null, save_error: null, save_tried_at: null,
         signers: signers.map((s, i) => ({ position: i + 1, name: s.name, email: s.email || null, role: s.role || null, status: "waiting", emailed_at: null, email_error: null })),
         events: [{ at, who: who(), what: "created", ip: null }],
       };
@@ -177,6 +232,16 @@ function demoAgreements(me) {
       mailed(e, e.signers.find((x) => x.position === s.position)); save();
       return view(e, false);
     },
+    // demo: "saved to the job folder" straight away; nothing is really saved anywhere
+    async save(id, blob) {
+      const e = find(id);
+      if (e.status !== "completed") throw new Error("Only an agreement everyone has signed can be saved.");
+      if (!e.job_ref) throw new Error("It has no job, so it can't be saved to a folder.");
+      if (!blob?.size) throw new Error("The signed PDF is empty.");
+      Object.assign(e, { saved_at: now(), saved_url: "#", save_error: null, save_tried_at: now() });
+      event(e, who(), "saved"); save();
+      return view(e, false);
+    },
   };
   function mailed(e, row) { Object.assign(row, { emailed_at: now(), email_error: null }); event(e, who(), "emailed"); }
 }
@@ -201,6 +266,7 @@ function demoSeed() {
   const t = Date.now(), ago = (days, hours = 0) => new Date(t - days * 864e5 - hours * 36e5).toISOString();
   const plus30 = (iso) => new Date(Date.parse(iso) + 30 * 864e5).toISOString();
   const sentA = ago(3, 4), signedA = ago(2, 20), sentB = ago(12, 2), viewB = ago(11, 23), signB1 = ago(11, 22), signB2 = ago(11, 3);
+  const sentC = ago(5, 3), signC = ago(4, 22), triedC = ago(0, 1);
   const ipA = "203.0.113.24", ipB = "198.51.100.7";
   return [
     {
@@ -237,6 +303,23 @@ function demoSeed() {
         { at: signB2, who: "Luke", what: "viewed", ip: ipB },
         { at: signB2, who: "Luke", what: "signed", ip: ipB },
         { at: signB2, who: "Luke", what: "completed", ip: null },
+      ],
+    },
+    {   // signed, but the save to the job folder failed: shows "Not saved", Save now and Connect Outlook
+      id: "c41e7a22-5d3b-4e8f-a1c6-9b0d2e3f4a03", job_ref: DEMO_JOB, made_up: true,
+      title: "Fee letter: farm shop planning", file_name: "Fee letter - Bleasdale.pdf",
+      file_sha256: "", file_size: 0, status: "completed", notify: "none", created_by: "Luke", created_at: sentC, expires_at: plus30(sentC),
+      completed_at: signC, voided_by: null, voided_at: null, void_reason: null,
+      saved_at: null, saved_url: null, save_error: "connect", save_tried_at: triedC,
+      signers: [
+        { position: 1, name: "John Bleasdale", role: "Client", email: "bleasdale@example.com", status: "signed", viewed_at: signC, signed_at: signC, typed_name: "John Bleasdale", signature: demoSignature("J Bleasdale"), ip: ipA, country: "GB", user_agent: DEMO_BROWSER },
+      ],
+      events: [
+        { at: sentC, who: "Luke", what: "created", ip: null },
+        { at: signC, who: "John Bleasdale", what: "viewed", ip: ipA },
+        { at: signC, who: "John Bleasdale", what: "signed", ip: ipA },
+        { at: signC, who: "John Bleasdale", what: "completed", ip: null },
+        { at: triedC, who: "Luke", what: "save_failed", ip: null },
       ],
     },
   ];
@@ -331,7 +414,7 @@ function envelopeItem(a, store, { replace, say }, fresh, showJob = false) {
   const head = el("div", "ag-env-head");
   head.append(el("h4", null, a.title), el("span", `ag-chip ag-chip-${k}`, CHIP[k]));
   li.append(head);
-  if (showJob) {   // on BanksSign, which job it is for
+  if (showJob && a.job_ref) {   // on BanksSign, which job it is for
     const j = el("a", "ag-job", a.job_ref); j.href = `#job=${encodeURIComponent(a.job_ref)}`;
     const p = el("p", "ag-meta"); p.append("Job ", j);
     li.append(p);
@@ -367,9 +450,28 @@ function envelopeItem(a, store, { replace, say }, fresh, showJob = false) {
   const acts = el("div", "ag-actions");
   const msg = el("p", "ag-msg"); msg.setAttribute("role", "status");
   if (a.status === "completed") {
-    const dl = el("button", "btn btn-primary", "Download signed PDF"); dl.type = "button"; dl.dataset.key = `dl-${a.id}`;
+    li.append(savedLine(a, store));
+    if (a.job_ref && !a.saved_at) {
+      const now = el("button", "btn btn-primary", "Save now"); now.type = "button"; now.dataset.key = `save-${a.id}`;
+      now.setAttribute("aria-label", `Save ${a.title} to the ${folderOf(a)} now`);
+      now.onclick = async () => {
+        now.disabled = true; now.textContent = "Saving…"; msg.classList.remove("ag-err");
+        msg.textContent = `Making the signed PDF and saving it to the ${folderOf(a)}…`;
+        try {
+          const b = await saveSigned(a, store);
+          replace(b, b.saved_at ? `dl-${b.id}` : `save-${b.id}`);
+          say(b.saved_at ? `Saved to the ${folderOf(b)}: ${b.title}.${store.demo ? " (Demo: nothing is really saved.)" : ""}`
+            : `Not saved to the ${folderOf(b)}: ${saveWhy(b.save_error)}.`);
+        } catch (err) {
+          now.disabled = false; now.textContent = "Save now";
+          msg.textContent = err.message; msg.classList.add("ag-err");
+        }
+      };
+      acts.append(now);
+    }
+    const dl = el("button", "btn" + (a.job_ref && !a.saved_at ? "" : " btn-primary"), "Download signed PDF"); dl.type = "button"; dl.dataset.key = `dl-${a.id}`;
     dl.onclick = () => download(a, store, dl, msg);
-    acts.append(dl, el("p", "ag-msg ag-remind", "Save it in the job folder."));
+    acts.append(dl);
   }
   if (a.status === "out" || a.status === "declined") {
     const w = el("button", "btn", "Withdraw"); w.type = "button"; w.dataset.key = `void-${a.id}`;
@@ -478,18 +580,82 @@ function voidForm(a, store, { done, cancel }) {
   return f;
 }
 
+// ---------------- the signed PDF to the job folder (README "Saving the signed PDF to the job folder") ----------------
+const SAVE_CAP = 12 * 1024 * 1024;
+// terms of business belong to the client: a client ref (C379) saves in the client's own folder, a job ref in the job's
+const folderOf = (a) => (/^\s*C\d+\s*$/i.test(a?.job_ref || "") ? "client folder" : "job folder");
+const saveWhy = (err) => (err === "connect" ? "connect your Outlook first, so the board can save files for you" : String(err || "something went wrong").replace(/[.\s]+$/, ""));
+
+// under a signed agreement: is it in the job folder?
+function savedLine(a, store) {
+  const p = el("p", "ag-save");
+  if (!a.job_ref) { p.classList.add("ag-save-none"); p.textContent = "No job, so it can't be saved to a folder: download it instead."; return p; }
+  if (a.saved_at) {
+    p.classList.add("ag-save-ok");
+    p.append(`Saved to the ${folderOf(a)} ${when(a.saved_at)}. `);
+    const open = el("a", "ag-connect", "Open it"); open.href = a.saved_url || "#"; open.target = "_blank"; open.rel = "noopener";
+    open.setAttribute("aria-label", `Open ${a.title} in the ${folderOf(a)}`);
+    p.append(open);
+    if (store.demo) {   // the demo's "file" is not real
+      p.append(" ", el("span", null, "(Demo: nothing is really saved.)"));
+      open.onclick = (e) => { e.preventDefault(); open.replaceWith(el("span", null, "There is no file to open in the demo.")); };
+    }
+    return p;
+  }
+  if (a.save_error) {
+    p.classList.add("ag-save-failed");
+    p.append(`Not saved to the ${folderOf(a)}: ${saveWhy(a.save_error)}. `);
+    if (a.save_error === "connect") p.append(connectLink(lastMail?.connect_url), ". Then press Save now.");
+    return p;
+  }
+  p.textContent = `Not saved to the ${folderOf(a)} yet. It saves by itself the next time the board opens, or press Save now.`;
+  return p;
+}
+
+// the signed PDF, built here exactly as the download makes it
+async function signedPdf(a, store) {
+  const [{ agreement, events }, bytes] = await Promise.all([store.detail(a.id), store.document(a.id)]);
+  return { out: await buildSignedPdf(bytes, agreement, events), name: signedName(agreement.file_name || a.file_name) };
+}
+
+// build and send it to the job folder; the agreement as the Worker saved it (saved_at, or save_error)
+async function saveSigned(a, store) {
+  if (!store.save) throw new Error("Saving to the job folder is not set up.");
+  const { out } = await signedPdf(a, store);
+  const blob = new Blob([out], { type: "application/pdf" });
+  if (blob.size > SAVE_CAP) throw new Error(`The signed PDF is ${sizeOf(blob.size)}, over the 12 MB the job folder save takes. Download it and save it yourself.`);
+  return store.save(a.id, blob);
+}
+
+// after the board loads: save signed agreements to their job folders by themselves, one at a time, at most 3,
+// never asking anyone. Failures show only on the agreement. Answers the agreements it changed.
+let autoSaving = false;
+export async function autoSaveSigned(store) {
+  if (autoSaving || !store?.save) return [];
+  autoSaving = true;
+  const changed = [];
+  try {
+    const due = (await store.list(null)).filter((a) => a.status === "completed" && a.job_ref && !a.saved_at
+      && (!a.save_tried_at || Date.now() - Date.parse(a.save_tried_at) > 6 * 36e5))
+      .sort((x, y) => String(x.completed_at || "").localeCompare(String(y.completed_at || ""))).slice(0, 3);
+    for (const a of due) {
+      try { changed.push(await saveSigned(a, store)); } catch { /* not built or not sent: tried again next load */ }
+    }
+  } catch { /* the list could not be read: nothing to do */ }
+  finally { autoSaving = false; }
+  return changed;
+}
+
 async function download(a, store, btn, msg) {
   btn.disabled = true; msg.classList.remove("ag-err");
   msg.textContent = "Making the signed PDF…";
   try {
-    const [{ agreement, events }, bytes] = await Promise.all([store.detail(a.id), store.document(a.id)]);
-    const out = await buildSignedPdf(bytes, agreement, events);
-    const name = signedName(agreement.file_name || a.file_name);
+    const { out, name } = await signedPdf(a, store);
     const url = URL.createObjectURL(new Blob([out], { type: "application/pdf" }));
     const link = el("a"); link.href = url; link.download = name; link.hidden = true;
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    msg.textContent = `Saved as "${name}" in your Downloads. Now save it in the job folder.`;
+    msg.textContent = `Saved as "${name}" in your Downloads.${a.saved_at || !a.job_ref ? "" : ` It is not in the ${folderOf(a)} yet: press Save now.`}`;
     store.downloaded(a.id).catch(() => { /* the PDF is made; only the audit line was missed */ });
   } catch (err) {
     msg.textContent = err.message; msg.classList.add("ag-err");
@@ -498,33 +664,251 @@ async function download(a, store, btn, msg) {
 }
 
 // ---------------- "Send an agreement for signing" ----------------
+// What needs signing: the documents Banks sends for signature, from what staff sent by DocuSign and noted on monday
+// (15 Dec 2026). An option's value is its name, so one in "Most used" and in its own section is the same choice. "Something else" lets them type it. Signers see the choice, plus the optional detail after a dash.
+const SIGN_KINDS = [
+  // the ones sent most often (monday and DocuSign, 2025-26), first; each is also in its own section below
+  ["Most used", ["Terms of business", "Terms of business and form of appointment", "Form of appointment",
+    "Conditions of engagement", "Farm business tenancy", "Licence", "Undertaking for fees", "Wayleave"]],
+  ["New client", ["Terms of business", "Terms of business and form of appointment", "Form of appointment", "Conditions of engagement",
+    "Letter of authority to act", "Conflict of interest letter", "Fee quote acceptance"]],
+  ["Lettings and land", ["Farm business tenancy", "Assured shorthold tenancy", "Grazing licence", "Licence",
+    "Lease", "Heads of terms", "Rent review memorandum", "Inventory and schedule of condition"]],
+  ["Sales", ["Sole agency agreement", "Agency agreement"]],
+  ["Compensation and utilities", ["Wayleave", "Easement", "Option agreement", "Undertaking for fees", "Compensation claim"]],
+  ["Grants", ["Grant claim declaration", "Grant application declaration"]],
+];
+const OTHER_KIND = "Something else";
 function sendForm(ref, store, { sent, cancel }, jobs = null) {
   const formKey = ref || "sign";   // for element ids; BanksSign has no job until one is picked
   const f = el("form", "ag-form");
   f.append(el("h4", null, "Send an agreement for signing"));
   let file = null, rows = [{ name: "", role: "", email: "" }];
 
+  // signer 1 from the job card (README "Filling in the client"): the card's Client and client_contact.Email, unless
+  // the person typed signer 1 themselves. rows[i].auto marks a row we filled; typing in its name or email clears it.
+  const pickBox = el("div", "ag-pick"); pickBox.hidden = true; pickBox.setAttribute("role", "group"); pickBox.setAttribute("aria-label", "Pick the job");
+  let fillSeq = 0;
+  const firstEmail = (v) => (String(v || "").match(/[^\s@;,<>]+@[^\s@;,<>]+\.[^\s@;,<>]+/) || [""])[0];
+  const unfill = () => { const r = rows[0]; if (r?.auto) { Object.assign(r, { name: "", email: "", auto: false }); drawRows(); } };
+  const showPick = (mine) => {
+    pickBox.replaceChildren(el("span", "ag-label", `Kept as ${mine[0]["Job ref"].replace(/-\d+$/, "")}, the whole client (as for terms of business), so it saves in the client folder. Or pick one job:`), ...mine.map((j) => {
+      const b = el("button", "btn btn-small", [j["Job ref"], j["Job in short"]].filter(Boolean).join(" · ")); b.type = "button";
+      b.onclick = () => { jobIn.value = j["Job ref"]; fillFrom(j["Job ref"]); jobIn.focus(); };
+      return b;
+    }));
+    pickBox.hidden = false;
+  };
+  async function fillFrom(raw) {
+    const seq = ++fillSeq;
+    pickBox.hidden = true; pickBox.replaceChildren();
+    const want = String(raw || "").trim().split(/\s/)[0].toUpperCase();
+    let jobRef = ref || (/^C\d+-\d+$/.test(want) ? want : null);
+    if (!jobRef && /^C\d+$/.test(want)) {   // a client ref: its one job, or a list to pick from
+      const all = (await Promise.resolve(typeof jobs === "function" ? jobs() : jobs || store.jobs?.()).catch(() => null)) || [];
+      if (seq !== fillSeq) return;
+      const mine = all.filter((j) => String(j["Job ref"] || "").toUpperCase().startsWith(`${want}-`));
+      if (mine.length) jobRef = mine[0]["Job ref"];   // the client's name and email are on every one of their job cards
+      if (mine.length > 1) showPick(mine);
+    }
+    const card = jobRef && store.job ? await store.job(jobRef) : null;
+    if (seq !== fillSeq) return;
+    cardNow = card; cardRef = jobRef; tplPrefill();
+    if (!card?.Client) { unfill(); return; }
+    const r = rows[0];
+    if (!r || rows.some((x, i) => i > 0 && x.auto) || (!r.auto && (r.name.trim() || r.email.trim()))) return;   // the person's own
+    Object.assign(r, { name: String(card.Client).trim().slice(0, 120), email: firstEmail(card.client_contact?.Email).slice(0, 200), auto: true });
+    drawRows();
+  }
+
   // which job, on BanksSign (on a job's page it is that job)
   let jobIn = null;
   if (!ref) {
     const jId = "ag-job-sign", listId = "ag-job-list";
-    const jl = el("label", "ag-label", "Which job is it for? Type the job ref or the client."); jl.htmlFor = jId;
+    const jl = el("label", "ag-label", "Which job or client is it for? A job ref (C12-3), or the client ref (C12) for terms of business."); jl.htmlFor = jId;
     jobIn = el("input"); jobIn.id = jId; jobIn.type = "text"; jobIn.maxLength = 40; jobIn.required = true; jobIn.autocomplete = "off";
-    jobIn.placeholder = "For example: C12-3"; jobIn.setAttribute("list", listId);
+    jobIn.placeholder = "For example: C12-3, or C12 for the client"; jobIn.setAttribute("list", listId);
     const dl = el("datalist"); dl.id = listId;
     const fill = (all) => dl.replaceChildren(...(all || []).filter((j) => j["Job ref"]).map((j) => {
       const o = el("option"); o.value = j["Job ref"]; o.label = [j["Client"], j["Job in short"]].filter(Boolean).join(" · "); return o;
     }));
-    Promise.resolve(typeof jobs === "function" ? jobs() : jobs).then(fill).catch(() => {});
-    f.append(el("div", "ag-field", null)); f.lastChild.append(jl, jobIn, dl);
+    Promise.resolve(typeof jobs === "function" ? jobs() : jobs || store.jobs?.()).then(fill).catch(() => {});
+    f.append(el("div", "ag-field", null)); f.lastChild.append(jl, jobIn, dl, pickBox);
+    // a job ref, or a client ref with one job, fills signer 1 (debounced: the card is read once typing stops)
+    let wait = 0;
+    const later = () => { clearTimeout(wait); wait = setTimeout(() => fillFrom(jobIn.value), 300); };
+    jobIn.addEventListener("input", later); jobIn.addEventListener("change", later);
   }
 
   // what it is
-  const tId = `ag-title-${formKey}`;
-  const tl = el("label", "ag-label", "What is it called? Signers see this."); tl.htmlFor = tId;
-  const title = el("input"); title.id = tId; title.type = "text"; title.maxLength = 150; title.required = true; title.autocomplete = "off";
-  title.placeholder = "For example: Farm business tenancy, Glebe Farm";
-  f.append(el("div", "ag-field", null)); f.lastChild.append(tl, title);
+  const kId = `ag-kind-${formKey}`, tId = `ag-title-${formKey}`, dId = `ag-detail-${formKey}`;
+  const kl = el("label", "ag-label", "What needs signing?"); kl.htmlFor = kId;
+  const kind = el("select"); kind.id = kId; kind.required = true;
+  const none = el("option", null, "Choose…"); none.value = ""; none.disabled = true; none.selected = true;
+  kind.append(none, ...SIGN_KINDS.map(([group, names]) => {
+    const g = el("optgroup"); g.label = group;
+    g.append(...names.map((n) => { const o = el("option", null, n); o.value = n; return o; }));
+    return g;
+  }), Object.assign(el("option", null, OTHER_KIND), { value: OTHER_KIND }));
+  const tl = el("label", "ag-label", "What is it called?"); tl.htmlFor = tId;
+  const title = el("input"); title.id = tId; title.type = "text"; title.maxLength = 150; title.autocomplete = "off";
+  title.placeholder = "For example: Access agreement";
+  const otherBox = el("div", "ag-field", null); otherBox.append(tl, title); otherBox.hidden = true;
+  const dl2 = el("label", "ag-label", "Which property, field or deal? (optional)"); dl2.htmlFor = dId;
+  const detail = el("input"); detail.id = dId; detail.type = "text"; detail.maxLength = 100; detail.autocomplete = "off";
+  detail.placeholder = "For example: Glebe Farm";
+  kind.onchange = () => { otherBox.hidden = kind.value !== OTHER_KIND; title.required = !otherBox.hidden; if (!otherBox.hidden) title.focus(); };
+  f.append(el("div", "ag-field", null)); f.lastChild.append(kl, kind);
+  f.append(otherBox);
+  f.append(el("div", "ag-field", null)); f.lastChild.append(dl2, detail);
+  // what signers see: the choice (or what was typed), then the detail after a dash
+  const finalTitle = () => {
+    const what = kind.value === OTHER_KIND ? title.value.trim() : kind.value;
+    const more = detail.value.trim();
+    return (what && more ? `${what} - ${more}` : what).slice(0, 150);
+  };
+  // a client ref (C379) is client-level paperwork: start on terms of business if nothing is chosen yet
+  if (jobIn) jobIn.addEventListener("change", () => {
+    if (!kind.value && /^\s*C\d+\s*$/i.test(jobIn.value)) kind.value = "Terms of business";
+  });
+
+  // ---- the Banks template for what needs signing (README "Templates"): its fields, pre-filled from the job card ----
+  // Staff can use it (the PDF is made here, in the board's design) or upload their own PDF instead.
+  let cardNow = null, cardRef = null, tplMeta = null, tplParts = null, tplSeq = 0, staffMap = {};
+  const tplVals = {}, typed = new Set();
+  const tplBox = el("div", "ag-tpl"); tplBox.hidden = true;
+  f.append(tplBox);
+  const useTpl = () => !!tplMeta && tplBox.querySelector("input[name=ag-src]:checked")?.value !== "own";
+  const money = (v) => { const n = Number(String(v ?? "").replace(/[£,\s]/g, "")); return Number.isFinite(n) && String(v).trim() !== "" ? n.toLocaleString("en-GB", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) : String(v ?? ""); };
+  // what the board knows, by the template's "from" names
+  const known = () => {
+    const c = cardNow || {}, cc = c.client_contact || {};
+    const want = String(jobIn?.value || ref || "").trim().split(/\s/)[0].toUpperCase();
+    const jobRef = /^C\d+-\d+$/.test(want) ? want : (ref || "");
+    const who = staffMap[c.Surveyor] || {};
+    const sbi = String(c["Reference numbers"] || "").match(/\bSBI\b[\s:#-]*([\d ]{6,14}\d)/i);
+    return {
+      "client.name": c.Client, "client.address": cc.Address, "client.email": firstEmail(cc.Email), "client.phone": cc.Phone,
+      "client.ref": (jobRef || want).replace(/-\d+$/, "") || "", "job.ref": jobRef, "job.title": c["Job in short"], "job.service": c.Service,
+      "job.fee": c["Fee £"] != null && c["Fee £"] !== "" ? money(c["Fee £"]) : "", "surveyor.name": who.name || c.Surveyor, "surveyor.quals": who.quals,
+      "today": longDate(), "refs.sbi": sbi ? sbi[1].replace(/\s+/g, " ").trim() : "",
+    };
+  };
+  function tplPrefill() {
+    if (!tplMeta) return;
+    const k = known();
+    for (const fd of tplMeta.fields || []) {
+      if (typed.has(fd.key)) continue;
+      if (!fd.from) { if (fd.default != null && !tplVals[fd.key]) tplVals[fd.key] = String(fd.default); continue; }   // the template's usual wording
+      const v = k[fd.from] || fd.default;
+      tplVals[fd.key] = v == null ? "" : String(v);
+      const input = tplBox.querySelector(`[data-key="${fd.key}"]`);
+      if (input) { input.value = fd.type === "date" ? "" : tplVals[fd.key]; input.closest(".ag-tf")?.classList.toggle("is-auto", !!tplVals[fd.key]); }
+    }
+  }
+  const drawTpl = () => {
+    tplBox.replaceChildren();
+    tplBox.hidden = !tplMeta;
+    fileField.hidden = useTpl();
+    if (!tplMeta) return;
+    const srcId = `ag-src-${formKey}`;
+    const radio = (value, text, on) => {
+      const r = el("input"); r.type = "radio"; r.name = "ag-src"; r.value = value; r.id = `${srcId}-${value}`; r.checked = on;
+      r.onchange = drawTpl;
+      const l = el("label", null, text); l.htmlFor = r.id;
+      const w = el("div", "ag-radio"); w.append(r, l); return w;
+    };
+    const on = useTpl() || !tplBox.dataset.own;
+    tplBox.append(el("span", "ag-label", "The document"),
+      radio("tpl", `Use our ${tplMeta.title} template, filled in for you`, on), radio("own", "Upload my own PDF instead", !on));
+    tplBox.dataset.own = on ? "" : "1";
+    fileField.hidden = on;
+    if (!on) return;
+    if (tplMeta.new) tplBox.append(el("p", "ag-hint ag-tpl-new", "New template: Luke checks the wording before it is first used."));
+    tplBox.append(el("p", "ag-hint", "Filled in from the job card where we know it (marked). Check each one; change anything that is not right."));
+    // required and pre-filled fields first; the optional ones (an inventory has hundreds of rows) folded away
+    const grid = el("div", "ag-tgrid"), more = el("div", "ag-tgrid");
+    const extra = (fd) => !fd.required && !fd.from && !tplVals[fd.key];
+    for (const fd of tplMeta.fields || []) {
+      const id = `ag-tf-${formKey}-${fd.key}`;
+      const wrapF = el("div", "ag-tf" + (fd.type === "textarea" ? " ag-tf-wide" : "") + (tplVals[fd.key] && !typed.has(fd.key) && fd.from ? " is-auto" : ""));
+      const lab = el("label", "ag-label", `${fd.label}${fd.required ? "" : " (optional)"}`); lab.htmlFor = id;
+      let input;
+      if (fd.type === "textarea") { input = el("textarea"); input.rows = 2; }
+      else if (fd.type === "choice") {
+        input = el("select");
+        input.append(Object.assign(el("option", null, "Choose…"), { value: "" }), ...(fd.options || []).map((o) => Object.assign(el("option", null, o), { value: o })));
+      } else { input = el("input"); input.type = fd.type === "date" ? "date" : fd.type === "email" ? "email" : "text"; input.autocomplete = "off"; }
+      input.id = id; input.dataset.key = fd.key;
+      if (fd.hint) input.placeholder = fd.hint;
+      if (fd.type !== "date") input.value = tplVals[fd.key] || "";
+      input.addEventListener("input", () => { tplVals[fd.key] = input.value; typed.add(fd.key); wrapF.classList.remove("is-auto"); });
+      input.addEventListener("change", () => { tplVals[fd.key] = input.value; typed.add(fd.key); wrapF.classList.remove("is-auto"); });
+      wrapF.append(lab, input);
+      (extra(fd) ? more : grid).append(wrapF);
+    }
+    tplBox.append(grid);
+    if (more.children.length) {
+      const d = el("details", "ag-tmore");
+      d.append(el("summary", null, `More details you can fill in (${more.children.length}), optional`), more);
+      tplBox.append(d);
+    }
+    const pv = el("button", "btn btn-small", "Preview the PDF"); pv.type = "button";
+    pv.onclick = async () => {
+      pv.disabled = true; pv.textContent = "Making the PDF…";
+      try { const fl = await tplFile(); const url = URL.createObjectURL(fl); window.open(url, "_blank", "noopener"); setTimeout(() => URL.revokeObjectURL(url), 120_000); }
+      catch (err) { msg.textContent = err.message || String(err); msg.classList.add("ag-err"); }
+      finally { pv.disabled = false; pv.textContent = "Preview the PDF"; }
+    };
+    tplBox.append(pv);
+  };
+  // the values as they go in the document: dates in words, money with commas
+  const tplValues = () => {
+    const out = {};
+    for (const fd of tplMeta.fields || []) {
+      let v = String(tplVals[fd.key] ?? "").trim();
+      if (fd.type === "date" && /^\d{4}-\d{2}-\d{2}$/.test(v)) v = longDate(new Date(`${v}T12:00:00Z`));
+      if (fd.type === "money" && v) v = money(v);
+      out[fd.key] = v;
+    }
+    return out;
+  };
+  const tplMissing = () => (tplMeta.fields || []).filter((fd) => fd.required && !String(tplVals[fd.key] ?? "").trim());
+  async function tplFile() {
+    const parts = tplParts || (tplParts = await Promise.all((tplMeta.includes || [tplMeta.id]).map((id) => store.template(id))));
+    const want = String(jobIn?.value || ref || "").trim().split(/\s/)[0].toUpperCase();
+    const { bytes } = await renderTemplate(parts, tplValues(), { title: finalTitle() || tplMeta.title, kind: kind.value === OTHER_KIND ? "" : kind.value, ref: want });
+    const name = `${(finalTitle() || tplMeta.title).replace(/["*:<>?/\\|#%]/g, "").trim()}.pdf`;
+    return new File([bytes], name, { type: "application/pdf" });
+  }
+  // signers from the template's parties: signer 1 is the client's party; the others get a row with their role
+  const tplSigners = () => {
+    const parties = (tplMeta?.parties || []).map((p) => { const [who, label] = p.split("|"); return { who, role: who === "client" ? "Client" : who.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()), label }; });
+    if (!parties.length) return;
+    // the client's own party first (signer 1 is the client): usually landlord, licensor, grantor or claimant
+    const CLIENTISH = ["client", "landlord", "licensor", "grantor", "claimant", "vendor", "seller"];
+    const rank = (p) => { const i = CLIENTISH.indexOf(p.who); return i < 0 ? 99 : i; };
+    parties.sort((p, q) => rank(p) - rank(q));
+    if (rows[0] && !rows[0].role.trim()) rows[0].role = parties[0].role;
+    if (rows.length === 1 && parties.length > 1) {   // only while the person has not added signers themselves
+      for (const p of parties.slice(1)) if (!rows.some((r) => r.role.trim().toLowerCase() === p.role.toLowerCase())) rows.push({ name: "", role: p.role, email: "" });
+    }
+    drawRows();
+  };
+  const loadTpl = async () => {
+    const seq = ++tplSeq;
+    tplMeta = null; tplParts = null; drawTpl();
+    if (!kind.value || kind.value === OTHER_KIND || !store.templates) return;
+    const idx = await store.templates();
+    if (seq !== tplSeq) return;
+    staffMap = idx.staff || {};
+    tplMeta = (idx.templates || []).find((t) => t.kind === kind.value) || null;
+    if (!tplMeta) return;
+    for (const k of Object.keys(tplVals)) if (!typed.has(k)) delete tplVals[k];
+    tplPrefill(); drawTpl(); tplSigners();
+  };
+  { const was = kind.onchange; kind.onchange = () => { was(); loadTpl(); }; }
+  if (jobIn) jobIn.addEventListener("change", () => setTimeout(() => { if (kind.value && !tplMeta) loadTpl(); }, 0));
 
   // the PDF: picker or drop
   const pick = el("input"); pick.type = "file"; pick.accept = "application/pdf,.pdf"; pick.hidden = true; pick.id = `ag-file-${formKey}`;
@@ -554,7 +938,7 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
     const why = await badPdf(f0);
     if (why) { fileErr.textContent = why; return; }
     file = f0;
-    if (!title.value.trim()) title.value = f0.name.replace(/\.pdf$/i, "").slice(0, 150);
+    if (!kind.value) { kind.value = OTHER_KIND; kind.onchange(); title.value = f0.name.replace(/\.pdf$/i, "").slice(0, 150); }
     showFile();
   };
   choose.onclick = () => pick.click();
@@ -607,7 +991,10 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
         const w = el("div", "ag-cell");
         const l = el("label", "ag-label", label); l.htmlFor = id;
         const inp = el("input"); inp.id = id; Object.assign(inp, attrs); inp.value = r[key];
-        inp.oninput = () => { r[key] = inp.value; };
+        inp.oninput = () => {
+          r[key] = inp.value;
+          if (r.auto && key !== "role") { r.auto = false; li.querySelector(".ag-filled")?.remove(); }   // typed by the person now
+        };
         w.append(l, inp); return w;
       };
       li.append(
@@ -626,6 +1013,7 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
         mk("✕", `Remove signer ${i + 1}`, "rm", () => { rows.splice(i, 1); drawRows(rows.length ? `name-${Math.min(i, rows.length - 1)}` : null); }, rows.length === 1),
       );
       li.append(tools);
+      if (i === 0 && r.auto) li.append(el("p", "ag-hint ag-filled", "Filled from the job card. Change it if someone else signs."));
       return li;
     }));
     add.hidden = rows.length >= MAX_SIGNERS;
@@ -642,13 +1030,26 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
   const msg = el("p", "ag-msg"); msg.setAttribute("role", "status");
   const row = el("div", "ag-actions"); row.append(send, back);
   f.append(row, msg);
-  const reset = () => { f.reset(); file = null; pick.value = ""; rows = [{ name: "", role: "", email: "" }]; showFile(); drawRows(); showMailNote(); fileErr.textContent = ""; msg.textContent = ""; };
+  const reset = () => {
+    f.reset(); file = null; pick.value = ""; rows = [{ name: "", role: "", email: "" }]; showFile(); drawRows(); showMailNote(); fileErr.textContent = ""; msg.textContent = "";
+    fillFrom(ref);   // a job's page starts again with its client filled in; BanksSign's empty job field clears the pick list
+  };
   back.onclick = () => { reset(); cancel(); };
 
   f.onsubmit = async (e) => {
     e.preventDefault();
     msg.classList.remove("ag-err"); msg.textContent = "";
+    if (useTpl()) {
+      const gap = tplMissing();
+      if (gap.length) {
+        msg.textContent = `Fill in: ${gap.map((g) => g.label).join(", ")}.`; msg.classList.add("ag-err");
+        tplBox.querySelector(`[data-key="${gap[0].key}"]`)?.focus(); return;
+      }
+      try { file = await tplFile(); }
+      catch (err) { msg.textContent = `The PDF could not be made: ${err.message || err}`; msg.classList.add("ag-err"); return; }
+    }
     if (!file) { fileErr.textContent = "Choose the PDF to be signed."; choose.focus(); return; }
+    if (!finalTitle()) { msg.textContent = "Say what needs signing."; msg.classList.add("ag-err"); (kind.value ? title : kind).focus(); return; }
     const job = ref || jobIn.value.trim().split(/\s/)[0];
     if (!job) { msg.textContent = "Say which job it is for."; msg.classList.add("ag-err"); jobIn.focus(); return; }
     const signers = rows.map((r) => ({ name: r.name.trim(), role: r.role.trim(), email: r.email.trim() }));
@@ -663,7 +1064,7 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
     }
     const fd = new FormData();
     fd.append("job", job);
-    fd.append("title", title.value.trim());
+    fd.append("title", finalTitle());
     fd.append("file", file, file.name);
     fd.append("notify", notify.checked ? "email" : "none");
     fd.append("signers", JSON.stringify(signers.map((s) => ({ name: s.name, ...(s.role ? { role: s.role } : {}), ...(s.email ? { email: s.email } : {}) }))));
@@ -672,6 +1073,7 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
     catch (err) { msg.textContent = err.message; msg.classList.add("ag-err"); }
     send.disabled = false;
   };
+  if (ref) fillFrom(ref);   // a job's page: its client from the start
   return f;
 }
 
