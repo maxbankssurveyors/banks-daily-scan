@@ -15,7 +15,8 @@ b = site_facts(postcode="ZZ9 9ZZ")                     # or address=..., lat=...
 python -m agents.facts.site_facts --postcode "ZZ9 9ZZ"
 python -m agents.facts.site_facts --lat 53.9 --lon -2.6 --timeout 150
 python -m agents.facts.site_facts --polygon "352000,432000;352050,432000;352050,432040"   # BNG or lat,lon pairs
-  options: --only flood|coal|prow|road_class|road_distance|mod|register|article4 (repeatable)  --cache DIR  --out FILE
+  options: --only flood|coal|prow|road_class|road_distance|mod|register|article4|designations|land|
+           surface_water|parcels|amenities|epc (repeatable; the last six are in site_layers.py)  --cache DIR  --out FILE
 ```
 
 Inputs: `postcode`, `address`, `lat`/`lon`, `polygon` (list of `(lat, lon)` or BNG `(e, n)` pairs, or a `"a,b;c,d;..."` string), `timeout_s` (overall deadline, default 90), and `cache` (the OS Open Roads cache folder for `road_class`). The exit code is 0 when the site was located and 2 when it was not.

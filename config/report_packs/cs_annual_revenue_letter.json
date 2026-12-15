@@ -8,6 +8,9 @@
       "who": "client",
       "get": [
         {
+          "from": "past_jobs"
+        },
+        {
           "from": "documents",
           "words": "revenue|claim"
         },
@@ -17,6 +20,9 @@
         {
           "from": "master",
           "key": "client.address"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "prefill": "client.address",
@@ -28,7 +34,25 @@
       "id": "first_claim_contact",
       "q": "Full postal address, business name, who to write to and how to address them",
       "who": "client",
-      "get": [],
+      "get": [
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "master",
+          "key": "client.address"
+        },
+        {
+          "from": "master",
+          "key": "client.name"
+        },
+        {
+          "from": "past_jobs"
+        }
+      ],
       "when": "first claim",
       "kit_ref": [
         "Business name and postal address",
@@ -39,7 +63,11 @@
       "id": "letter_date_signatory",
       "q": "Letter date, and who signs (default Luke Banks BSc (Hons) MRICS FAAV)?",
       "who": "office",
-      "get": [],
+      "get": [
+        {
+          "from": "firm"
+        }
+      ],
       "kit_ref": [
         "Letter date",
         "Signatory"
@@ -50,6 +78,9 @@
       "q": "Who is addressed, and how (first name, Mr Surname, or Dear All)? List every partner name found",
       "who": "office",
       "get": [
+        {
+          "from": "past_jobs"
+        },
         {
           "from": "documents",
           "words": "revenue"
@@ -95,6 +126,9 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "kit_ref": [
@@ -116,6 +150,9 @@
         {
           "from": "master",
           "key": "card.reference_numbers"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "prefill": "card.reference_numbers",
@@ -130,6 +167,9 @@
       "q": "One combined letter, or one per agreement? (Default: as last year's letters)",
       "who": "office",
       "get": [
+        {
+          "from": "past_jobs"
+        },
         {
           "from": "documents",
           "words": "revenue"
@@ -182,7 +222,11 @@
       "id": "bps_sentence",
       "q": "Keep the line that this payment is separate to the Basic Payment Scheme?",
       "who": "office",
-      "get": [],
+      "get": [
+        {
+          "from": "firm"
+        }
+      ],
       "kit_ref": [
         "Keep BPS sentence"
       ]
@@ -212,6 +256,9 @@
       "who": "office",
       "get": [
         {
+          "from": "past_jobs"
+        },
+        {
           "from": "documents",
           "words": "agreement|claim"
         },
@@ -229,11 +276,17 @@
       "who": "office",
       "get": [
         {
+          "from": "past_jobs"
+        },
+        {
           "from": "documents",
           "words": "claim"
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -247,7 +300,14 @@
       "id": "land_given_up",
       "q": "Was any land given up, sold or let, or any option work not done this year?",
       "who": "client",
-      "get": [],
+      "get": [
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "evidence"
+        }
+      ],
       "when": "first claim, or a change found",
       "kit_ref": [
         "Option work not done this year (client note in claim summary comments section)",
@@ -259,6 +319,9 @@
       "q": "Any option or agreement ending in the claim year (start and end dates)?",
       "who": "office",
       "get": [
+        {
+          "from": "past_jobs"
+        },
         {
           "from": "documents",
           "words": "agreement"

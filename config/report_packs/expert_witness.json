@@ -13,6 +13,9 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -36,6 +39,9 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "when": "Loss claims only",
@@ -55,6 +61,9 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "when": "Loss claims only",
@@ -73,6 +82,9 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -100,6 +112,9 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "when": "Matrimonial valuations only",
@@ -181,7 +196,11 @@
       "id": "conflict",
       "who": "surveyor",
       "q": "Confirm no conflict and no earlier acting for either party, and the report date",
-      "get": [],
+      "get": [
+        {
+          "from": "past_jobs"
+        }
+      ],
       "kit_ref": [
         "Conflict, prior involvement with either party",
         "Report date"
@@ -205,6 +224,12 @@
         {
           "from": "documents",
           "words": "title|register|official copy|deed"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -225,6 +250,9 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "when": "Loss claims only",
@@ -262,6 +290,10 @@
       "q": "Land by OS parcel: field numbers, grid reference, area of each and the total",
       "get": [
         {
+          "from": "public",
+          "topic": "parcels"
+        },
+        {
           "from": "documents",
           "words": "title plan|plan"
         }
@@ -276,7 +308,11 @@
       "id": "property_found",
       "who": "surveyor",
       "q": "Buildings as built (use, size, construction, condition, unfinished) and land as found (lie, use, good heart, surface water, drainage)",
-      "get": [],
+      "get": [
+        {
+          "from": "visit_notes"
+        }
+      ],
       "when": "Matrimonial valuations only",
       "kit_ref": [
         "Buildings as built: use, size, construction, completeness",
@@ -290,6 +326,12 @@
       "get": [
         {
           "from": "evidence"
+        },
+        {
+          "from": "visit_notes"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "when": "Matrimonial valuations only",
@@ -313,7 +355,20 @@
       "id": "property_data",
       "who": "office",
       "q": "Council tax band, energy certificate (EPC), radon band, farmland grade and protected designations or schemes",
-      "get": [],
+      "get": [
+        {
+          "from": "public",
+          "topic": "epc"
+        },
+        {
+          "from": "public",
+          "topic": "designations"
+        },
+        {
+          "from": "public",
+          "topic": "land"
+        }
+      ],
       "when": "Matrimonial valuations only",
       "kit_ref": [
         "Council tax band",
@@ -342,6 +397,15 @@
       "get": [
         {
           "from": "evidence"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
+          "from": "visit_notes"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "when": "Matrimonial valuations only",
@@ -360,6 +424,12 @@
         {
           "from": "public",
           "topic": "register"
+        },
+        {
+          "from": "visit_notes"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "when": "Matrimonial valuations only",
@@ -374,6 +444,9 @@
       "get": [
         {
           "from": "evidence"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "when": "Matrimonial valuations only"
@@ -383,6 +456,9 @@
       "who": "surveyor",
       "q": "Inspection date, who attended, weather, areas inspected and not inspected, who measured, and findings",
       "get": [
+        {
+          "from": "visit_notes"
+        },
         {
           "from": "evidence"
         }
@@ -402,6 +478,9 @@
         {
           "from": "documents",
           "words": "expert report"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "when": "Loss claims only",
@@ -414,6 +493,9 @@
       "who": "surveyor",
       "q": "Area affected: your measurement and method, or whose estimate you adopt",
       "get": [
+        {
+          "from": "visit_notes"
+        },
         {
           "from": "documents",
           "words": "expert report|plan"
@@ -441,6 +523,15 @@
       "get": [
         {
           "from": "evidence"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
+          "from": "visit_notes"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "when": "Loss claims only",
@@ -456,6 +547,9 @@
       "get": [
         {
           "from": "evidence"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "when": "Loss claims only"
@@ -467,6 +561,9 @@
       "get": [
         {
           "from": "evidence"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "when": "Loss claims only",
@@ -481,6 +578,15 @@
       "get": [
         {
           "from": "evidence"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
+          "from": "visit_notes"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "when": "Loss claims only",

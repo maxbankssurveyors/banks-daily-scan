@@ -36,6 +36,7 @@ from agents.facts import postcode_at as PA
 from agents.facts import prow as PROW
 from agents.facts import road_class as RC
 from agents.facts import road_distance as RD
+from agents.facts import site_layers as SL
 from agents.facts import surface_water as SW
 
 RANK = {"low": 0, "medium": 1, "high": 2}
@@ -86,7 +87,7 @@ def _pairs(polygon):
 def _site(postcode=None, address=None, lat=None, lon=None, polygon=None):
     """-> dict with lat, lon, e, n, how, confidence, approx, geom_bng, geom_wgs, sw_site, admin, postcode.
     Raises only for bad input; network failures come back as (None, reason)."""
-    s = {"admin": None, "postcode": postcode}
+    s = {"admin": None, "postcode": postcode, "address": address}
     if polygon:
         pts = _pairs(polygon)
         if len(pts) < 3:
@@ -467,6 +468,7 @@ READERS = {  # name -> (fn, topics it covers, fine-scale?)
     "register": (_r_register, ["Planning history (council register)"], False),
     "article4": (_r_article4, ["Article 4 direction"], True),
 }
+READERS.update(SL.READERS)  # designations, land, surface_water, parcels, amenities, epc
 
 
 def _run(fn, args, out_q, name):

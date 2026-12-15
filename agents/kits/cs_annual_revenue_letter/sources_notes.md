@@ -1,0 +1,25 @@
+# CS / Mid Tier annual revenue claim letter: data source notes
+
+Additions to SOURCES.md for this kit. Tested 2026-12-14; round 2 rows 2026-12-15.
+
+| Need | Source | How | Rel. |
+|---|---|---|---|
+| CS claim rules, deadline, late reductions | GOV.UK content API | `https://www.gov.uk/api/content/guidance/how-to-make-a-capital-or-revenue-claim-for-countryside-stewardship`; `details.change_history` dates the window events (opened 18 Mar 2026; penalty-free window closed 15 May 2026; final close 1 Sep 2026). Live page was edited after 1 Sep 2026: use the claim summary form text or a web archive snapshot for the version at the cutoff. | A |
+| Annual declaration route | GOV.UK content API | `https://www.gov.uk/api/content/guidance/create-an-annual-declaration-for-a-countryside-stewardship-revenue-claim-online` (public_updated_at 18 Mar 2026) | A |
+| Deadline and late reduction bands for the year | Inputs: CS claim summary PDF page 1 | Text lists the deadline and the 5% / 10% / 25% bands with dates. | A |
+| Option quantities for the claim year | Inputs: claim summary Section 2 (option code, title, parcel, quantity in ha or m) | Text extraction splits table cells onto separate lines; rebuild rows by parcel. | B |
+| Option rates | Inputs: agreement document / agreement summary ("Payment Rate", "Total proposed Agreement Grant Payment") | Older agreements may be at pre-2024 rates in the summary; the current agreement document wins. | B |
+| Submission date | Inputs: submission confirmation PDF; RPA acknowledgement email; claim summary "Date Printed" | Confirmation is best; the summary print date is a proxy. When it equals the deadline date it proves nothing alone: follow last year's form and let the office confirm (C5 final undated, C6 final dated). | B |
+| Who can submit for the client | Inputs: emails on RPA permissions / "accounts to add" | Lack of agent permission in an earlier year is a handover risk until a later email shows it granted (C5). | B |
+| Payment search | GOV.UK search API | `https://www.gov.uk/api/search.json?q=countryside+stewardship+revenue+claim+2026&count=8&fields=title,link,public_timestamp` (tested). No live GOV.UK page found stating the 2026 CS revenue payment month: `[check]`. | C |
+| Payment figure to the penny | Rural Payments service (staff login only) | Not in inputs; agent cannot log in. Ask O4. Hand sum from agreement rates x claim summary quantities was about £1 off in C1: check only. | B (via staff) |
+| Change in land or options vs last year | Inputs: last year's and this year's claim summary Section 2 | Compare parcel by parcel (sheet + parcel number, option, quantity). Explains payment falls; goes on the handover sheet. | A |
+| Open RPA queries | Inputs: emails before the cutoff (payment query forms, RPA "result of our checks", requests for information) | Flag on handover (A5). | A |
+| Agreement no. and option codes/titles per agreement | Inputs: claim summary page 1 claim reference ("<SBI> / <agreement no.> / <claim no.>") and option sections (rotational options may be in Section 3, Section 2 blank) | Use for multi-agreement payment wording. Titles as printed; surveyor may shorten. (C2) | A |
+| Option rates, quantities and end dates on a new agreement | Inputs: CS application / agreement summary ("Proposed Agreement Type", option table with quantity, rate, start and end dates, "Total proposed Agreement Grant Payment") | Status line (e.g. AGREEMENT LIVE) shows it is in force. Rate x full quantity matched the RPS figure to the penny on a new agreement (C3); still check only. End dates go on the handover sheet. | A |
+| Address on a first claim | Inputs: agreement summary (business name, postcode), CSF / EA support letters (farm name) | Never enough for a full address; ask C1. (C3) | C |
+| Who to address (partnerships) | Inputs: all letters, support forms, CSF forms, Natural England / RPA emails | Different partners appear on different documents; the previous letter's salutation can be out of date. List all names; ask C1/O2. (C2) | B |
+| Outstanding fee balance | Xero (read-only app) or office, on the date of issue | Chase emails and statements before the cutoff are stale: the balance changed before issue (C4). List them for O8 only. | B (via staff) |
+| Which agreement a file belongs to | Claim summary page 1 claim reference; figure on past letters | Folder/file prefixes can be mixed between agreements of one client (C4). Match by number. | A |
+| Submission day when the print date equals the deadline | Inputs: claim summary PDF metadata (creation date/time) and last year's letter wording | Metadata shows the summary was saved that day, not that it was submitted; last year's form (dated vs "prior to the deadline") predicted the final in C5 and C6. Office confirms. | B |
+| Current option rate (post-2024 uplift) | Last year's RPS figure less this year's change; GOV.UK option pages (gov.uk/countryside-stewardship-grants/<option>) | Content API returned no body for an option page (tested 2026-12-15); derive from last year's figure and mark `[check]`. | C |

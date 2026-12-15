@@ -17,6 +17,9 @@
         {
           "from": "master",
           "key": "card.reference_numbers"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "prefill": "card.reference_numbers",
@@ -42,6 +45,9 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "prefill": "client.sbi",
@@ -72,6 +78,10 @@
       "who": "office",
       "get": [
         {
+          "from": "public",
+          "topic": "schemes"
+        },
+        {
           "from": "evidence"
         },
         {
@@ -99,6 +109,9 @@
         {
           "from": "master",
           "key": "client.address"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "prefill": "client.address",
@@ -135,6 +148,10 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "public",
+          "topic": "schemes"
         }
       ],
       "when": "FETF",
@@ -192,6 +209,9 @@
         {
           "from": "documents",
           "words": "claim|agreement"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "kit_ref": [
@@ -279,6 +299,12 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "visit_notes"
         }
       ],
       "kit_ref": [
@@ -331,6 +357,9 @@
         {
           "from": "public",
           "topic": "register"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "kit_ref": [
@@ -359,6 +388,10 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "public",
+          "topic": "schemes"
         }
       ],
       "kit_ref": [
@@ -449,7 +482,11 @@
       "id": "photo_layout",
       "q": "Photo document: surveyor document, deck 2 per page (no stage), or deck 4 per page (with stage)?",
       "who": "surveyor",
-      "get": [],
+      "get": [
+        {
+          "from": "firm"
+        }
+      ],
       "kit_ref": [
         "Photo document layout / builder"
       ]
@@ -458,7 +495,11 @@
       "id": "marked_map",
       "q": "Do we send a marked agreement map (photo X and arrows) with this claim?",
       "who": "surveyor",
-      "get": [],
+      "get": [
+        {
+          "from": "firm"
+        }
+      ],
       "kit_ref": [
         "Map page wanted"
       ]
@@ -469,7 +510,13 @@
       "who": "client",
       "get": [
         {
+          "from": "client_form"
+        },
+        {
           "from": "evidence"
+        },
+        {
+          "from": "visit_notes"
         }
       ],
       "kit_ref": [
@@ -481,6 +528,9 @@
       "q": "For each numbered photo: which field (last 4 digits), and is it before, during or after the work? Any photo not part of this claim?",
       "who": "client",
       "get": [
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         }
@@ -495,7 +545,11 @@
       "id": "missing_photos",
       "q": "Please send one completed photo of each unit not yet photographed, and of each field with a claim line, with its field",
       "who": "client",
-      "get": [],
+      "get": [
+        {
+          "from": "client_form"
+        }
+      ],
       "when": "a unit or claim line has no photo",
       "kit_ref": [
         "Completed photo per claim line (item + parcel)",
@@ -507,6 +561,9 @@
       "q": "Are all the lengths and units in this claim new, and none of them in the earlier claim?",
       "who": "client",
       "get": [
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         }
@@ -527,6 +584,9 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -538,6 +598,9 @@
       "q": "Please send bank statements showing each payment, any deposit included, from the business account",
       "who": "client",
       "get": [
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         }
@@ -558,6 +621,9 @@
         {
           "from": "documents",
           "words": "invoice|quote"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -575,6 +641,9 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -586,6 +655,9 @@
       "q": "Has any of this work had other public funding or another grant?",
       "who": "client",
       "get": [
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         }
@@ -599,6 +671,9 @@
       "q": "Where is each gateway you have done (field and side)? Does a public footpath or bridleway pass through it?",
       "who": "client",
       "get": [
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         },
@@ -623,6 +698,12 @@
         {
           "from": "documents",
           "words": "invoice"
+        },
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "visit_notes"
         }
       ],
       "when": "roofing item",
@@ -634,7 +715,11 @@
       "id": "fetf_photos",
       "q": "Please send a photo of each item out of its packaging and in place, and a clear photo of its serial plate or certificate (or the number where marked, with a supplier note if no plate is fitted)",
       "who": "client",
-      "get": [],
+      "get": [
+        {
+          "from": "client_form"
+        }
+      ],
       "when": "FETF",
       "kit_ref": [
         "FETF: item out of packaging, serial plate",
@@ -648,6 +733,9 @@
       "q": "Can the supplier re-issue an invoice that is not addressed to the GFA business or has no make and model (with make, model and item code)?",
       "who": "client",
       "get": [
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         }
@@ -663,6 +751,9 @@
       "q": "For each file you send, which item and which RPA point is it for?",
       "who": "client",
       "get": [
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         }

@@ -115,5 +115,19 @@ check("build_pack prefills from the first master source in get", bq["name"].get(
       and "Clients" in bq["name"]["source"] and bq["old"].get("answer") == "01234")
 check("build_pack never copies kit_ref", all("kit_ref" not in q for q in b["questions"]))
 
+# tried notes for the new sources
+tried2 = {"evidence": True, "documents": [], "public": {"located": False, "failed": {}, "read": ["schemes"]},
+          "past_jobs": 0, "visit_notes": False}
+p = PP.plan(pack([{"id": "a", "q": "x", "who": "office", "get": [{"from": "firm"}]},
+                  {"id": "b", "q": "x", "who": "client", "get": [{"from": "past_jobs"}]},
+                  {"id": "c", "q": "x", "who": "surveyor", "get": [{"from": "visit_notes"}]},
+                  {"id": "d", "q": "x", "who": "client", "get": [{"from": "client_form"}]},
+                  {"id": "e", "q": "x", "who": "office", "get": [{"from": "public", "topic": "schemes"}]}], tried=tried2), True)
+check("firm: no standard answer", q_of(p, "a")["tried"] == ["no firm standard answer for this"])
+check("past jobs: none for this client", q_of(p, "b")["tried"] == ["no earlier jobs for this client"])
+check("visit notes: none yet", q_of(p, "c")["tried"] == ["no site visit notes on the pack yet"])
+check("client form: not answered yet", q_of(p, "d")["tried"] == ["not answered on the client form yet"])
+check("schemes read but silent", q_of(p, "e")["tried"] == ["the public records read did not say"])
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

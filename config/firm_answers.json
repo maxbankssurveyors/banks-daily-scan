@@ -1,0 +1,123 @@
+{
+  "_about": "Firm standard answers for report pack questions (register/pack_sources.py). One entry per question the kit answers the same way every job, or by a plain rule. Only answers the kit states plainly; never a fee, price, value or opinion. Staff still tick each one.",
+  "fee_proposal": {
+    "terms_sender": {
+      "answer": "The surveyor attaches the Standard Terms of Business to the email and asks the client to sign and return them (an RICS requirement). Admin issues them instead, with admin copied in, only if the surveyor says so.",
+      "source": "Firm standard: fee_proposal kit (playbook.md step 10 Terms; facts.md 'Who sends the terms', default 'Attach and ask to sign')"
+    }
+  },
+  "fetf_claim_pack": {
+    "photo_layout": {
+      "answer": "Deck 4 per page with stage (C) if the client sent before or during photos; deck 2 per page, no stage (B) for linear items or several units without stages; surveyor document (A) for a single building or structure item.",
+      "source": "Firm standard: fetf_claim_pack kit (playbook.md 'Photo document layouts', default if O5 is blank)"
+    },
+    "marked_map": {
+      "answer": "No map page unless the surveyor asks for one.",
+      "source": "Firm standard: fetf_claim_pack kit (facts.md 'Map page wanted', default 'Omit'; playbook.md step 7)"
+    }
+  },
+  "rle1_answers": {
+    "effective_date": {
+      "answer": "The date of submission.",
+      "source": "Firm standard: rle1_answers kit (playbook.md step 5 and fallbacks 'Effective date': date of submission, surveyor to confirm)"
+    },
+    "base_map": {
+      "answer": "By change type: the firm's land plan for a land cover change or feature record; the mapping-subscription OS base for new land or a split; an RPS Land View screenshot for a merge.",
+      "source": "Firm standard: rle1_answers kit (playbook.md fallbacks 'Base map', layout default for the change type)"
+    },
+    "file_name": {
+      "answer": "File name <client code>RLE1.pdf, with initials or what changes added where needed (e.g. C123ABRLE1.pdf, C123RLE1Ponds.pdf, C123RLE1Merge.pdf): letters and numbers only, under 20 characters, never the job ref. Caption by change type: land cover change 'RLE1 – <client's personal name>'; new land '<job ref> - <client name> RLE1'; features or merge 'RLE1- <client code>'; split: no caption.",
+      "source": "Firm standard: rle1_answers kit (playbook.md document rules and layouts; sources_notes.md file names seen)"
+    }
+  },
+  "sfi_advice_letter": {
+    "area_quote": {
+      "answer": "Quote it in the SFI long form intro as 'approximately <acres> acres / <ha> ha', from the client's RPA land parcel list. The SFI short form has no area.",
+      "source": "Firm standard: sfi_advice_letter kit (playbook.md SFI long form step 4 intro wording; facts.md 'Total area')"
+    },
+    "status_para": {
+      "answer": "SFI long form: yes, first, with window dates read at the letter date. SFI short form: no (only in a 'keep or delete' block). Capital Grants letter: yes, one paragraph with open and close dates, whether a next round is expected and the CSF point; leave budget and application counts out.",
+      "source": "Firm standard: sfi_advice_letter kit (dos_donts.md long form status first, short form, Capital Grants letter about 2 pages)"
+    },
+    "extras": {
+      "answer": "Short letter only. Points to note, next steps and the requirements annex go in only if the surveyor asks.",
+      "source": "Firm standard: sfi_advice_letter kit (playbook.md Capital Grants letter: optional blocks only if the surveyor asks)"
+    }
+  },
+  "terms_of_business": {
+    "box_blank": {
+      "answer": "Sent blank. The client types a short name and their bare client number (no C, no job suffix) at e-signature.",
+      "source": "Firm standard: terms_of_business kit (playbook.md: box sent blank in all six tested cases; failsafe 3 treat as blank)"
+    },
+    "route": {
+      "answer": "E-signature: admin sends it for signing from BanksSign on the job board, to the client only.",
+      "source": "Firm standard: BanksSign replaced GetSign/DocuSign for agreements on 14 Dec 2026 (terms_of_business kit route lines)"
+    },
+    "companions": {
+      "answer": "Conditions of Engagement with a valuation; Form of Appointment with compulsory purchase or statutory compensation work where the acquiring body pays fees; conflict of interest letter when the firm acts for neighbours on the same scheme.",
+      "source": "Firm standard: terms_of_business kit (playbook.md 'Companion documents')"
+    }
+  },
+  "accountants_letter": {
+    "request_form": {
+      "answer": "One sample sentence in the email (form 2), unless: the client has given an accountant's letter before (requirements listed, no figure); RPA has emailed its own request (forward RPA's email); or it is a Welsh scheme needing the 550 hours letter.",
+      "source": "Firm standard: accountants_letter kit (facts.md 'Form of request', default form 2; playbook.md forms 1-5)"
+    },
+    "subject_form": {
+      "answer": "'<job ref> - Capital Grant <year>'. Forwarding an RPA request: 'FW: <RPA subject>' unchanged. Welsh hours letter: the job's existing subject for that application.",
+      "source": "Firm standard: accountants_letter kit (facts.md 'Subject'; playbook.md subject lines)"
+    },
+    "rpa_four_points": {
+      "answer": "No. RPA's 4 points go in the handover, not the email, unless the surveyor asks. Never on a Welsh scheme.",
+      "source": "Firm standard: accountants_letter kit (questions.md S3 default none; dos_donts.md 'DON'T add RPA's 4 points')"
+    },
+    "example_letter": {
+      "answer": "Yes when forwarding RPA's Capital Grants funds-letter request (over £50,000): the kit's generic example, filled with business name, address, SBI and application number. Never another client's letter or the template scan.",
+      "source": "Firm standard: accountants_letter kit (playbook.md 'Form 4, Capital Grants funds-letter variant' and 'Example letter')"
+    }
+  },
+  "cs_advice_letter": {
+    "letter_date": {
+      "answer": "The date the letter is drafted.",
+      "source": "Firm standard: cs_advice_letter kit (facts.md 'Letter date', fallback draft date)"
+    },
+    "scoring": {
+      "answer": "No: leave the scoring sentence out. No current guide states a selection method.",
+      "source": "Firm standard: cs_advice_letter kit (dos_donts.md 'DON'T write competitive scoring'; facts.md fallback 'Omit')"
+    },
+    "table_form": {
+      "answer": "Plain rates ('£<rate> per metre'), no '(m)' or total-length sentences.",
+      "source": "Firm standard: cs_advice_letter kit (dos_donts.md 'With no answer, plain form'; questions.md O2 suggested plain)"
+    }
+  },
+  "cs_annual_revenue_letter": {
+    "letter_date_signatory": {
+      "answer": "Dated the day it is issued. Signed by Luke Banks BSc (Hons) MRICS FAAV, Chartered Surveyor.",
+      "source": "Firm standard: cs_annual_revenue_letter kit (facts.md 'Letter date' date of issue and 'Signatory'; playbook.md step 9 sign-off)"
+    },
+    "bps_sentence": {
+      "answer": "Yes, word for word: 'This payment is separate to your Basic Payment Scheme' ('These payments are...' for several agreements).",
+      "source": "Firm standard: cs_annual_revenue_letter kit (dos_donts.md: house wording in every 2026 letter)"
+    }
+  },
+  "csf_support_request": {
+    "form_date": {
+      "answer": "The day the office sends the form (dd/mm/yyyy).",
+      "source": "Firm standard: csf_support_request kit (facts.md 'Form date': office, on the day)"
+    },
+    "further_info": {
+      "answer": "Blank, unless the surveyor gives a map, quantities or a deadline.",
+      "source": "Firm standard: csf_support_request kit (playbook.md page 4 'Further information', default blank)"
+    }
+  },
+  "grant_award_letter": {
+    "short_form": {
+      "answer": "Short form (payments only). The agreement number, dates and actions table go in only if the surveyor asks.",
+      "source": "Firm standard: grant_award_letter kit (playbook.md 'Short form is the default'; facts.md)"
+    },
+    "post_too": {
+      "answer": "No: email only ('By Email Only').",
+      "source": "Firm standard: grant_award_letter kit (facts.md 'Posted as well as emailed': email only in all 6 cases)"
+    }
+  }
+}

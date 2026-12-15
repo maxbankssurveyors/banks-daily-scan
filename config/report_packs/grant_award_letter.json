@@ -17,6 +17,12 @@
         {
           "from": "documents",
           "words": "agreement|offer"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "prefill": "client.address",
@@ -37,6 +43,9 @@
         {
           "from": "master",
           "key": "client.name"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "prefill": "client.name",
@@ -96,6 +105,9 @@
         {
           "from": "master",
           "key": "card.reference_numbers"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "prefill": "card.reference_numbers",
@@ -211,6 +223,10 @@
       "who": "office",
       "get": [
         {
+          "from": "public",
+          "topic": "schemes"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -222,7 +238,12 @@
       "id": "capital_rules",
       "q": "Capital rules in the agreement holder's guide: no early start, pay first, durability, claim deadline",
       "who": "office",
-      "get": [],
+      "get": [
+        {
+          "from": "public",
+          "topic": "schemes"
+        }
+      ],
       "when": "Capital Grants offer",
       "kit_ref": [
         "Capital: no early start, pay first, durability, claim deadline"
@@ -232,7 +253,11 @@
       "id": "short_form",
       "q": "Short form (payments only) or add agreement number, dates and actions table?",
       "who": "office",
-      "get": [],
+      "get": [
+        {
+          "from": "firm"
+        }
+      ],
       "kit_ref": [
         "Short form or optional block"
       ]
@@ -242,6 +267,9 @@
       "q": "Does the firm file this client's annual declarations or payment claims?",
       "who": "office",
       "get": [
+        {
+          "from": "past_jobs"
+        },
         {
           "from": "evidence"
         }
@@ -267,7 +295,11 @@
       "id": "post_too",
       "q": "Post the letter as well as email it?",
       "who": "office",
-      "get": [],
+      "get": [
+        {
+          "from": "firm"
+        }
+      ],
       "kit_ref": [
         "Posted as well as emailed"
       ]
@@ -278,11 +310,17 @@
       "who": "office",
       "get": [
         {
+          "from": "past_jobs"
+        },
+        {
           "from": "evidence"
         },
         {
           "from": "documents",
           "words": "agreement|offer"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -305,7 +343,17 @@
       "id": "works_started",
       "q": "Have any works started or materials been bought yet?",
       "who": "client",
-      "get": [],
+      "get": [
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "evidence"
+        },
+        {
+          "from": "visit_notes"
+        }
+      ],
       "when": "Capital Grants offer"
     }
   ],

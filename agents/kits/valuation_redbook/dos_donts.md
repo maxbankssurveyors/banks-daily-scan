@@ -1,0 +1,143 @@
+# Dos and don'ts: RICS Red Book valuation report
+
+Generic rules learnt from blind cases C1–C5. No client data. The case that taught each rule is in brackets.
+
+## DO
+
+### Before writing
+1. **DO pick the variant** (house, land, commercial, lots, retrospective, trust) and run the playbook section 3 fatal checks first. (C1–C3)
+2. **DO read surface water and rivers/sea over the whole plot or title polygon**, map view zoomed to about 1:2,500. Report the highest band touching any part and where it falls. (Missed in C1, C2, C3.)
+3. **DO check Flood Zone 2/3 strips on ditches and watercourses** on the EA Flood Map for Planning. The EA map beats planning.data. (C2)
+4. **DO count and size every building on the plot** from OSM footprints and aerial imagery dated before the cutoff. A large shed (about >100 m², or a long single-pitch building) is a commercial component. (C3)
+5. **DO treat a business letterhead, company email or trading name at the address as a commercial element** until the surveyor says otherwise. Carry it into description, asbestos, approach and comps with [check]. (C3)
+6. **DO confirm the subject is registered**: HMLR free map search on the dwelling; an INSPIRE polygon must contain the house, not a neighbour's. No polygon and long family ownership = first-registration paragraph with [check]. (C3)
+7. **DO draft the retrospective section** whenever any input mentions a second date, "value in <year>", an earlier death or a CGT base cost. Date as [check]. (C1)
+8. **DO use the browser (read only) when a script gets 503/406**: flood map, radon, council tax, Idox. Never bypass a CAPTCHA; use the fallbacks in sources_notes.md. (C1, C2)
+
+### Layout and labels
+9. **DO use the firm layout** in playbook.md: Executive Summary, Background subheads, 8 appendices, fixed wording. (C1)
+10. **DO label probate/IHT valuations "Capital Taxation Purposes"** on cover, summary and Background, even when the CoE says "Probate". (C3)
+11. **DO copy the client exactly as CoE clause 1 names it** (cover, summary, Background). Only when the CoE names individual executors use "The Executors of the late <name>; <executors>". CoE says "The Estate of Mr <name>" and a solicitor instructs: "We have been instructed by <solicitors> acting on behalf of The Estate of Mr <name>". Trust: "The Trustees of the <trust>". (C1–C3; C6 failed 3 sections by using "The Executors" against the CoE.)
+12. **DO use the inspection date as "CoE signed" [check]** if any email says a new CoE will be signed at inspection. Otherwise quote the signed back page and ask. (C1, C3)
+
+### Description
+13. **DO draft Situation in full**, distances "approximately". Character line: settlement, district, which side of the main river, whether part of a wider urban area, housing mix and local retail. A demographic claim only with an ONS/Census figure read before the cutoff; otherwise leave it out. (C1, C3; C6 failed on an unsourced demographic sentence.)
+14. **DO compute room areas and flag a total that does not reconcile.** Adopted GIA stays [surveyor to decide]; arithmetic in notes.md. (C1)
+15. **DO leave an unclear digit as `[check: a or b]`** and give both totals in notes.md. (C2)
+16. **DO say an outbuilding's actual use** when photos show it (e.g. storage), tie it to its permission, and say it is excluded from GIA. (C1)
+17. **DO add the land subsections** (Land with ALC … Animal & Crop Health), NVZ and Taxation Outgoings when land is farmed, grazed or let. (C2)
+18. **DO add the General Binding Rules sentence** for a septic tank or private drainage, "services not tested", and "no mains gas" when true. (C2)
+19. **DO add the Measurements source line** when areas come from more than one place. (C2)
+
+### Legal and statutory
+20. **DO write the two EA flood paragraphs in full** and the band definition for each result. (C3)
+21. **DO use the radon wording that matches the band** (law.md) and cite the **Control of Asbestos Regulations 2012** by its correct title. (C1–C3: finals got both wrong.)
+22. **DO use the commercial asbestos wording** when any commercial or farm building is on the plot. (C3)
+23. **DO match fire-safety wording to occupation**: owner-occupied house = single-dwelling wording; vacant house or farm = "does not currently apply". (C2)
+24. **DO list every planning application at the address** back to the oldest on the register, with decision dates, including refusals, withdrawals, change of use and prior approvals. (C1, C2)
+25. **DO mine decision notices** for cited policies and "open countryside / outside settlement boundary"; put both in Planning Policy. (C2)
+26. **DO give the adopted and emerging Local Plan** (name, adoption date; stage and date as before the cutoff). (C1)
+27. **DO give the approved dwelling size** ("approximately … (scaled)") and the Class Q 3-year completion rule when relevant. (C2)
+
+### Commentary and appendices
+28. **DO draft Economic Outlook and Residential Property Market Outlook** from the latest BoE, RICS and HMRC releases before the cutoff, each with source and date. (C3)
+29. **DO use the firm MVU sentence**; never leave MVU blank. (C3)
+30. **DO put Marketability and Proportion of Fees in Commentary** as skeleton sentences [surveyor to decide / confirm]. (C1)
+31. **DO add the trust/connected-transfer Other Matters** (special purchaser, VPGA 15 tax caveat, CIL self-build) only for variant F. (C2)
+32. **DO write the numbered Appendix 3 list**, with lot-rights and planning-conditions items when relevant. (C2)
+33. **DO caption every photo** in Appendix 5. (C1)
+34. **DO search comparables in neighbouring villages**, same type, with EPC floor areas (search by house number and by name) and £/m². Add plots, barns and land for land/lots, and a commercial schedule for variant C. (C1, C2, C3)
+35. **DO offer a residual appraisal cross-check line** for development lots [surveyor to decide]. (C2)
+36. **DO write "valued as <n> lots"** exactly as instructed, and say where each lot area comes from and whether sources differ. (C2)
+
+### Learnt from C4 (let commercial investment, loan security; answers-in run)
+37. **DO write every answer from answers.md into the body.** Never leave `[surveyor to decide]` or `[surveyor to add]` where the questionnaire already answers it (client capacity paragraph, interest treatment, paid tools in Investigations, comparables list). (C4)
+38. **DO, when the registered proprietors differ from the client** (trustees, pension scheme, company), add a Background paragraph naming the proprietors and asking the client to confirm the capacity of the instruction and the borrower. (C4)
+39. **DO state a very long lease at a peppercorn as "valued as equivalent to a freehold"**, with the unexpired term and "on the assumption that the head lease contains no onerous covenants", once S4 confirms. (C4)
+40. **DO add a Tenant Covenant subsection for any let commercial property**: company number, incorporation date, parent group, latest filed accounts (type, year end), registered charges, from Companies House (free, read only). Covenant view `[surveyor to decide]`. (C4)
+41. **DO use the full lease summary table** (playbook section 5, variant C) with every unseen term as "Not confirmed. Assumed …". Give the unexpired term at the valuation date and the s.24 continuation sentence. (C4)
+42. **DO read rivers/sea and surface water long-term bands and the radon band for every case.** A basement or ground-floor workplace in a radon Affected Area gets the Ionising Radiations Regulations 2017 line. (C4: both unread.)
+43. **DO compute Situation distances** (road routing, or straight line said as such) and, for retail, say whether the pitch is prime or secondary and where the prime pitch is. (C4)
+44. **DO give Planning Policy in full**: original adoption date and any re-adoption, the relevant policy numbers (town centre, retail frontages, shopfronts/adverts, heritage), and the emerging plan's stage. (C4)
+45. **DO add the VAT sentence** to the Valuation section for a commercial interest, and the loan-security Other Matters (suitability `[surveyor to decide]`, borrower/charge capacity, title restriction) when the purpose is loan security. (C4)
+46. **DO table all nearby listed buildings** (NHLE, about 100 m) with grade, the subject marked. (C4)
+47. **DO search same-town auction results** (national and regional auction houses, 3 years) for investment comps, and table the S10 evidence when answered. (C4)
+
+### Learnt from C5 (land with a small farm building, purchaser client, part unregistered; answers-in run)
+48. **DO say where the highest surface water band falls** (ditches, field boundaries, pond, track entrance, open field), not just a percentage. Read the map layer by eye in the browser if the tool gives only shares. Don't tie site wetness to a band the map puts elsewhere. (C5)
+49. **DO use the browser on the council register when a script gets 503.** Search the road, not only the site: list nearby decisions (conversions, replacement dwellings, CLUs, Class Q/R, outline consents, refusals) and write the Pattern / Policy / Lawful use / Implications paragraphs for land with a building. (C5; DO 8 was ignored.)
+50. **DO read the county highways map and the definitive map** for any private track or footpath: adopted extent, road number, footpath number and where it crosses. (C5)
+51. **DO list Required Verification items** when part of the title is unregistered, access is private or a right will be reserved. (C5)
+52. **DO add Tree Preservation Orders and Coal Mining subsections** (council TPO map; Mining Remediation Authority map). (C5)
+53. **DO search NHLE itself** for every listed building within about 1 km, not only planning.data; name at least the two nearest. (C5)
+54. **DO add the scope sentence after the value figure** (whole site, unregistered part, good title, vacant possession, occupier's items disregarded, reserved right). (C5)
+55. **DO give distances by road** (free router or browser map), as the firm does; if only straight line is possible, say "in a straight line". Add parish population (Census 2021, ONS) and named bus services. (C5)
+56. **DO use the firm's standard 18-item Appendix 3 list** (playbook section 8). (C5)
+
+## DON'T
+1. **DON'T write "Very low" surface water** without a full-zoom read over the plot. If the map will not zoom, write `______ [check – map not read at plot scale]`. (C1–C3)
+2. **DON'T read flood risk at the address point only** for a farm, a large plot or a site with ditches. (C2)
+3. **DON'T copy the CoE's building count or description** without the footprint check. (C3)
+4. **DON'T take any INSPIRE polygon as the subject title** without checking it contains the house. (C3)
+5. **DON'T add a Land/ALC section for a domestic curtilage or garden.** "About 1 acre" round a house is curtilage. (C3)
+6. **DON'T invent a numbered layout or put a drafting key in the body.** Sources and [check] reasons go in notes.md. (C1)
+7. **DON'T repeat CoE reliance, liability, publication or complaints clauses in the body.** (C1)
+8. **DON'T cite IHTA s.160 or Red Book paragraph numbers in the body** unless the surveyor asks. The firm cites "RICS Valuation – Global Standards" generally. Exception: for capital taxation, Appendix 2 carries the "Market Value for Capital Gains Tax, Inheritance Tax or Stamp Duty Land Tax purposes" definition (DO 62), and APR cases cite s.115(2), s.115(3) and s.117 (DO 62). (C1; C7)
+9. **DON'T name a solicitor or another intended user from handwritten notes.** "None" unless the CoE says otherwise. (C1)
+10. **DON'T guess the weather or a material from photos.** (C1, C2)
+11. **DON'T print one reading of an unclear figure as fact.** (C2)
+12. **DON'T list Required Verification items by default.** Firm practice is "None" unless title, access or a reserved right is unverified (DO 51). (C2, C5)
+13. **DON'T say "the property is sold in lots"**; it is "valued as <n> lots". (C2)
+14. **DON'T put the drafter's own mapped area or footprint in the body.** notes.md only. (C2, C3)
+15. **DON'T add Other Matters the instructions do not need** (agent appraisals, old guide prices, tax caveats on a plain probate valuation). Old guide prices go in Appendix 8. (C2, C3)
+16. **DON'T list a planning ref seen only in a press snippet or aggregator** without confirming it on the council site; mark [check]. (C2)
+17. **DON'T stop at Price Paid for the same street.** (C1, C3)
+18. **DON'T leave placeholders** like "[Firm's paragraphs]", "[insert]" or a blank demographic line. (C2, C3)
+19. **DON'T copy final-report errors**: "elevated" for the <1% radon band; "Control of Asbestos at Work Regulations"; another firm's name in Proportion of Fees. (C1–C3)
+20. **DON'T fill in a value figure, £/m² conclusion, MVU conclusion or marketability view.** Ever.
+21. **DON'T pay, sign up, buy a title or submit a form.** Free sources only; email, calendar and SharePoint are read-only.
+22. **DON'T put third-party floor areas** (EPC, old rating list, earlier reports) in the body. Notes only; the body gives the adopted area. (C4)
+23. **DON'T describe parts outside the subject** (e.g. "upper floors in separate occupation") without a source. (C4)
+24. **DON'T keep a [check] paragraph that an answer has resolved** (e.g. a link to a neighbouring unit when the client says the tenant occupies the subject only). (C4)
+25. **DON'T read flood data published after the cutoff without saying so**, and don't read it over a footprint wider than the subject; clip to the title or demise. (C4)
+26. **DON'T write "the Fire Safety Order does not apply" for a farm or other non-domestic building.** It applies to non-domestic premises. (C5)
+27. **DON'T cite the "NVZ 2021 Designations".** Current set: 2025–2028; give the NVZ name and number. (C5)
+28. **DON'T add empty outlook headings** ("source not read") the report type does not use, or extra Other Matters (validity, VAT duplicates). (C5)
+29. **DON'T use a street's geocoded postcode for land** without the client confirming it (C22). Geocoding without a postcode can land in the wrong country: always pass the county. (C5)
+
+### Learnt from C6 (suburban bungalow, probate via solicitor; answers-in run, 73.8% Pass)
+57. **DO name the nearest junction of every motorway within about 3 miles** (e.g. both the M6 and the M65 junctions), each with distance. The final's lead line was the M6 junction; the draft named only the M65. (C6)
+58. **DO state the distance basis once in Situation** ("by road" or "in a straight line"). Firm finals use both (C5 road, C6 straight line); either passes if stated. (C5, C6)
+59. **DO describe each room's finishes from the photos** in the Dwellings table (floor covering, feature walls, kitchen units and worktops, sanitary ware, garage floor). Facts only; no condition opinion. (C6)
+60. **DO check every planning ref in answers.md on the council register.** If the register puts that ref at another address, use the register entry for the subject and flag the answer on the handover sheet. (C6: the answer and the final carried another property's ref.)
+61. **DO add an Other Matters item for solar PV, batteries or an EV charger seen in photos**: assumed owned outright, no roof lease or finance; solicitors to confirm (C23). (C6: the final missed rear-roof PV.)
+
+30. **DON'T write "approved" or "granted"** for an application whose decision the register does not show. Say "decided (decision not shown on the online register)". (C6)
+31. **DON'T speculate in planning commentary**: no "appears to be permitted development" and no "corresponds to the present layout" without a decision notice or plan read. (C6)
+32. **DON'T use the sporting and mineral "assumed included and reflected in the valuation" wording for a house or suburban plot.** Write "Not applicable." unless land, a farm or sporting rights are in issue. (C6)
+
+### Learnt from C7 (farm, IHT with APR, retrospective date, mostly unregistered; answers-in run, 72.4% Pass)
+62. **DO write the APR paragraph** in the Executive Summary and again in Valuation Approach whenever APR values are given: the property meets the definition of "agricultural property" in IHTA 1984 s.115(2); "from enquiries made of the Client and from the valuer's own knowledge" the s.117(a) and (b) conditions are met; then the s.115(3) quote. Eligibility is the surveyor's opinion: keep it if answer C24 confirms, otherwise flag it on the handover sheet. For any capital taxation case, add the "Market Value for CGT, IHT or SDLT purposes" definition to Appendix 2 (playbook). (C7: both sections failed on this.)
+63. **DO date every market or economic statement at or before the valuation date** for a retrospective valuation. Never quote releases after the valuation date (hindsight). If S9 says market conditions are not stated, leave the outlook sections out. (C7)
+64. **DO read the MAGIC designations for any land** (water-quality priority areas, Catchment Sensitive Farming, climate change vulnerability, NVZ, SSSI impact risk zones). List each designation in Statutory Matters, as the firm does. Name MAGIC in Investigations only if it was read. (C7)
+65. **DO write Measurements as the surveyor measured.** If the house area is a sum of room areas, do not say IPMS 2. Use the firm's short line: house and buildings by laser distometer on the inspection date, land by <mapping>, 5% tolerance. (C7)
+66. **DO tie each land feature to its field** (pond, brook, footpath, overgrown part, frontage, cropping history) when S15 says which. If it does not, ask; don't guess. (C7)
+67. **DO list only the appendices that exist.** With no title copies or planning permissions to attach, use six: CoE, Definitions of Value, Assumptions, Location Plan, Photographs, Comparables. (C7)
+
+33. **DON'T invent room descriptions** ("double", "small", "spacious") or finishes not in the answers or photos. Room table: name, size if given, and only the stated features. (C7)
+34. **DON'T turn "none stated" into a fact.** Irrigation, timber and amenity: no "no abstraction licence", "scrub and trees" or "long views" without a source. Leave the subsection out, or write "None noted" only if S15 says so. (C7)
+35. **DON'T give opinions on a building's remaining life or utility** in Buildings. Construction, size, use and the S8 condition word only; depreciation is the surveyor's DRC call. (C7)
+36. **DON'T leave a body [check] for a fact the report does not need** (e.g. the deceased's name in the Valuation Date line). Write the plain sentence; put the gap on the handover sheet. (C7)
+37. **DON'T say a source was consulted when it was not read** (e.g. "enquiries of the Valuation Office" with the rates line still [check]). Read the VOA business rates list or drop the source. (C7)
+
+### Learnt from C8 (mixed use: owner-occupied workshop with a let flat; answers-in run, 78.6% Pass)
+68. **DO apply the Renters' Rights Act 2025 to every let dwelling valued on or after 1 May 2026** (law.md section 8): status "assured periodic tenancy", the firm paragraph on RRA effects, and the tenancy table. (C8: the draft called it a statutory periodic AST.)
+69. **DO write the full MEES paragraph set** for any let or lettable part (playbook EPC), including domestic EPC C from 1 Oct 2030 and the penalties. A let flat rated D or below: say works will be needed by 2030. (C8)
+70. **DO write the commercial business rates paragraph** whenever a rateable value exists (playbook Taxation Outgoings, variant C): revaluation date, the five 2026/27 multipliers, SBRR taper, transitional supplement, "not investigated whether a fair settlement or subject to appeal". (C8)
+71. **DO give the full Situation for a town site**: nearest A-road and where it links to the motorway; rail line, destinations and journey times (National Rail / operator timetable, dated before the cutoff); bus stops; main local employers and industrial estates; schools within 1 mile with distances. Never leave rail services as [check]. (C8)
+72. **DO put the subject's own planning applications in Appendix 7** (same table as Section 3) when it has any. "None" only when every record is for nearby land. (C8 final; refines the C5 rule.)
+
+38. **DON'T list Required Verification items when every title entry is registered** (proprietors, restrictions, charge, registered rights). Write "None." and keep the points in Report on Title. Items only for unregistered parts, unregistered access or rights still to be granted (DO 51). (C8)
+39. **DON'T put a VOA or EPC area in the Buildings or Dwellings floor-area column** unless S5 says the surveyor adopted it. If no area is adopted, leave the column out and quote the VOA area only in the rating table. (C8, repeats DON'T 22)
+40. **DON'T write "no other planning records were found"** unless the council register was searched. If the register could not be read, list the answers' refs and put "register not read" on the handover sheet; body caveat only. (C8)
+41. **DON'T add Other Matters that repeat a body section** (commercial EPC already in EPC; equipment already in Plant). (C8)

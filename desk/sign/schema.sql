@@ -69,3 +69,26 @@ CREATE TABLE IF NOT EXISTS mail_tokens (
   refresh_token TEXT NOT NULL,       -- AES-GCM with MAIL_KEY: "{base64url iv}.{base64url ciphertext}"
   updated_at    TEXT NOT NULL
 );
+
+-- Client forms for report packs (15 Dec 2026): the desk Worker makes one (POST /api/reports/{id}/form) and copies its
+-- private link, {SIGN_ORIGIN}/f/{id}/{mac} with mac = base64url(HMAC-SHA256(LINK_KEY, "form/{id}")) cut to 32
+-- characters. The client answers on the sign Worker; the desk Worker merges the answers into the pack, unticked.
+CREATE TABLE IF NOT EXISTS forms (
+  id           TEXT PRIMARY KEY,     -- crypto.randomUUID()
+  pack_id      TEXT NOT NULL,        -- the report pack, e.g. "C150-4|planning_statement"
+  job_ref      TEXT NOT NULL,
+  report       TEXT NOT NULL,        -- what the client sees, e.g. "Planning Statement"
+  client_name  TEXT,
+  questions    TEXT NOT NULL,        -- JSON [{id, q, hint, start}]: start is the answer the pack had when the form was made
+  answers      TEXT,                 -- JSON {question id: text}, the client's last save
+  status       TEXT NOT NULL DEFAULT 'open', -- open | closed (staff closed it; the client can no longer save)
+  created_by   TEXT NOT NULL,        -- staff name, from the sign-in
+  created_at   TEXT NOT NULL,
+  submitted_at TEXT,                 -- the client's last save
+  ip           TEXT,                 -- CF-Connecting-IP of the last save
+  user_agent   TEXT,
+  country      TEXT,
+  closed_by    TEXT,
+  closed_at    TEXT
+);
+CREATE INDEX IF NOT EXISTS forms_pack ON forms (pack_id);

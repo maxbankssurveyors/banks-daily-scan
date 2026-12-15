@@ -12,6 +12,12 @@
           "key": "client.name"
         },
         {
+          "from": "client_form"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
           "from": "evidence"
         },
         {
@@ -34,6 +40,12 @@
           "words": "title|register|deeds"
         },
         {
+          "from": "client_form"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -49,6 +61,9 @@
         {
           "from": "documents",
           "words": "transfer|title"
+        },
+        {
+          "from": "client_form"
         },
         {
           "from": "evidence"
@@ -68,6 +83,12 @@
         {
           "from": "master",
           "key": "client.tenure"
+        },
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "past_jobs"
         },
         {
           "from": "evidence"
@@ -92,6 +113,12 @@
           "key": "client.postcode"
         },
         {
+          "from": "client_form"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
           "from": "evidence"
         },
         {
@@ -112,6 +139,9 @@
         {
           "from": "documents",
           "words": "site plan|block plan|location plan|base map|drawing"
+        },
+        {
+          "from": "visit_notes"
         }
       ],
       "kit_ref": [
@@ -142,6 +172,9 @@
         {
           "from": "documents",
           "words": "proposed site plan|site plan"
+        },
+        {
+          "from": "visit_notes"
         }
       ],
       "kit_ref": [
@@ -154,6 +187,13 @@
       "who": "office",
       "q": "Council's postal address for the letter",
       "get": [
+        {
+          "from": "public",
+          "topic": "admin"
+        },
+        {
+          "from": "past_jobs"
+        },
         {
           "from": "evidence"
         }
@@ -197,7 +237,16 @@
       "id": "designations",
       "who": "surveyor",
       "q": "Conservation area, National Landscape, National Park, World Heritage Site, listed building or scheduled monument, SSSI and its impact risk zone at the building",
-      "get": [],
+      "get": [
+        {
+          "from": "public",
+          "topic": "designations"
+        },
+        {
+          "from": "public",
+          "topic": "land"
+        }
+      ],
       "kit_ref": [
         "SSSI, SSSI impact zone",
         "Article 2(3) land (conservation area, National Landscape, National Park, WHS)",
@@ -213,6 +262,10 @@
         {
           "from": "public",
           "topic": "flood"
+        },
+        {
+          "from": "public",
+          "topic": "surface_water"
         }
       ],
       "kit_ref": [
@@ -261,6 +314,9 @@
         {
           "from": "documents",
           "words": "approved plan|existing plan"
+        },
+        {
+          "from": "visit_notes"
         }
       ],
       "when": "If the scheme uses an existing upper floor",
@@ -282,6 +338,9 @@
           "words": "decision notice|refusal|officer report"
         },
         {
+          "from": "past_jobs"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -298,6 +357,9 @@
         {
           "from": "public",
           "topic": "register"
+        },
+        {
+          "from": "client_form"
         },
         {
           "from": "evidence"
@@ -327,6 +389,12 @@
           "topic": "register"
         },
         {
+          "from": "client_form"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -340,6 +408,16 @@
       "who": "client",
       "q": "Any buildings, tracks or hardstandings put up in the last 10 years, under any farm address, and were they full permission or permitted development?",
       "get": [
+        {
+          "from": "public",
+          "topic": "register"
+        },
+        {
+          "from": "visit_notes"
+        },
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         }
@@ -389,6 +467,12 @@
       "q": "When did the land first become a farmed unit, who had it before, and how has it been farmed since March 2013?",
       "get": [
         {
+          "from": "client_form"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
           "from": "evidence"
         },
         {
@@ -405,6 +489,9 @@
       "who": "client",
       "q": "What was each building (and each part) used for on 24 July 2023? Any horses, dogs or non-farm items? Dated photos? Will you, or the former farmer, sign a statement?",
       "get": [
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         }
@@ -438,6 +525,15 @@
           "key": "client.land_area"
         },
         {
+          "from": "client_form"
+        },
+        {
+          "from": "visit_notes"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -451,6 +547,12 @@
       "who": "client",
       "q": "Future of the farm, and any livestock, slurry or silage near the barns",
       "get": [
+        {
+          "from": "visit_notes"
+        },
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         },
@@ -496,6 +598,9 @@
         {
           "from": "documents",
           "words": "existing plan|measured survey|existing floor plan"
+        },
+        {
+          "from": "visit_notes"
         }
       ],
       "kit_ref": [
@@ -557,6 +662,9 @@
           "words": "elevation|application form"
         },
         {
+          "from": "visit_notes"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -598,6 +706,9 @@
         {
           "from": "documents",
           "words": "structural|engineer"
+        },
+        {
+          "from": "visit_notes"
         }
       ],
       "kit_ref": [
@@ -610,6 +721,12 @@
       "who": "client",
       "q": "Services (water, electricity, gas, sewer), where yard drains go, and any fuel tanks, chemical stores, burial pits or asbestos near the buildings",
       "get": [
+        {
+          "from": "visit_notes"
+        },
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         },
@@ -628,6 +745,12 @@
       "who": "surveyor",
       "q": "Foul drainage solution",
       "get": [
+        {
+          "from": "visit_notes"
+        },
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         },
@@ -722,7 +845,12 @@
       "id": "recreation",
       "who": "surveyor",
       "q": "Local plan recreational-disturbance policy near a coastal SPA or Ramsar site (home owners' pack, contribution)",
-      "get": [],
+      "get": [
+        {
+          "from": "public",
+          "topic": "designations"
+        }
+      ],
       "when": "Near a coastal SPA or Ramsar site",
       "kit_ref": [
         "Local plan recreational-disturbance policy (home owners' pack, contribution) near coastal SPA/Ramsar"

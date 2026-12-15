@@ -1,6 +1,7 @@
 """Tests for agents.facts.site_facts. Invented places and replies only; every reader is monkeypatched, no network.
 Run from the emailsync folder: python tests/test_site_facts.py"""
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -98,7 +99,9 @@ ALL_OK = {(SF.LS, "locate"): lambda **k: located(),
           (SF.MOD, "lookup"): lambda lat, lon, **k: MODR,
           (SF.CR, "search"): lambda key, q, **k: REG,
           (SF.CR, "planning_data_fallback"): lambda lat, lon, **k: A4,
-          (SF.PA, "reverse"): boom}
+          (SF.PA, "reverse"): boom,
+          (SF.SL, "_fetch"): boom,                                  # site_layers readers: offline, own cache
+          (SF.SL, "CACHE"): Path(tempfile.mkdtemp(prefix="site_facts_test_"))}
 
 
 def topics(b):
@@ -135,6 +138,8 @@ check("straight-line station estimate is low", t["Distance to nearest railway st
 check("MOD not determined, nearby airstrip named", "Testfield Airstrip" in t["MOD and aerodrome safeguarding"]["text"]
       and "Not determined" in t["MOD and aerodrome safeguarding"]["text"])
 check("article 4 not found is a low fact", t["Article 4 direction"]["confidence"] == "low")
+check("site_layers readers offline go to failed, never raise",
+      any(f["topic"] == "Planning designations" and "invented outage" in f["reason"] for f in b["failed"]))
 
 # --- 2. precise point: no approximate note, admin from postcode_at reverse ------------------------------------------
 rev = {"status": "ok", "source": "postcodes.io", "url": "https://example.invalid/rev", "retrieved": "2026-12-01",

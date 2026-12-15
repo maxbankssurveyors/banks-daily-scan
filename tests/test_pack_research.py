@@ -89,7 +89,7 @@ def new_pack(jr="C2-1"):
         {"id": "flood", "q": "Flood zone", "who": "office", "get": [{"from": "public", "topic": "flood"}]},
         {"id": "keys", "q": "Who holds the keys?", "who": "client", "get": []},
         {"id": "fee", "q": "Fee for the work", "who": "surveyor", "judgement": True}]}
-rows2 = lambda wb, tab: {"Jobs": [{"Job ref": "C2-1", "Client ref": "K2"}], "Clients": [{"Client ref": "K2", "Postcode": "AB1 2CD"}]}.get(tab, [])
+rows2 = lambda wb, tab: {"Jobs": [{"Job ref": "C2-1", "Client ref": "K2"}], "Clients": [{"Client ref": "K2", "Postcode": "AB1 2CD", "Company": "Example Farms Ltd"}]}.get(tab, [])
 calls.clear()
 np = {"C2-1|demo": new_pack()}
 cur = PR.research(np, {}, None, rows2, ref, {}, log=lambda *_: None, ask=lambda payload, cfg, log: calls.append(payload) or {"answers": [
@@ -129,6 +129,53 @@ check("documents words 'notice' pick 'Section 8 notice.pdf' though DOC_WORDS for
       "Section 8 notice.pdf" not in plain and "Section 8 notice.pdf" in wide and "Tenancy agreement.pdf" in wide)
 sc.files["C5-1"] = [{"name": f"Notice {i}.pdf", "id": str(i), "modified": f"2026-11-{i + 10:02d}"} for i in range(10)]
 check("up to 8 documents when the pack names its own words", len(sc.key_docs("C5-1", "fetf_claim_pack", extra=["notice"])) == 8)
+
+# new sources: firm answers, site visit notes, earlier jobs, GOV.UK scheme pages
+import types  # noqa: E402
+fake_ps = types.ModuleType("register.pack_sources")
+fake_ps.firm_answers = lambda kit: {"route": {"answer": "By email", "source": "Firm standard: playbook"}, "fee2": {"answer": "£500"}}
+fake_ps.past_jobs = lambda cref, ref_, jobs_, existing, this_type=None: [{"ref": "C2-0", "answers": {"SBI": "123"}}] if cref == "K2" else []
+fake_ps.past_jobs_text = lambda lst: "Earlier job C2-0: SBI 123"
+sys.modules["register.pack_sources"] = fake_ps
+import register  # noqa: E402
+register.pack_sources = fake_ps
+fake_sp = types.ModuleType("agents.facts.scheme_pages")
+fake_sp.scheme_text = lambda kit: {"pages": [{"title": "SFI rules", "url": "u", "text": "rates"}], "failed": []}
+fake_sp.companies = lambda name: {"facts": [], "failed": [{"topic": "companies", "reason": "no Companies House key set"}]}
+sys.modules["agents.facts.scheme_pages"] = fake_sp
+def src_pack(jr="C2-1"):
+    p = new_pack(jr)
+    p["questions"] += [
+        {"id": "route", "q": "How is it sent?", "who": "office", "get": [{"from": "firm"}]},
+        {"id": "fee2", "q": "Fee", "who": "surveyor", "judgement": True, "get": [{"from": "firm"}]},
+        {"id": "sbi", "q": "SBI", "who": "client", "get": [{"from": "past_jobs"}]},
+        {"id": "seen", "q": "Buildings on site", "who": "surveyor", "get": [{"from": "visit_notes"}]},
+        {"id": "rate", "q": "Payment rate", "who": "office", "get": [{"from": "public", "topic": "schemes"}]},
+        {"id": "co", "q": "Company number", "who": "client", "get": [{"from": "public", "topic": "companies"}]},
+        {"id": "form", "q": "Herd size", "who": "client", "get": [{"from": "client_form"}]}]
+    return p
+calls.clear()
+sp_ = {"C2-1|demo": src_pack()}
+item_notes = {"_report|C2-1|demo": {"Notes": json.dumps({"visit_notes": "Two steel portal sheds, 1990s."})}}
+cur = PR.research(sp_, item_notes, None, rows2, ref, {}, log=lambda *_: None, ask=lambda payload, cfg, log: calls.append(payload) or {"answers": [
+    {"id": "route", "answer": "By post", "sure": True}]})
+qq = {q["id"]: q for q in sp_["C2-1|demo"]["questions"]}
+ev = calls[0]["evidence"]
+check("firm answer filled with its source", qq["route"]["answer"] == "By email" and qq["route"]["source"].startswith("Firm standard"))
+check("firm answer never fills a judgement question", "answer" not in qq["fee2"])
+check("firm and client_form questions are not sent to Claude",
+      [x["id"] for x in calls[0]["pack"]["questions"]] == ["agr", "flood", "sbi", "seen", "rate", "co"])
+check("site visit notes reach research", ev.get("visit_notes") == "Two steel portal sheds, 1990s.")
+check("earlier jobs reach research", ev.get("earlier_jobs") == "Earlier job C2-0: SBI 123")
+check("GOV.UK scheme pages reach research", ev.get("scheme_pages", [{}])[0].get("title") == "SFI rules")
+tr = sp_["C2-1|demo"]["research"]["tried"]
+check("tried records visit notes, earlier jobs, schemes read and companies failed",
+      tr["visit_notes"] is True and tr["past_jobs"] == 1 and "schemes" in tr["public"]["read"]
+      and tr["public"]["failed"]["companies"] == "no Companies House key set")
+check("visit notes change the fingerprint",
+      PR.fingerprint(src_pack(), {"hash": "h"}, "a") != PR.fingerprint(src_pack(), {"hash": "h"}, "b"))
+check("a pack whose only public topic is schemes does not look up the site", not PR.needs_site(
+    {"type": "sfi_advice_letter", "questions": [{"id": "x", "get": [{"from": "public", "topic": "schemes"}]}]}))
 
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
