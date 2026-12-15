@@ -660,11 +660,34 @@ def _txt(v):
     return str(v).strip()
 
 
+UPDATE_LABEL = {"email in": "Email in", "email out": "Email out", "file": "File", "photos": "Photos", "invoice": "Invoice",
+                "draft": "Draft email (not sent)"}
+
+
+def updates_by_job(timeline, ref, n=5):
+    """Timeline tab -> {job ref: [{"date", "what"}, ...]}: each job's n latest updates, newest first (on the same day
+    the later Timeline row first). For "All jobs": what changed on the job and when."""
+    out = {}
+    for i, r in enumerate(timeline):
+        jr, day = ref(r.get("Job ref")), _txt(r.get("Date"))[:10]
+        if not jr or not day: continue
+        ev = _txt(r.get("Event")).lower()
+        label = UPDATE_LABEL.get(ev, ev.capitalize() or "Update")
+        who = _txt(r.get("Who / party"))
+        if ev == "email in" and who: label += " from " + ("the client" if who.lower() == "client" else who)
+        what = label + (f": {_txt(r.get('Detail'))}" if _txt(r.get("Detail")) else "")
+        if _txt(r.get("Stage it marks")): what += f" (stage: {_txt(r.get('Stage it marks'))})"
+        if len(what) > 160: what = what[:157].rstrip() + "..."
+        out.setdefault(jr, []).append((day, i, what))
+    return {jr: [{"date": d, "what": w} for d, _, w in sorted(us, reverse=True)[:n]] for jr, us in out.items()}
+
+
 def job_cards(wb):
     """The master -> ({ref: card}, [short rows]) for every job on the Jobs tab: the Job cards row (as on the job's
     PDF), with the job's status, stage, owner and fee from Jobs and the client's contact details from Clients."""
     cards_tab = {ref(c.get("Job ref")): c for c in rows(wb, "Job cards")}
     clients = {_txt(c.get("Client ref")): c for c in rows(wb, "Clients")}
+    updates = updates_by_job(rows(wb, "Timeline"), ref)
     cards, short = {}, []
     for j in rows(wb, "Jobs"):
         jr = ref(j.get("Job ref"))
@@ -688,9 +711,11 @@ def job_cards(wb):
             "folder": _txt(cl.get("SharePoint folder")),
             "pdf": _txt(c.get("Card PDF")),
         })
+        ups = updates.get(jr, [])
+        if ups: card.update({"Updates": ups, "Updated": ups[0]["date"], "Latest update": ups[0]["what"]})
         cards[jr] = card
         row = {k: card.get(k) for k in ("Job ref", "Client", "Job in short", "Service", "Stage", "Surveyor", "Job status",
-                                        "Fee £", "Deadline", "Last activity", "Waiting on")}
+                                        "Fee £", "Deadline", "Last activity", "Waiting on", "Updated", "Latest update")}
         row["find"] = " ".join(card.get(k, "") for k in ("In plain English", "Where it's at", "Who's who", "Reference numbers"))[:300]
         short.append(row)
     return cards, short

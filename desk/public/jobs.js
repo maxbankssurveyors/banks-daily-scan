@@ -54,8 +54,10 @@ const COLS = [
   ["Surveyor", "Who", (r) => r.Surveyor],
   ["Fee £", "Fee", (r) => +r["Fee £"] || 0],
   ["Deadline", "Deadline", (r) => r.Deadline || "9999"],
-  ["Last activity", "Last activity", (r) => r["Last activity"] || ""],
+  ["Updated", "Latest update", (r) => r.Updated || r["Last activity"] || ""],
 ];
+// the Sort picker: the same keys as the column headings, plus the order each starts in (-1 newest or biggest first)
+const SORTS = [["phase", "Where it's up to", 1], ["Updated", "Recently updated", -1], ["Deadline", "Deadline", 1], ["Job ref", "Job ref", 1]];
 const refKey = (r) => { const m = String(r["Job ref"]).match(/^C(\d+)-(\d+)/); return m ? +m[1] * 1000 + +m[2] : 0; };
 
 export const jobsUI = { q: "", status: "Active", service: "", who: "", phase: "", sort: "phase", dir: 1 };
@@ -76,7 +78,11 @@ export function renderJobs(root, jobs, open, today, opts = {}) {
     l.append(s); return l;
   };
   const uniq = (k) => [...new Set(jobs.map((j) => j[k]).filter(Boolean))].sort();
-  bar.append(search, pick("Status", "status", uniq("Job status")), pick("Service", "service", uniq("Service")), pick("Who", "who", uniq("Surveyor")));
+  const sortBox = el("label", "jobs-pick"); sortBox.append(el("span", null, "Sort"));
+  const sortSel = el("select"); sortSel.append(...SORTS.map(([k, label]) => new Option(label, k)));
+  sortSel.onchange = () => { const s = SORTS.find((x) => x[0] === sortSel.value); ui.sort = s[0]; ui.dir = s[2]; draw(); };
+  sortBox.append(sortSel);
+  bar.append(search, pick("Status", "status", uniq("Job status")), pick("Service", "service", uniq("Service")), pick("Who", "who", uniq("Surveyor")), sortBox);
   // the colour key doubles as a filter: click a colour to show only those jobs
   const key = el("div", "phase-key"); key.setAttribute("role", "group"); key.setAttribute("aria-label", "Show jobs by where they're up to");
   const count = el("p", "jobs-count");
@@ -86,7 +92,7 @@ export function renderJobs(root, jobs, open, today, opts = {}) {
   for (const [key, label] of COLS) {
     const th = el("th"); th.scope = "col";
     const b = el("button", null, label); b.type = "button";
-    b.onclick = () => { ui.dir = ui.sort === key ? -ui.dir : key === "Last activity" || key === "Fee £" ? -1 : 1; ui.sort = key; draw(); };
+    b.onclick = () => { ui.dir = ui.sort === key ? -ui.dir : key === "Updated" || key === "Fee £" ? -1 : 1; ui.sort = key; draw(); };
     th.append(b); tr.append(th);
   }
   if (opts.priority) { const th = el("th", null, "Today"); th.scope = "col"; tr.append(th); }
@@ -115,6 +121,7 @@ export function renderJobs(root, jobs, open, today, opts = {}) {
       const x = col[2](a), y = col[2](b);
       return (typeof x === "number" ? x - y : String(x || "").localeCompare(String(y || ""))) * ui.dir;
     });
+    sortSel.value = SORTS.some((x) => x[0] === ui.sort) ? ui.sort : "";   // a heading sort not in the picker shows blank
     for (const th of thead.querySelectorAll("th")) {
       if (!COLS[th.cellIndex]) continue;   // the Today column does not sort
       const k = COLS[th.cellIndex][0];
@@ -127,7 +134,7 @@ export function renderJobs(root, jobs, open, today, opts = {}) {
       row.onkeydown = (e) => { if (e.key === "Enter") open(r["Job ref"]); };
       const cells = [
         el("strong", null, r["Job ref"]), phasePill(r._phase), r.Client, r["Job in short"], r.Service, r.Stage, r.Surveyor,
-        money(r["Fee £"]), uk(r.Deadline), uk(r["Last activity"]),
+        money(r["Fee £"]), uk(r.Deadline), latestCell(r),
       ];
       cells.forEach((c, i) => { const td = el("td"); td.dataset.col = COLS[i][1]; c instanceof Node ? td.append(c) : (td.textContent = c || ""); row.append(td); });
       if (opts.priority) row.append(todayCell(r["Job ref"], opts));
@@ -139,6 +146,15 @@ export function renderJobs(root, jobs, open, today, opts = {}) {
   }
   draw();
   if (ui.q) q.focus();
+}
+
+// the Latest update cell: the day in bold, then what changed (from the Timeline); older jobs show their last activity
+function latestCell(r) {
+  const s = el("span", "jobs-upd");
+  const d = r.Updated || r["Last activity"];
+  if (d) s.append(el("b", null, uk(d)));
+  if (r["Latest update"]) s.append(" ", el("span", "jobs-upd-what", r["Latest update"]));
+  return s;
 }
 
 // the Today cell: open the job's card on today's board, or make the job today's priority
@@ -242,6 +258,14 @@ export function renderJob(root, r, extra = {}, today) {
 
   // agreements sent for signing from this job (agreements.js)
   if (extra.agreements && !extra.compact) root.append(agreementsSection(ref, extra.agreements));
+
+  // the latest updates from the Timeline: what changed on the job, newest first
+  if (r.Updates?.length) {
+    root.append(head("Latest updates"));
+    const ul = el("ul", "jc-updates");
+    for (const u of r.Updates) { const li = el("li"); li.append(el("time", null, uk(u.date)), el("span", null, u.what)); ul.append(li); }
+    root.append(ul);
+  }
 
   // 4. the timeline, every point of contact
   const tl = lines(r["Card timeline"]).map((l) => { const p = l.split(" · "); return p.length >= 3 ? { d: p[0], k: kind(p[1]), t: p.slice(2).join(" · ") } : { d: "", k: "NOTE", t: l }; });

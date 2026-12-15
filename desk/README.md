@@ -196,6 +196,11 @@ Opening a job shows its job card in the same sections as its "00 Job card" PDF. 
 `register/tasks.py --publish` writes the cards into the List (`shared/board_list.publish_jobs`, only changed ones);
 `--publish --jobs-only` writes just those, without the board or Xero.
 
+Each job's latest update comes from the master's Timeline tab (`register/tasks.updates_by_job`): the newest
+email, file, photos, invoice or unsent draft, with its date. The table's "Latest update" column shows it (or the
+last activity date for a job with no Timeline rows), the Sort picker has "Recently updated", and a job's page lists
+its five latest updates.
+
 "Reports": each morning `register/report_packs.py` finds every Active job whose stage means a report or letter will
 be drafted (`config/report_triggers.csv`) and which has no such report in its files or sent emails yet, and writes a
 pack: the questions and photos from `config/report_packs/<type>.json` (made from each kit), with what the master

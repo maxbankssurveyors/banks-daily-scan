@@ -1481,7 +1481,23 @@
     "Email": "bleasdale@example.com",
     "Address": "Bleasdale Farm, Bleasdale, Preston"
    },
-   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients"
+   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients",
+   "Updates": [
+    {
+     "date": "2026-12-07",
+     "what": "Email in from the client: Re: barn photos and the July 2023 use"
+    },
+    {
+     "date": "2026-12-04",
+     "what": "File: Site plan rev B.pdf"
+    },
+    {
+     "date": "2026-12-03",
+     "what": "Photos: 38 photo(s)"
+    }
+   ],
+   "Updated": "2026-12-07",
+   "Latest update": "Email in from the client: Re: barn photos and the July 2023 use"
   },
   {
    "Job ref": "C901-2",
@@ -1508,7 +1524,19 @@
     "Phone": "01524 000 222",
     "Email": "wetherfell@example.com"
    },
-   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients"
+   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients",
+   "Updates": [
+    {
+     "date": "2026-12-06",
+     "what": "Email out: Draft particulars for your comments (stage: Write the particulars)"
+    },
+    {
+     "date": "2026-12-02",
+     "what": "File: EPC certificate.pdf"
+    }
+   ],
+   "Updated": "2026-12-06",
+   "Latest update": "Email out: Draft particulars for your comments (stage: Write the particulars)"
   },
   {
    "Job ref": "C774-5",
@@ -1531,7 +1559,19 @@
    "client_contact": {
     "Email": "eleanor.pike@example.com"
    },
-   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients"
+   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients",
+   "Updates": [
+    {
+     "date": "2026-12-05",
+     "what": "Invoice: INV-0412 sent"
+    },
+    {
+     "date": "2026-11-30",
+     "what": "Email in from the client: Signed terms attached"
+    }
+   ],
+   "Updated": "2026-12-05",
+   "Latest update": "Invoice: INV-0412 sent"
   },
   {
    "Job ref": "C612-1",
@@ -1554,7 +1594,19 @@
    "client_contact": {
     "Email": "larkbeck@example.com"
    },
-   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients"
+   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients",
+   "Updates": [
+    {
+     "date": "2026-12-01",
+     "what": "File: Agreement offer letter.pdf"
+    },
+    {
+     "date": "2026-11-20",
+     "what": "Draft email (not sent): Your SFI offer"
+    }
+   ],
+   "Updated": "2026-12-01",
+   "Latest update": "File: Agreement offer letter.pdf"
   },
   {
    "Job ref": "C433-7",

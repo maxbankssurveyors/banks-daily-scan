@@ -601,7 +601,13 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .jobs-table tbody tr { cursor: pointer; transition: background var(--fast); }
 .jobs-table tbody tr:hover, .jobs-table tbody tr:focus-visible { background: var(--icon-tint); outline: none; }
 .jobs-table td:first-child strong { color: var(--indigo); white-space: nowrap; }
-.jobs-table td[data-col="Fee"], .jobs-table td[data-col="Deadline"], .jobs-table td[data-col="Last activity"] { white-space: nowrap; }
+.jobs-table td[data-col="Fee"], .jobs-table td[data-col="Deadline"] { white-space: nowrap; }
+.jobs-table td[data-col="Latest update"] { min-width: 240px; }
+.jobs-upd b { white-space: nowrap; color: var(--plum); }
+.jobs-upd-what { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted); font-size: 13px; }
+.jc-updates { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.jc-updates li { display: grid; grid-template-columns: 7.5em 1fr; gap: 10px; font-size: 15px; }
+.jc-updates time { color: var(--muted); white-space: nowrap; }
 .jobs-table tr.is-quiet td { color: var(--muted); }
 .jobs-empty { text-align: center; color: var(--muted); padding: 30px !important; cursor: default; }
 
