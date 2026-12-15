@@ -7,6 +7,7 @@
 import { icon } from "./icons.js";
 import { renderPack, packProgress, drafting, progressMeter } from "./pack.js";
 import { renderJobs, renderJob } from "./jobs.js";
+import { renderDebtors, debtLines } from "./debtors.js";
 import { agreementStore, signPage, waitingCount, autoSaveSigned } from "./agreements.js";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -259,21 +260,22 @@ function render() {
   for (const a of document.querySelectorAll(".side-nav a")) {
     if (a.dataset.v === state.view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
-  const onReports = state.view === "reports", onJobs = state.view === "jobs", onSign = state.view === "sign";
-  $("#board-view").hidden = onReports || onJobs || onSign; $("#reports-view").hidden = !onReports; $("#jobs-view").hidden = !onJobs;
-  $("#sign-view").hidden = !onSign;
+  const onReports = state.view === "reports", onJobs = state.view === "jobs", onSign = state.view === "sign", onDebtors = state.view === "debtors";
+  $("#board-view").hidden = onReports || onJobs || onSign || onDebtors; $("#reports-view").hidden = !onReports; $("#jobs-view").hidden = !onJobs;
+  $("#sign-view").hidden = !onSign; $("#debtors-view").hidden = !onDebtors;
   $("#ring").hidden = state.view !== "today";
   if (state.view !== "today") {
     $("#hello-date").textContent = dayName(state.board.date);
-    $("#hello").textContent = onReports ? "Reports" : onSign ? "BanksSign" : "All jobs";
+    $("#hello").textContent = onReports ? "Reports" : onSign ? "BanksSign" : onDebtors ? "Debtors list" : "All jobs";
     $("#hello-sum").textContent = onReports
       ? "Answer the questions and add the photos for each report. Once everything is in, press Draft report."
+      : onDebtors ? "Every invoice still to be paid, as Xero shows it. Open one to see its job card."
       : onSign ? "Send any agreement to be signed online. Each person signs in turn: BanksSign emails them their link from your Outlook when it's their turn."
       : "Every job on the master. Search for anything, then open a job to see its job card.";
   }
-  if (onReports || onJobs || onSign) {
+  if (onReports || onJobs || onSign || onDebtors) {
     const k = `${state.view}|${state.report}|${state.job}`;
-    if (shownReports !== k) { shownReports = k; onReports ? renderReports() : onSign ? drawSign() : drawJobs(); }
+    if (shownReports !== k) { shownReports = k; onReports ? renderReports() : onSign ? drawSign() : onDebtors ? drawDebtors() : drawJobs(); }
     if (state.open) { const t = task(state.open); t ? fillSheet(t) : closeSheet(); }
     return;
   }
@@ -536,13 +538,14 @@ function countViews() {
   if (!state.board) return;
   $("#n-today").textContent = state.board.tasks.filter((t) => onToday(t) && !t.done).length;
   $("#n-jobs").textContent = (jobsCache || state.board.jobs || []).filter((j) => j["Job status"] === "Active").length || "";
+  $("#n-debtors").textContent = debtLines(jobsCache || state.board.jobs || []).length || "";
   $("#n-reports").textContent = reports().filter((r) => !drafting(r)).length || "";
 }
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith("task=")) return;   // a task sheet opens over whichever view is showing
   const m = h.match(/^report=(.+)$/), j = h.match(/^job=(.+)$/);
-  state.view = m ? "reports" : j || h === "jobs" || h === "all" ? "jobs" : h === "reports" ? "reports" : h === "sign" ? "sign" : "today";
+  state.view = m ? "reports" : j || h === "jobs" || h === "all" ? "jobs" : h === "reports" ? "reports" : h === "sign" ? "sign" : h === "debtors" ? "debtors" : "today";
   state.report = m ? m[1] : null;
   state.job = j ? j[1] : null;
   if (state.board) { render(); scrollTo(0, 0); }
@@ -576,6 +579,17 @@ let jobsCache = null, jobsAt = 0;
 async function loadJobs() {
   if (!jobsCache || Date.now() - jobsAt > 6e5) { jobsCache = await store.jobs(); jobsAt = Date.now(); countViews(); }
   return jobsCache;
+}
+async function drawDebtors() {
+  const root = $("#debtors-view");
+  if (!jobsCache) root.replaceChildren(Object.assign(document.createElement("p"), { className: "jobs-count", textContent: "Loading…" }));
+  let jobs;
+  try { jobs = await loadJobs(); } catch (err) {
+    root.replaceChildren(Object.assign(document.createElement("p"), { className: "jobs-count", textContent: err.message }));
+    return;
+  }
+  if (state.view !== "debtors") return;     // moved on while it loaded
+  renderDebtors(root, jobs, (ref) => (location.hash = `job=${encodeURIComponent(ref)}`));
 }
 async function drawJobs() {
   const root = $("#jobs-view"), want = `${state.job}`;

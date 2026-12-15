@@ -41,7 +41,11 @@ tabs = {"Jobs": [{"Job ref": "C1-1", "Job status": "Active", "Instruction name":
 orig = T.rows
 T.rows = lambda wb, tab: tabs.get(tab, [])
 try:
-    cards, short = T.job_cards(wb)
+    cards, short = T.job_cards(wb, people={}, xero={})
+    XI = {"C1-1": [{"number": "INV-2", "date": "2026-11-20", "total": 600.0, "due": 600.0},
+                   {"number": "INV-1", "date": "2026-10-01", "total": 480.0, "due": 0.0},
+                   {"number": "INV-3", "date": "2026-11-02", "total": 240.0, "due": 120.0}]}
+    cards_x, short_x = T.job_cards(wb, people={}, xero=XI)
 finally:
     T.rows = orig
 r1 = next(r for r in short if r["Job ref"] == "C1-1")
@@ -49,6 +53,14 @@ check("row has the latest update and its date", r1.get("Updated") == "2026-12-14
 check("card keeps the recent updates", len(cards["C1-1"].get("Updates", [])) == 5, cards["C1-1"].get("Updates"))
 r9 = next(r for r in short if r["Job ref"] == "C9-1")
 check("a job with no Timeline rows has no update", not r9.get("Latest update") and not r9.get("Updated"), r9)
+
+rx = next(r for r in short_x if r["Job ref"] == "C1-1")
+check("unpaid invoices only, oldest first", [i["number"] for i in rx.get("Unpaid invoices", [])] == ["INV-3", "INV-2"], rx)
+check("owed is what is still due", rx.get("Owed £") == 720.0, rx)
+check("card has the unpaid invoices too", cards_x["C1-1"].get("Owed £") == 720.0, cards_x["C1-1"])
+check("a paid-up job has no debt", "Owed £" not in next(r for r in short_x if r["Job ref"] == "C9-1"))
+check("no Xero copy, no debt", "Owed £" not in r1)
+check("unreadable amount counts as owed", T.unpaid_invoices([{"number": "X", "date": "", "total": None, "due": None}])[0]["number"] == "X")
 
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

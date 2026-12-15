@@ -21,25 +21,27 @@ const kind = (s) => { const k = ALIAS[String(s || "NOTE").toUpperCase()] || Stri
 const CONFIDENCE = { high: "The evidence is clear and recent.", medium: "Check dates before acting on them.", low: "There is little evidence: check with Luke before acting." };
 
 // ---------------- where each job is up to: one colour ----------------
-// green done · gold waiting on the invoice (work done, bill to send or be paid) · red urgent (deadline in 7 days or
-// passed) · orange in progress · grey on hold. Order matters: a job being billed is never "urgent".
+// green done · gold waiting for the invoice to be paid (Xero shows money still due, or a bill from before Xero not
+// yet confirmed paid) · red urgent (deadline in 7 days or passed) · orange in progress · grey on hold. Order matters:
+// a job waiting to be paid is never "urgent". A bill still to send is work to do: in progress (or urgent).
 export const PHASES = {
   urgent: { label: "Urgent", col: "#B42318" },
   doing: { label: "In progress", col: "#D9730D" },
-  invoice: { label: "Waiting on invoice", col: "#B08D2E" },
+  invoice: { label: "Waiting for invoice to be paid", col: "#B08D2E" },
   done: { label: "Done", col: "#1E7B3A" },
   hold: { label: "Quiet / on hold", col: "#7A7287" },
 };
 export function phaseOf(r, today) {
-  const st = String(r["Job status"] || "").toLowerCase(), stage = String(r.Stage || "").toLowerCase();
+  const st = String(r["Job status"] || "").toLowerCase();
   if (st === "complete" || st === "completed") return "done";
-  const waiting = String(r["Waiting on"] || "").toLowerCase();
-  if (/\b(bill|invoice|paid|payment|fee account)/.test(stage) || /\b(invoice|payment)/.test(waiting)) return "invoice";
+  if (owes(r) || st === "awaiting payment" || st === "payment not confirmed") return "invoice";
   if (/^(on hold|paused|quiet|dormant)/.test(st)) return "hold";
   const dl = day(r.Deadline), now = today ? day(today) : new Date();   // today by default, so "urgent" is always current
   if (dl && (dl - now) / 864e5 <= 7) return "urgent";
   return "doing";
 }
+// money still owed on a job, as Xero shows it (the pipeline adds "Owed £" and "Unpaid invoices" to the row)
+export const owes = (r) => +r["Owed £"] > 0 || (r["Unpaid invoices"] || []).length > 0;
 const phasePill = (k) => { const p = PHASES[k], s = el("span", `phase phase-${k}`); s.append(el("i"), p.label); return s; };
 
 // ---------------- the table ----------------

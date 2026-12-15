@@ -877,3 +877,41 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .ag-tpl-new { color: var(--tan-dark); font-weight: 700; }
 .ag-tmore summary { cursor: pointer; font-weight: 700; color: var(--indigo); padding: 4px 0; }
 .ag-tmore[open] summary { margin-bottom: 8px; }
+
+/* ---------- Debtors list: every unpaid invoice from Xero, oldest first ---------- */
+.main-col:has(#debtors-view:not([hidden])) .hello, .main-col:has(#debtors-view:not([hidden])) .page { max-width: 1200px; }
+.debt-total { margin: 0 0 16px; }
+.debt-big { margin: 0; font-size: 18px; color: var(--muted); }
+.debt-big strong { font-size: 34px; color: var(--indigo); font-variant-numeric: tabular-nums; }
+.debt-sub { margin: 4px 0 0; color: var(--muted); font-size: 15px; }
+.debt-age i { width: 10px; height: 10px; border-radius: 50%; margin-left: 4px; background: var(--age); }
+.debt-age b { margin-left: 2px; }
+.debt-a30 { --age: #1E7B3A; } .debt-a60 { --age: #B08D2E; } .debt-a90 { --age: #D9730D; } .debt-old { --age: #B42318; }
+.debt-wrap { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow); overflow: hidden; }
+.debt-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.debt-table th { background: var(--soft); text-align: left; padding: 10px; border-bottom: 1px solid var(--line-strong); font-size: 14px; color: var(--plum); white-space: nowrap; }
+.debt-table td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.debt-table tbody tr { cursor: pointer; transition: background var(--fast); }
+.debt-table tbody tr:hover, .debt-table tbody tr:focus-visible { background: var(--icon-tint); outline: none; }
+.debt-table tbody td:first-child { box-shadow: inset 5px 0 0 var(--age, transparent); padding-left: 14px; }
+.debt-table td:first-child strong { color: var(--indigo); }
+.debt-table td[data-col="Sent"], .debt-table td[data-col="Days"], .debt-table td[data-col="Invoice total"], .debt-table td[data-col="Still owed"], .debt-table td[data-col="Invoice"] { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.debt-table td[data-col="Days"], .debt-table td[data-col="Invoice total"], .debt-table td[data-col="Still owed"] { text-align: right; }
+.debt-table th:nth-child(5), .debt-table th:nth-child(6), .debt-table th:nth-child(7) { text-align: right; }
+.debt-table td[data-col="Job"] { color: var(--muted); }
+.debt-unconfirmed { margin-top: 26px; }
+.debt-unconfirmed h2 { font-size: 20px; color: var(--indigo); margin: 0 0 4px; }
+.debt-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.debt-list li { padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl); }
+@media (max-width: 760px) {
+  .debt-wrap { background: none; border: 0; box-shadow: none; }
+  .debt-table thead { display: none; }
+  .debt-table { display: block; }
+  .debt-table tbody { display: grid; gap: 10px; }
+  .debt-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; padding: 12px 14px 12px 16px; background: var(--surface); border: 1px solid var(--line); border-left: 6px solid var(--age, var(--line-strong)); border-radius: var(--r-card); box-shadow: var(--shadow); }
+  .debt-table tbody td { display: block; padding: 0; border: 0; text-align: left !important; }
+  .debt-table tbody td:first-child { box-shadow: none; padding-left: 0; font-size: 17px; }
+  .debt-table td[data-col="Client"], .debt-table td[data-col="Job"], .debt-table .jobs-empty { grid-column: 1 / -1; }
+  .debt-table td:nth-child(n+3)::before { content: attr(data-col); display: block; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  .debt-table td[data-col="Still owed"] { font-size: 17px; }
+}

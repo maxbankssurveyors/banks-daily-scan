@@ -702,11 +702,23 @@ def people_by_job(path=None, n=12):
     return out
 
 
-def job_cards(wb, people=None):
+def unpaid_invoices(invs):
+    """A job's Xero invoices ({"number", "date", "total", "due"}, from shared.paid.load) -> the ones with money
+    still to pay, oldest first, for the board's Debtors list. An unreadable amount (None) is never shown as paid."""
+    out = [{"number": i.get("number") or "", "date": i.get("date") or "", "total": i.get("total"), "due": i.get("due")}
+           for i in invs or [] if i.get("due") is None or i.get("due") > 0.005]
+    return sorted(out, key=lambda i: (i["date"], i["number"]))
+
+
+def job_cards(wb, people=None, xero=None):
     """The master -> ({ref: card}, [short rows]) for every job on the Jobs tab: the Job cards row (as on the job's
-    PDF), with the job's status, stage, owner and fee from Jobs, the client's contact details from Clients and the
-    people seen on the job's emails (people_by_job)."""
+    PDF), with the job's status, stage, owner and fee from Jobs, the client's contact details from Clients, the
+    people seen on the job's emails (people_by_job) and the job's unpaid Xero invoices (xero: {job ref: invoices},
+    read from the Xero copy by default; read only)."""
     people = people_by_job() if people is None else people
+    if xero is None:
+        from shared import paid as PAID
+        xero = PAID.load()
     cards_tab = {ref(c.get("Job ref")): c for c in rows(wb, "Job cards")}
     clients = {_txt(c.get("Client ref")): c for c in rows(wb, "Clients")}
     updates = updates_by_job(rows(wb, "Timeline"), ref)
@@ -736,9 +748,13 @@ def job_cards(wb, people=None):
         if people.get(jr): card["people"] = people[jr]
         ups = updates.get(jr, [])
         if ups: card.update({"Updates": ups, "Updated": ups[0]["date"], "Latest update": ups[0]["what"]})
+        unpaid = unpaid_invoices(xero.get(jr))
+        if unpaid:                                  # money still owed on the job, as Xero shows it
+            card.update({"Unpaid invoices": unpaid, "Owed £": round(sum(i["due"] or 0 for i in unpaid), 2)})
         cards[jr] = card
         row = {k: card.get(k) for k in ("Job ref", "Client", "Job in short", "Service", "Stage", "Surveyor", "Job status",
                                         "Fee £", "Deadline", "Last activity", "Waiting on", "Updated", "Latest update")}
+        if unpaid: row.update({"Unpaid invoices": unpaid, "Owed £": card["Owed £"]})
         row["find"] = " ".join(card.get(k, "") for k in ("In plain English", "Where it's at", "Who's who", "Reference numbers"))[:300]
         short.append(row)
     return cards, short
