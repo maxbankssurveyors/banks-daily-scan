@@ -5,7 +5,7 @@
 //         {action, ...}. The desk Worker (desk/worker) answers both from the SharePoint "Job board" List.
 
 import { icon } from "./icons.js";
-import { renderPack, packProgress, drafting } from "./pack.js";
+import { renderPack, packProgress, drafting, progressMeter } from "./pack.js";
 import { renderJobs, renderJob } from "./jobs.js";
 import { agreementStore, signPage, waitingCount, autoSaveSigned } from "./agreements.js";
 
@@ -398,7 +398,7 @@ function update(t) {
     if (t.job_ref) foot.append(refLink(t.job_ref));
     const due = dueFact(t); if (due) foot.append(due); foot.append(fact("time", hours(t.effort_h)));
     const rep = reportFor(t), pr = rep && packProgress(rep);
-    if (pr) foot.append(drafting(rep) ? fact("ok", "Drafting asked for", "pack-ready") : pr.ready ? fact("ok", "Ready to draft: press Draft report", "pack-ready") : fact("need", `Report pack: questions ${pr.qDone}/${pr.qAll}, photos ${pr.pDone}/${pr.pAll}`, "pack-wait"));
+    if (pr) foot.append(drafting(rep) ? fact("ok", "Drafting asked for", "pack-ready") : pr.ready ? fact("ok", "Ready to draft: press Draft report", "pack-ready") : fact("need", `Report pack: questions ${pr.qDone}/${pr.qAll}${pr.qAgent ? ` (${pr.qAgent} filled in by the agent, to tick)` : ""}, photos ${pr.pDone}/${pr.pAll}`, "pack-wait"));
   }
 
   const who = $(".card-who", li); who.replaceChildren();
@@ -520,7 +520,7 @@ function renderReports() {
     const main = el("span", "rep-main");
     main.append(el("strong", null, x.report), el("span", "dim", `${x.job_ref} · ${x.client}`));
     const prog = el("span", "rep-prog");
-    prog.append(bar("Questions", pr.qDone, pr.qAll), bar("Photos", pr.pDone, pr.pAll));
+    prog.append(progressMeter("Questions", pr.qDone, pr.qAll, pr.qAgent, "span"), progressMeter("Photos", pr.pDone, pr.pAll, 0, "span"));
     const st = el("span", "rep-state", drafting(x) ? "Drafting asked for" : pr.ready ? "Ready to draft" : `${pr.qAll - pr.qDone + pr.pAll - pr.pDone} to go`);
     const due = x.due ? el("span", "dim small", `Due ${shortDay(x.due)}`) : el("span");
     a.append(main, prog, st, due); li.append(a); list.append(li);
@@ -528,12 +528,6 @@ function renderReports() {
   root.append(list);
   const n = state.board?.reports_planning || 0;
   if (n > 0) root.append(el("p", "rep-planning", n === 1 ? "1 more report being prepared" : `${n} more reports being prepared`));
-}
-function bar(label, done, all) {
-  const m = el("span", "pack-meter" + (done === all ? " full" : ""));
-  const track = el("span", "track"), fill = el("span", "fill"); fill.style.width = `${all ? (done / all) * 100 : 0}%`; track.append(fill);
-  m.append(el("span", "lbl", `${label} ${done}/${all}`), track);
-  return m;
 }
 
 // ---------------- views: today's board, the full board, reports ----------------

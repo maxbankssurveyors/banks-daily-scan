@@ -441,8 +441,10 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .pack-head h3 { margin: 0; }
 .pack-bars { display: flex; gap: 16px; }
 .pack-meter { display: grid; gap: 4px; min-width: 120px; font-size: 14px; color: var(--muted); font-weight: 700; }
-.pack-meter .track { height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; }
-.pack-meter .fill { display: block; height: 100%; background: var(--tan); transition: width var(--mid) var(--ease-out); }
+.pack-meter .track { display: flex; height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; }
+.pack-meter .fill { display: block; flex: none; height: 100%; background: var(--tan); transition: width var(--mid) var(--ease-out); }
+.pack-meter .fill-agent { background: var(--ph-doing); }
+.pack-meter .lbl-agent { color: var(--ph-doing); font-size: 13px; }
 .pack-meter.full .fill { background: var(--ok); }
 .pack-status { margin: 12px 0 14px !important; font-size: 16px; color: var(--muted); }
 .pack-status.is-ready { color: var(--ok); font-weight: 700; }

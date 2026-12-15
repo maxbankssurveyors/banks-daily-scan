@@ -59,10 +59,13 @@ export function drafting(t) { const pr = packProgress(t); return !!(pr && pr.rea
 export function packProgress(t) {
   if (!spec(t)) return null;
   const s = packState(t);
-  const qDone = spec(t).questions.filter((q) => { const a = answerOf(t, q); return a.na || (a.ticked && a.answer.trim()); }).length;
+  const done = (q) => { const a = answerOf(t, q); return a.na || (a.ticked && a.answer.trim()); };
+  const qDone = spec(t).questions.filter(done).length;
+  // answered by the agent (or the master) and not ticked yet: staff still check and tick these
+  const qAgent = spec(t).questions.filter((q) => !done(q) && String(q.answer || "").trim() && answerOf(t, q).answer.trim()).length;
   const pDone = spec(t).photos.filter((p) => s.photos[p.id]).length;
   const qAll = spec(t).questions.length, pAll = spec(t).photos.length;
-  return { qDone, qAll, pDone, pAll, ready: qDone === qAll && pDone === pAll };
+  return { qDone, qAgent, qAll, pDone, pAll, ready: qDone === qAll && pDone === pAll };
 }
 
 // ---------------- photo facts: EXIF date, place and direction, read in the browser ----------------
@@ -146,7 +149,7 @@ export function renderPack(t, root, save, toast, me = "") {
   const head = el("div", "pack-head");
   const h = el("h3", null, `What we need before drafting the ${spec(t).report}`);
   const bar = el("div", "pack-bars");
-  bar.append(meter("Questions", pr.qDone, pr.qAll), meter("Photos", pr.pDone, pr.pAll));
+  bar.append(progressMeter("Questions", pr.qDone, pr.qAll, pr.qAgent), progressMeter("Photos", pr.pDone, pr.pAll));
   head.append(h, bar);
   root.append(head, draftBar(t, pr, save, again, toast, me));
 
@@ -211,10 +214,15 @@ function draftBar(t, pr, save, again, toast, me) {
   return wrap;
 }
 
-function meter(label, done, all) {
-  const m = el("div", "pack-meter" + (done === all ? " full" : ""));
-  const track = el("span", "track"); const fill = el("span", "fill"); fill.style.width = `${all ? (done / all) * 100 : 0}%`; track.append(fill);
+// A progress bar: ticked in the firm's colour (green when all done), then answered by the agent but not yet ticked
+// in orange, with a line saying how many the agent filled in
+export function progressMeter(label, done, all, agent = 0, tag = "div") {
+  const pct = (n) => `${all ? (n / all) * 100 : 0}%`;
+  const m = el(tag, "pack-meter" + (done === all ? " full" : ""));
+  const track = el("span", "track"), fill = el("span", "fill"); fill.style.width = pct(done); track.append(fill);
+  if (agent) { const a = el("span", "fill fill-agent"); a.style.width = pct(agent); track.append(a); }
   m.append(el("span", "lbl", `${label} ${done}/${all}`), track);
+  if (agent) m.append(el("span", "lbl-agent", `${agent}/${all} filled in by the agent: check and tick`));
   return m;
 }
 

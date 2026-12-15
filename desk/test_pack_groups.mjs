@@ -1,5 +1,5 @@
 // Plain node test for the pack page's grouping helpers (no browser): node desk/test_pack_groups.mjs
-import { blockOf, planSummary } from "./public/pack.js";
+import { blockOf, planSummary, packProgress } from "./public/pack.js";
 
 let failed = 0;
 function check(name, got, want) {
@@ -32,5 +32,11 @@ const pack = {
 check("planSummary counts", planSummary(pack), "The agent found 4 of 7. 2 for the office or surveyor, 1 for the client.");
 check("planSummary on a task's .pack", planSummary({ pack }), "The agent found 4 of 7. 2 for the office or surveyor, 1 for the client.");
 
+// agent-filled answers count until a person ticks them (or marks them not applicable, or clears the answer)
+const filled = { questions: [{ id: "a", answer: "Flood zone 1" }, { id: "b", answer: "[check] Grade II" }, { id: "c" }, { id: "d", answer: "Ann" }, { id: "e", answer: "x" }],
+  photos: [], pack_state: { answers: { d: { answer: "Ann", ticked: true }, e: { answer: "" } } } };
+const pr = packProgress(filled);
+check("ticked counts as done", pr.qDone, 1);
+check("agent-filled and not ticked", pr.qAgent, 2);
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
 console.log("all passed");
