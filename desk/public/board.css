@@ -523,6 +523,9 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .main-col .band { border-bottom: 4px solid var(--tan); }
 .main-col .hello { max-width: 960px; }
 .main-col .page { max-width: 960px; }
+/* today's board uses the whole window: no centred strip, and the cards sit in as many columns as fit */
+.main-col:has(#board-view:not([hidden])) .hello, .main-col:has(#board-view:not([hidden])) .page { max-width: none; }
+#board-view .cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); align-items: start; }
 
 /* ---------- reports ---------- */
 .reports .rep-head { margin-bottom: 18px; }
