@@ -14,12 +14,6 @@
         {
           "from": "documents",
           "words": "agency agreement|agency"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "prefill": "client.name",
@@ -40,12 +34,6 @@
         {
           "from": "documents",
           "words": "advice|letter"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -94,12 +82,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "visit_notes"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -203,10 +185,6 @@
       "get": [
         {
           "from": "public",
-          "topic": "amenities"
-        },
-        {
-          "from": "public",
           "topic": "road_distance"
         }
       ],
@@ -221,18 +199,11 @@
       "who": "client",
       "get": [
         {
-          "from": "public",
-          "topic": "amenities"
-        },
-        {
           "from": "evidence"
         },
         {
           "from": "public",
           "topic": "road_distance"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -245,9 +216,6 @@
       "q": "Each building: construction, roof and condition",
       "who": "surveyor",
       "get": [
-        {
-          "from": "visit_notes"
-        },
         {
           "from": "documents",
           "words": "inspection|advice|letter|drawing"
@@ -291,17 +259,11 @@
       "who": "surveyor",
       "get": [
         {
-          "from": "visit_notes"
-        },
-        {
           "from": "documents",
           "words": "advice|letter"
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "when": "land is in the sale",
@@ -315,9 +277,6 @@
       "q": "Room list and sizes, floor areas per floor and per outbuilding (metric figures as measured)",
       "who": "surveyor",
       "get": [
-        {
-          "from": "visit_notes"
-        },
         {
           "from": "documents",
           "words": "floor plan|plan"
@@ -347,9 +306,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -361,10 +317,6 @@
       "q": "Designations: Green Belt, settlement area, listed building, conservation area",
       "who": "surveyor",
       "get": [
-        {
-          "from": "public",
-          "topic": "designations"
-        },
         {
           "from": "documents",
           "words": "decision|notice"
@@ -403,9 +355,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "when": "land is in the sale",
@@ -424,12 +373,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "visit_notes"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -481,10 +424,6 @@
           "words": "epc|energy"
         },
         {
-          "from": "public",
-          "topic": "epc"
-        },
-        {
           "from": "evidence"
         }
       ],
@@ -504,12 +443,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -527,12 +460,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -551,12 +478,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -584,12 +505,6 @@
       "get": [
         {
           "from": "evidence"
-        },
-        {
-          "from": "visit_notes"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -615,9 +530,6 @@
       "who": "surveyor",
       "get": [
         {
-          "from": "visit_notes"
-        },
-        {
           "from": "evidence"
         }
       ],
@@ -633,9 +545,6 @@
       "get": [
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -650,12 +559,6 @@
       "get": [
         {
           "from": "evidence"
-        },
-        {
-          "from": "visit_notes"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "when": "a dwelling is in the lot",
@@ -671,9 +574,6 @@
       "get": [
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "when": "a dwelling has a converted or loft bedroom",
@@ -692,9 +592,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "when": "land is in the sale",
@@ -709,12 +606,6 @@
       "get": [
         {
           "from": "evidence"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "when": "land is in the sale",

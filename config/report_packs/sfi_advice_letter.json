@@ -13,12 +13,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "prefill": "client.name",
@@ -37,12 +31,6 @@
         {
           "from": "master",
           "key": "client.address"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "prefill": "client.address",
@@ -89,12 +77,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
-        },
-        {
-          "from": "past_jobs"
         }
       ],
       "prefill": "client.land_area",
@@ -106,11 +88,7 @@
       "id": "area_quote",
       "q": "Area to quote in the intro (acres and ha), or leave out?",
       "who": "surveyor",
-      "get": [
-        {
-          "from": "firm"
-        }
-      ],
+      "get": [],
       "when": "SFI long form",
       "kit_ref": [
         "Total area (acres and ha)"
@@ -127,12 +105,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "prefill": "client.sbi",
@@ -144,11 +116,7 @@
       "id": "no_sbi",
       "q": "No SBI yet: are you happy to register with the RPA by phone?",
       "who": "client",
-      "get": [
-        {
-          "from": "client_form"
-        }
-      ],
+      "get": [],
       "when": "no SBI",
       "kit_ref": [
         "SBI held?"
@@ -165,12 +133,6 @@
         {
           "from": "documents",
           "words": "application|sfi"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -183,13 +145,7 @@
       "who": "client",
       "get": [
         {
-          "from": "visit_notes"
-        },
-        {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -202,13 +158,7 @@
       "who": "client",
       "get": [
         {
-          "from": "visit_notes"
-        },
-        {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -219,11 +169,7 @@
       "id": "moorland",
       "q": "Is any land above the moorland line or in a Severely Disadvantaged Area? Which fields?",
       "who": "client",
-      "get": [
-        {
-          "from": "client_form"
-        }
-      ],
+      "get": [],
       "kit_ref": [
         "Land above the moorland line / in a Severely Disadvantaged Area"
       ]
@@ -239,15 +185,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
-        },
-        {
-          "from": "visit_notes"
-        },
-        {
-          "from": "past_jobs"
         }
       ],
       "when": "native breeds kept",
@@ -275,12 +212,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
-        },
-        {
-          "from": "past_jobs"
         }
       ],
       "prefill": "client.tenure",
@@ -319,9 +250,6 @@
       "who": "surveyor",
       "get": [
         {
-          "from": "visit_notes"
-        },
-        {
           "from": "evidence"
         }
       ],
@@ -352,12 +280,7 @@
       "id": "scheme_status",
       "q": "Scheme open or closed at the letter date, window dates, and what Defra has said about the next offer",
       "who": "surveyor",
-      "get": [
-        {
-          "from": "public",
-          "topic": "schemes"
-        }
-      ],
+      "get": [],
       "kit_ref": [
         "Scheme open/closed status, window dates",
         "What Defra says about the next offer"
@@ -367,22 +290,13 @@
       "id": "status_para",
       "q": "Keep a scheme status paragraph (window dates, budget), or leave it out?",
       "who": "surveyor",
-      "get": [
-        {
-          "from": "firm"
-        }
-      ]
+      "get": []
     },
     {
       "id": "scheme_rules",
       "q": "Scheme rules at the letter date: window eligibility rule, how the scheme works (duration, payments, annual declaration, evidence), the full current action list, and the RPA helpline",
       "who": "office",
-      "get": [
-        {
-          "from": "public",
-          "topic": "schemes"
-        }
-      ],
+      "get": [],
       "kit_ref": [
         "Window eligibility (e.g. SFI26 Window 1: small farm up to 50 ha on 1 Jan 2026, or no ELM revenue agreement; standalone Capital Grants do not count)",
         "How-it-works points (duration, payments, annual declaration, other schemes, evidence)",
@@ -394,12 +308,7 @@
       "id": "rates",
       "q": "For each chosen action or item: rate, wording, 'What to do', 'Evidence to keep' and points to note, from GOV.UK at the letter date",
       "who": "office",
-      "get": [
-        {
-          "from": "public",
-          "topic": "schemes"
-        }
-      ],
+      "get": [],
       "kit_ref": [
         "Rate per action",
         "Action requirements (annex)",
@@ -429,12 +338,7 @@
       "id": "funding_groups",
       "q": "Capital Grants funding groups, caps and example items for this round",
       "who": "surveyor",
-      "get": [
-        {
-          "from": "public",
-          "topic": "schemes"
-        }
-      ],
+      "get": [],
       "when": "Capital Grants letter",
       "kit_ref": [
         "Funding groups, caps, example items"
@@ -444,23 +348,14 @@
       "id": "extras",
       "q": "Short letter only, or add points to note, next steps and the requirements annex?",
       "who": "surveyor",
-      "get": [
-        {
-          "from": "firm"
-        }
-      ],
+      "get": [],
       "when": "Capital Grants letter"
     },
     {
       "id": "csf_needed",
       "q": "Which chosen items need CSF support (applicant's guide Annex 2 Table 1)?",
       "who": "surveyor",
-      "get": [
-        {
-          "from": "public",
-          "topic": "schemes"
-        }
-      ],
+      "get": [],
       "when": "Capital Grants letter",
       "kit_ref": [
         "CSF support needed"
@@ -473,12 +368,6 @@
       "get": [
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
-        },
-        {
-          "from": "past_jobs"
         }
       ],
       "when": "Capital Grants letter",
@@ -493,12 +382,6 @@
       "get": [
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
-        },
-        {
-          "from": "past_jobs"
         }
       ],
       "when": "Capital Grants letter",
@@ -517,12 +400,6 @@
         {
           "from": "documents",
           "words": "application"
-        },
-        {
-          "from": "client_form"
-        },
-        {
-          "from": "past_jobs"
         }
       ],
       "when": "Capital Grants letter",
@@ -535,10 +412,6 @@
       "q": "For each chosen item: any condition on where it can be used (public access, separate agreement, season), and is there a public right of way on the land?",
       "who": "surveyor",
       "get": [
-        {
-          "from": "public",
-          "topic": "schemes"
-        },
         {
           "from": "public",
           "topic": "prow"

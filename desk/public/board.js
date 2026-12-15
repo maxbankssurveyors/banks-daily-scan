@@ -35,8 +35,6 @@ function demoStore() {
       for (const t of b.tasks) Object.assign(t, saved[t.id] || {});
       const packs = JSON.parse(localStorage.getItem(`${key(b)}-reports`) || "{}");
       for (const r of b.reports || []) if (packs[r.id]) r.pack_state = packs[r.id];
-      const forms = JSON.parse(localStorage.getItem(`${key(b)}-forms`) || "{}");
-      for (const r of b.reports || []) if (forms[r.id]) r.client_form = forms[r.id];
       b.reports_planning ||= 0;   // packs still being prepared, not on the page yet
       b.me = localStorage.getItem("banks-board-me") || b.team[0]?.name || "";
       return b;
@@ -55,19 +53,6 @@ function demoStore() {
       all[r.id] = r.pack_state;
       try { localStorage.setItem(k, JSON.stringify(all)); }
       catch { throw new Error("This browser is out of room for the demo's photos. Take some out and try again."); }
-    },
-    // demo of POST /api/reports/{id}/form: a made-up link that opens nothing; the form is kept in this browser
-    async clientForm(r, action = "open") {
-      const k = `${key(state.board)}-forms`, all = JSON.parse(localStorage.getItem(k) || "{}");
-      const now = new Date().toISOString(), was = r.client_form;
-      let form = was;
-      if (action === "close") form = was ? { ...was, status: "closed", closed_by: state.me || "You", closed_at: now } : null;
-      else if (!was || was.status !== "open") {
-        form = { id: crypto.randomUUID(), status: "open", created_by: state.me || "You", created_at: now, submitted_at: null,
-          closed_by: null, closed_at: null, questions: r.questions.filter((q) => q.who === "client" && !q.judgement).length, answered: 0 };
-      }
-      all[r.id] = form; localStorage.setItem(k, JSON.stringify(all));
-      return { form, link: `https://sign.banks-surveyors.co.uk/f/${form?.id || "demo"}/demo-link-opens-nothing` };
     },
     // demo of POST /api/jobs/{ref}/priority: pin the job's card on today's board, or add a card for today only
     async priority(ref) {
@@ -162,48 +147,18 @@ function liveStore() {
       if (!r.ok) throw new Error(body?.error || `The note was not saved (${r.status}). Try again.`);
       return body.notes || [];
     },
-    // answers and ticks to the List; photos keep their name, date, checks and ref, not the picture: the reading copy and
-    // its preview are saved on their own (uploadPhoto), so 30 and more photos fit in the List item
-    async saveReport(rep) {
+    async saveReport(rep) {   // answers and ticks to the List; photos keep their name, date and checks, not the picture
       const s = rep.pack_state || {};
       const slim = (p) => { if (!p || typeof p !== "object") return p; const { thumb, ...rest } = p; return rest; };
       const photos = Object.fromEntries(Object.entries(s.photos || {}).map(([k, v]) => [k, slim(v)]));
       const r = await fetch(`${API}/reports/${encodeURIComponent(rep.id)}`, {
         method: "POST", credentials: "include", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "pack", pack_state: { answers: s.answers || {}, photos, draft: s.draft || null, dismissed: s.dismissed || null,
-          visit_notes: typeof s.visit_notes === "string" ? s.visit_notes : null } }),
+        body: JSON.stringify({ action: "pack", pack_state: { answers: s.answers || {}, photos, draft: s.draft || null, dismissed: s.dismissed || null } }),
       });
       signIn(r);
       const body = await r.json().catch(() => null);
       if (!r.ok) throw new Error(body?.error || `The report pack was not saved (${r.status}). Try again.`);
       if (body?.pack_state?.draft && s.draft) s.draft = body.pack_state.draft;   // who and when, as the Worker saved them
-    },
-    // a pack photo's reading copy (JPEG, longest side 2000 px) -> its ref; then its 200 px preview, which may fail
-    async uploadPhoto(rep, copy, thumb, name) {
-      const at = `${API}/reports/${encodeURIComponent(rep.id)}/photos`;
-      const r = await fetch(at, { method: "POST", credentials: "include",
-        headers: { "Content-Type": "image/jpeg", "X-File-Name": encodeURIComponent(String(name || "").slice(0, 120)) }, body: copy });
-      signIn(r);
-      const body = await r.json().catch(() => null);
-      if (!r.ok || !body?.ref) throw new Error(body?.error || `The photo was not saved (${r.status}).`);
-      if (thumb) {
-        await fetch(`${at}/${body.ref}/thumb`, { method: "POST", credentials: "include", headers: { "Content-Type": "image/jpeg" }, body: thumb })
-          .catch(() => null);   // without it the page shows the reading copy instead
-      }
-      return body.ref;
-    },
-    photoUrl(rep, ref, thumb = false) {   // staff view a saved copy with their sign-in
-      return `${API}/reports/${encodeURIComponent(rep.id)}/photos/${encodeURIComponent(ref)}${thumb ? "/thumb" : ""}`;
-    },
-    async clientForm(rep, action = "open") {   // make (or reuse) the client form and get its private link; or close it
-      const r = await fetch(`${API}/reports/${encodeURIComponent(rep.id)}/form`, {
-        method: "POST", credentials: "include", headers: { "content-type": "application/json" },
-        body: JSON.stringify(action === "close" ? { action: "close" } : {}),
-      });
-      signIn(r);
-      const body = await r.json().catch(() => null);
-      if (!r.ok) throw new Error(body?.error || `The client form could not be made (${r.status}). Try again.`);
-      return body;
     },
   };
 }
@@ -531,21 +486,13 @@ function showCtx(t) {
 const reports = () => (state.board?.reports || []).filter((r) => !r.pack_state?.dismissed);
 function reportFor(t) { return reports().find((r) => r.task === t.id) || (t.kind === "draft" ? reports().find((r) => r.job_ref === t.job_ref) : null); }
 
-// The pack saves as the team works (each tick, answer and photo). -> a promise of true once saved, false if not
+// The pack saves as the team works (each tick, answer and photo).
 const packTimers = new Map();   // one per report, so saving one never drops another's change
-const packWaiting = new Map();  // report id -> the promises waiting on its next save
 function savePack(r) {
   for (const t of state.board.tasks) if (reportFor(t) === r && els.has(t.id)) update(t);
   countViews();
   clearTimeout(packTimers.get(r.id));
-  const done = new Promise((resolve) => { if (!packWaiting.has(r.id)) packWaiting.set(r.id, []); packWaiting.get(r.id).push(resolve); });
-  packTimers.set(r.id, setTimeout(async () => {
-    const waiting = packWaiting.get(r.id) || []; packWaiting.delete(r.id);
-    let ok = true;
-    try { await store.saveReport(r); } catch (err) { ok = false; toast(err.message); }
-    for (const w of waiting) w(ok);
-  }, 400));
-  return done;
+  packTimers.set(r.id, setTimeout(async () => { try { await store.saveReport(r); } catch (err) { toast(err.message); } }, 400));
 }
 
 function renderReports() {
@@ -562,8 +509,7 @@ function renderReports() {
     head.append(facts);
     const pk = el("section", "pack");
     root.append(head, pk);
-    renderPack(r, pk, () => savePack(r), toast, state.me, { clientForm: (x, action) => store.clientForm(x, action),
-      ...(store.uploadPhoto ? { uploadPhoto: (...a) => store.uploadPhoto(...a), photoUrl: (...a) => store.photoUrl(...a) } : {}) });
+    renderPack(r, pk, () => savePack(r), toast, state.me);
     return;
   }
   const list = el("ul", "rep-list");

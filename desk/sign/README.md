@@ -224,20 +224,3 @@ that the most recent one used with a client, made universal, every word of conte
   (`BanksSignBoxes`); the signed copy (signed-pdf.js) puts each signer's signature, name and date in their party's
   boxes (matched by role, else in order), and its Signatures and certificate pages carry the same band.
 - Templates marked `new` were written fresh (no source existed): the form says Luke checks the wording before first use.
-
-## Client forms (15 Dec 2026)
-
-The same Worker serves a plain form where a client answers a report pack's questions themselves (no PDF, no signing).
-- Staff press "Copy client form link" on the pack page. The desk Worker (`POST /api/reports/{id}/form`, staff only)
-  makes a row in `forms`, or reuses the pack's open one, and answers its link:
-  `{SIGN_ORIGIN}/f/{form id}/{mac}`, `mac = base64url(HMAC-SHA256(LINK_KEY, "form/{form id}"))` cut to 32 characters.
-  Staff send it themselves; nothing is emailed.
-- The form holds a snapshot of every `who: client` question with no judgement that was not ticked or not applicable,
-  each with the pack's answer at that moment as its starting value (`[check]` taken off).
-- `GET /f/{id}/{mac}` shows the firm, the report, "Please answer what you can. Leave anything you are not sure of
-  blank.", a box per question and Save. `POST /f/{id}/{mac}/save` with JSON `{answers: {question id: text}}` stores
-  them (each up to 2,000 characters, body up to 64 KB, questions not on the form ignored) with `submitted_at`, IP,
-  browser and country. The client can save again until staff press "Close the form" (`{action: "close"}`); then a
-  save is refused (409) and the page says the form is closed. A wrong link is the same 404 as signing's.
-- The desk Worker's `GET /api/reports` merges the answers into the pack, unticked, as "From the client form".
-- Live D1 needs the table once, from desk/sign: `npx wrangler d1 execute banks-sign --remote --file migrations/0004_forms.sql`.

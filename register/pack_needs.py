@@ -7,15 +7,7 @@ Each question in config/report_packs/<type>.json says:
                {"from": "master", "key": <a report_packs.PREFILL key>}   the master spreadsheet
                {"from": "evidence"}                                       the job's emails, files, notes and calls
                {"from": "documents", "words": "<file name words>"}        the job's key documents
-               {"from": "public", "topic": <a PUBLIC_TOPICS name>}        public records (agents/facts/site_facts.py,
-                                                                          scheme_pages.py for schemes and companies)
-               {"from": "firm"}                                           config/firm_answers.json (same on every job)
-               {"from": "past_jobs"}                                      the client's earlier jobs and their packs
-               {"from": "visit_notes"}                                    the surveyor's site visit notes on the pack
-               {"from": "client_form"}                                    the client's answers on the client form
-               {"from": "photos"}                                         the site photos staff added to the pack's
-                                                                          photo slots (read by Claude, always [check]
-                                                                          unless a serial plate or label is legible)
+               {"from": "public", "topic": <a PUBLIC_TOPICS name>}        public records (agents/facts/site_facts.py)
              an empty list means only a person can answer it
   judgement  true for what only the surveyor decides (fees, values, opinions); never has sources
 
@@ -23,11 +15,10 @@ Only sources some code actually reads are allowed, so a pack never claims the ag
 """
 import re
 
-PUBLIC_TOPICS = {"admin", "flood", "coal", "prow", "road_class", "road_distance", "mod", "register", "article4",
-                 "designations", "land", "surface_water", "parcels", "amenities", "epc", "schemes", "companies"}
+PUBLIC_TOPICS = {"admin", "flood", "coal", "prow", "road_class", "road_distance", "mod", "register", "article4"}
 WHO = ("office", "surveyor", "client")
-KINDS = {"master", "evidence", "documents", "public", "firm", "past_jobs", "visit_notes", "client_form", "photos"}
-MONEY = re.compile(r"\b(fees?|prices?|(?<!rateable )values?|valuation figure|rents?|compensation|opinions?)\b", re.I)   # a rateable value is on the public VOA list
+KINDS = {"master", "evidence", "documents", "public"}
+MONEY = re.compile(r"\b(fees?|prices?|values?|valuation figure|rents?|compensation|opinions?)\b", re.I)
 # wording that asks for a judgement or a person's decision, not a fact the agent can look up
 DECIDE = re.compile(r"\b(recommend\w*|likely|should we (?:say|use|include|advise)|whether to|will the client|would the client|condition wording)\b|\bor not\?", re.I)
 

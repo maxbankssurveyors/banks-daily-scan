@@ -26,8 +26,8 @@ check("a good template has no problems", N.validate(good) == [])
 p = N.validate(tpl({"id": "a", "q": "A", "who": "office", "get": [{"from": "master", "key": "client.shoe_size"}]}))
 check("an unknown master key is a problem", any("client.shoe_size" in x for x in p))
 # test_unknown_public_topic
-p = N.validate(tpl({"id": "a", "q": "A", "who": "office", "get": [{"from": "public", "topic": "weather"}]}))
-check("an unknown public topic is a problem", any("weather" in x for x in p))
+p = N.validate(tpl({"id": "a", "q": "A", "who": "office", "get": [{"from": "public", "topic": "epc"}]}))
+check("an unknown public topic is a problem", any("epc" in x for x in p))
 # unknown source kind
 p = N.validate(tpl({"id": "a", "q": "A", "who": "office", "get": [{"from": "google"}]}))
 check("an unknown source kind is a problem", any("google" in x for x in p))

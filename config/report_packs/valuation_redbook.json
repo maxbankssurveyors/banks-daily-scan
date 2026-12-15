@@ -17,12 +17,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "prefill": "client.name",
@@ -41,12 +35,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "when": "probate or trust",
@@ -71,12 +59,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -94,9 +76,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -132,12 +111,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "when": "loan security",
@@ -178,12 +151,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -222,9 +189,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "when": "land or lots are valued",
@@ -240,9 +204,6 @@
       "get": [
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "when": "a trust or transfer",
@@ -255,9 +216,6 @@
       "q": "Inspection date, weather, who attended, areas not inspected (roof voids)",
       "who": "surveyor",
       "get": [
-        {
-          "from": "visit_notes"
-        },
         {
           "from": "documents",
           "words": "inspection|notes"
@@ -277,9 +235,6 @@
       "who": "surveyor",
       "get": [
         {
-          "from": "visit_notes"
-        },
-        {
           "from": "documents",
           "words": "inspection|notes"
         },
@@ -292,14 +247,7 @@
           "topic": "register"
         },
         {
-          "from": "public",
-          "topic": "epc"
-        },
-        {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -318,12 +266,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
-        },
-        {
-          "from": "visit_notes"
         }
       ],
       "kit_ref": [
@@ -335,9 +277,6 @@
       "q": "Room names, floors and dimensions (m x m), with any size word",
       "who": "surveyor",
       "get": [
-        {
-          "from": "visit_notes"
-        },
         {
           "from": "documents",
           "words": "inspection|notes"
@@ -357,9 +296,6 @@
       "who": "surveyor",
       "get": [
         {
-          "from": "visit_notes"
-        },
-        {
           "from": "documents",
           "words": "inspection|notes"
         },
@@ -377,9 +313,6 @@
       "who": "surveyor",
       "get": [
         {
-          "from": "visit_notes"
-        },
-        {
           "from": "documents",
           "words": "inspection|notes"
         },
@@ -389,9 +322,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -423,12 +353,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "visit_notes"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -461,9 +385,6 @@
       "who": "surveyor",
       "get": [
         {
-          "from": "visit_notes"
-        },
-        {
           "from": "documents",
           "words": "inspection|notes"
         },
@@ -473,9 +394,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "when": "land or lots are valued",
@@ -490,12 +408,7 @@
       "id": "land_designations",
       "q": "Land designations: agricultural land grade, NVZ, water-quality priority area, SSSI impact zone",
       "who": "office",
-      "get": [
-        {
-          "from": "public",
-          "topic": "land"
-        }
-      ],
+      "get": [],
       "when": "land is valued",
       "kit_ref": [
         "ALC grade (B)",
@@ -508,10 +421,6 @@
       "q": "Situation: distances to towns, stations and amenities, schools, and rail services",
       "who": "surveyor",
       "get": [
-        {
-          "from": "public",
-          "topic": "amenities"
-        },
         {
           "from": "public",
           "topic": "road_distance"
@@ -556,12 +465,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -598,12 +501,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "visit_notes"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -618,12 +515,6 @@
       "get": [
         {
           "from": "evidence"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "when": "land is valued",
@@ -642,12 +533,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "when": "the property is let commercially",
@@ -676,12 +561,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "when": "the property is let commercially",
@@ -693,12 +572,7 @@
       "id": "designations",
       "q": "Listed building, conservation area, National Park or Landscape, radon band, Tree Preservation Orders",
       "who": "office",
-      "get": [
-        {
-          "from": "public",
-          "topic": "designations"
-        }
-      ],
+      "get": [],
       "kit_ref": [
         "Listed / NHLE",
         "National Park / National Landscape / conservation area",
@@ -733,10 +607,6 @@
         {
           "from": "public",
           "topic": "flood"
-        },
-        {
-          "from": "public",
-          "topic": "surface_water"
         }
       ],
       "kit_ref": [
@@ -753,10 +623,6 @@
         {
           "from": "documents",
           "words": "epc|energy"
-        },
-        {
-          "from": "public",
-          "topic": "epc"
         },
         {
           "from": "evidence"
@@ -781,12 +647,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -825,9 +685,6 @@
       "get": [
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -838,18 +695,7 @@
       "id": "rates",
       "q": "Business rates rateable value",
       "who": "client",
-      "get": [
-        {
-          "from": "documents",
-          "words": "rates|rateable|business rates"
-        },
-        {
-          "from": "evidence"
-        },
-        {
-          "from": "client_form"
-        }
-      ],
+      "get": [],
       "when": "a business or commercial part",
       "kit_ref": [
         "Business rates RV (B, C)"
@@ -960,12 +806,6 @@
       "get": [
         {
           "from": "evidence"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "when": "agricultural relief is claimed",
@@ -980,12 +820,6 @@
       "get": [
         {
           "from": "evidence"
-        },
-        {
-          "from": "visit_notes"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -999,9 +833,6 @@
       "get": [
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": []

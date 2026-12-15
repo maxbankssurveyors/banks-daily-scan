@@ -9,11 +9,6 @@
 //   GET  /auth/logout      clears the session, then shows /signed-out
 //   GET  /api/board        today's board: {date, built_at, team, me, tasks}
 //   GET  /api/reports      the report packs; POST /api/reports/{id} {action: "pack", pack_state} saves one
-//   POST /api/reports/{id}/form  {} makes (or reuses) the pack's client form -> {form, link}; {action: "close"} closes it.
-//                          The link goes to the sign Worker (/f/{form id}/{mac}); staff send it themselves
-//   POST /api/reports/{id}/photos  body image/jpeg (a pack photo's reading copy, up to 2 MB): kept in KV (FILES)
-//                          as "photo:{id}:{ref}" -> {ref}. POST .../photos/{ref}/thumb its small preview (up to 64 KB)
-//   GET  /api/reports/{id}/photos/{ref}   the reading copy; .../thumb its preview
 //   GET  /api/jobs         every job's short row, for "All jobs"; /api/jobs/{ref} one job's card and notes
 //   POST /api/jobs/{ref}/notes   add a note to a job's context file {text}
 //   POST /api/jobs/{ref}/priority  {}: make the job today's priority: pins its best task on today's board, or
@@ -31,9 +26,7 @@
 //                          (agreements are sent with notify email or none; signer rows carry emailed_at, email_error)
 //   GET  /api/mail         {connected, connect_url}: has the signed-in person connected their Outlook
 //   POST /internal/next-signer  from the sign Worker (service binding), X-Internal-Key = LINK_KEY, {id}: emails
-//                          whoever's turn it now is -> {ok, emailed}. No session
-//   GET  /internal/photos/{id}/{ref}  for the overnight research (GitHub Actions), X-Internal-Key = PHOTO_KEY: a pack
-//                          photo's reading copy. No session. Anything else under /internal, or a wrong key, is 404
+//                          whoever's turn it now is -> {ok, emailed}. No session; anything else under /internal is 404
 //   anything else          the page's files; "/" and "/index.html" are switched to live mode
 //
 // Everything but sign-in and /internal needs a signed session cookie, and the person must still be on the STAFF list.
@@ -139,12 +132,6 @@ async function handle(request, env) {
   if (path === "/api/reports") {
     if (request.method !== "GET") throw new HttpError(405, "Use GET to read the reports.");
     return readReports(env);
-  }
-  const pm = PHOTO_PATH.exec(path);
-  if (pm) return packPhoto(request, env, me, pm[1], pm[2], !!pm[3]);
-  if (path.startsWith("/api/reports/") && path.endsWith("/form")) {
-    if (request.method !== "POST") throw new HttpError(405, "Use POST to make the client form.");
-    return clientForm(request, env, me, path.slice("/api/reports/".length, -"/form".length));
   }
   if (path.startsWith("/api/reports/")) {
     if (request.method !== "POST") throw new HttpError(405, "Use POST to save a report pack.");
@@ -618,11 +605,10 @@ async function addJobNote(request, env, me, rawRef) {
 
 // ---------------------------------------------------------------- GET /api/reports, POST /api/reports/{id}
 // The report packs (register/report_packs.py): the run writes each pack in Task ("_report|<job>|<type>",
-// BoardDate "_reports"); what staff fill in is kept here in Notes as JSON {answers, photos, draft, visit_notes}. Packs whose needs
+// BoardDate "_reports"); what staff fill in is kept here in Notes as JSON {answers, photos, draft}. Packs whose needs
 // plan is still being worked out wait under BoardDate "_planning": only their number is sent, for "N more reports
 // being prepared".
 const PACK_MAX = 60000;
-const MAX_VISIT_NOTES = 20000;
 const isPack = (f) => String(f.TaskId || "").startsWith("_report|");
 async function readReports(env) {
   const reports = [];
@@ -637,26 +623,20 @@ async function readReports(env) {
     if (st.dismissed) continue;
     reports.push({ ...p, id: String(f.TaskId).slice("_report|".length), pack_state: st });
   }
-  await addClientForms(env, reports);
   reports.sort((a, b) => String(a.due || "9999").localeCompare(String(b.due || "9999")));
   return json({ reports, planning });
 }
 
 async function savePack(request, env, me, rawId) {
-  const id = packId(rawId);
+  let id;
+  try { id = decodeURIComponent(rawId); } catch { throw new HttpError(400, "That report address is not valid."); }
+  if (!/^C\d{1,5}-\d{1,4}\|[a-z0-9_]{2,40}$/.test(id)) throw new HttpError(400, "That report address is not valid.");
   const type = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
   if (type !== "application/json") throw new HttpError(415, "Send the change as JSON.");
   const body = await readBody(request, PACK_MAX + 1000);
   if (body.action !== "pack" || !obj(body.pack_state)) throw new HttpError(400, "That change could not be read.");
   const ps = body.pack_state;
   const clean = { answers: obj(ps.answers) || {}, photos: obj(ps.photos) || {} };
-  // the surveyor's site visit notes (typed or dictated): research reads them overnight
-  if (ps.visit_notes != null) {
-    if (typeof ps.visit_notes !== "string") throw new HttpError(400, "The site visit notes could not be read.");
-    const notes = ps.visit_notes.replace(/\r\n?/g, "\n");
-    if (notes.length > MAX_VISIT_NOTES) throw new HttpError(413, `Site visit notes can be up to ${MAX_VISIT_NOTES.toLocaleString("en-GB")} characters.`);
-    if (notes.trim()) clean.visit_notes = notes;
-  }
   for (let i = 0; i < TRIES; i++) {
     const item = (await itemsWhere(env, "TaskId", `_report|${id}`))[0];
     if (!item) throw new HttpError(404, "That report is not on the Reports page.");
@@ -673,176 +653,6 @@ async function savePack(request, env, me, rawId) {
     return json({ id, pack_state: clean });
   }
   throw new HttpError(409, "Someone else was saving this report pack at the same moment. Try again.");
-}
-
-// ---------------------------------------------------------------- pack photos (KV, FILES)
-// The page keeps a reading copy of each pack photo (longest side 2000 px, JPEG, under about 1.5 MB) in KV as
-// "photo:{pack id}:{ref}", metadata {name, by, at}, and its small preview (200 px) as "photo:{pack id}:{ref}:thumb".
-// pack_state.photos[slot] then holds only {key, name, ref, taken, lat, lng, dir, warn}, so 30 and more photos fit
-// in Notes. The overnight research reads the reading copies through GET /internal/photos/{id}/{ref} (PHOTO_KEY).
-// Nothing here deletes a photo: taking one out of a slot leaves its copy in KV, so no file staff still use is lost.
-const PHOTO_PATH = /^\/api\/reports\/([^/]+)\/photos(?:\/([^/]+?)(\/thumb)?)?$/;
-const PHOTO_REF = /^[a-f0-9]{32}$/;
-const PHOTO_MAX = 2 * 1024 * 1024, THUMB_MAX = 64 * 1024;
-const NO_PHOTOS = "Saving photos is not set up yet. Ask Maxwell.";
-const isJpeg = (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
-function packId(rawId) {
-  let id;
-  try { id = decodeURIComponent(rawId); } catch { throw new HttpError(400, "That report address is not valid."); }
-  if (!/^C\d{1,5}-\d{1,4}\|[a-z0-9_]{2,40}$/.test(id)) throw new HttpError(400, "That report address is not valid.");
-  return id;
-}
-function jpeg(bytes, cache = "private, max-age=86400") {   // a copy never changes once saved: the browser may keep it
-  return new Response(bytes, { headers: { "Content-Type": "image/jpeg", "Cache-Control": cache, "Content-Disposition": "inline" } });
-}
-
-async function packPhoto(request, env, me, rawId, ref, thumb) {
-  const id = packId(rawId);
-  if (ref !== undefined && !PHOTO_REF.test(ref)) throw new HttpError(404, "There is no photo at that address.");
-  if (!env.FILES) { console.error("desk worker: pack photos not set up: needs the FILES KV binding"); throw new HttpError(503, NO_PHOTOS); }
-  const key = ref ? `photo:${id}:${ref}${thumb ? ":thumb" : ""}` : "";
-  if (request.method === "GET" || request.method === "HEAD") {
-    if (!ref) throw new HttpError(405, "Use POST to add a photo.");
-    const bytes = await env.FILES.get(key, "arrayBuffer");
-    if (!bytes) throw new HttpError(404, "There is no photo at that address.");
-    return jpeg(bytes);
-  }
-  if (request.method !== "POST") throw new HttpError(405, "Use POST to add a photo.");
-  if (ref && !thumb) throw new HttpError(405, "A saved photo cannot be changed.");
-  const type = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
-  if (type !== "image/jpeg") throw new HttpError(415, "Send the photo as a JPEG.");
-  const bytes = await readBytes(request, thumb ? THUMB_MAX : PHOTO_MAX,
-    thumb ? "That preview is too big." : "That photo is too big to save (2 MB at most).");
-  if (!isJpeg(bytes)) throw new HttpError(400, "That is not a JPEG photo.");
-  if (thumb) {                      // a preview only goes with a reading copy already saved
-    if (!(await env.FILES.get(`photo:${id}:${ref}`, "arrayBuffer"))) throw new HttpError(404, "There is no photo at that address.");
-    await env.FILES.put(key, bytes);
-    return json({ ref });
-  }
-  if (!(await itemsWhere(env, "TaskId", `_report|${id}`))[0]) throw new HttpError(404, "That report is not on the Reports page.");
-  const newRef = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
-  let name = "";
-  try { name = decodeURIComponent(request.headers.get("X-File-Name") || ""); } catch { /* an odd name is left out */ }
-  name = name.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 120);
-  await env.FILES.put(`photo:${id}:${newRef}`, bytes, { metadata: { name, by: me, at: new Date().toISOString() } });
-  return json({ ref: newRef });
-}
-
-// ---------------------------------------------------------------- POST /api/reports/{id}/form (the client form)
-// A private link the client opens on the sign Worker (desk/sign, /f/{form id}/{mac}) to answer the pack's client
-// questions themselves. The form is a row in D1 `forms` (desk/sign/schema.sql): a snapshot of every question with
-// who "client" (or listing the client_form source) and no judgement that is not yet ticked (or not applicable), each with its current answer as a
-// starting value. mac = base64url(HMAC-SHA256(LINK_KEY, "form/{id}")) cut to 32 characters, as signing links.
-// Nothing is emailed: staff copy the link and send it themselves. Without DB or LINK_KEY this answers 503.
-const NO_FORMS = "The client form is not set up yet. Ask Maxwell.";
-const FORM_QS = 60, FORM_Q = 500, FORM_HINT = 300, FORM_START = 2000;
-const FROM_FORM = "client form";
-const clip = (v, n) => str(v).slice(0, n);
-
-async function clientForm(request, env, me, rawId) {
-  let id;
-  try { id = decodeURIComponent(rawId); } catch { throw new HttpError(400, "That report address is not valid."); }
-  if (!/^C\d{1,5}-\d{1,4}\|[a-z0-9_]{2,40}$/.test(id)) throw new HttpError(400, "That report address is not valid.");
-  if (!env.DB || String(env.LINK_KEY || "").length < 32) {
-    console.error("desk worker: client form not set up: needs DB and LINK_KEY (at least 32 characters)");
-    throw new HttpError(503, NO_FORMS);
-  }
-  if (mediaType(request) !== "application/json") throw new HttpError(415, "Send the change as JSON.");
-  const body = await readBody(request);
-  const item = (await itemsWhere(env, "TaskId", `_report|${id}`))[0];
-  if (!item) throw new HttpError(404, "That report is not on the Reports page.");
-  const at = new Date().toISOString();
-
-  if (body.action === "close") {
-    await env.DB.prepare("UPDATE forms SET status = 'closed', closed_by = ?, closed_at = ? WHERE pack_id = ? AND status = 'open'")
-      .bind(me, at, id).run();
-    const last = await env.DB.prepare("SELECT * FROM forms WHERE pack_id = ? ORDER BY created_at DESC LIMIT 1").bind(id).first();
-    return json({ form: last ? formView(last) : null });
-  }
-  if (body.action !== undefined && body.action !== "open") throw new HttpError(400, "That change could not be read.");
-
-  // one open form a pack: copying the link again gives the same link
-  const open = await env.DB.prepare("SELECT * FROM forms WHERE pack_id = ? AND status = 'open' ORDER BY created_at DESC LIMIT 1").bind(id).first();
-  if (open) return json({ form: formView(open), link: await formLink(env, open.id) });
-
-  const p = obj(parseJson(item.fields?.Task, null)) || {};
-  const st = obj(parseJson(item.fields?.Notes, null)) || {};
-  const answers = obj(st.answers) || {};
-  const questions = (Array.isArray(p.questions) ? p.questions : []).filter((q) => {
-    if (!obj(q) || !str(q.id) || q.judgement) return false;
-    const onForm = Array.isArray(q.get) && q.get.some((s) => obj(s) && s.from === "client_form");   // a fact the client knows
-    if (q.who !== "client" && !onForm && !(q.status == null && q.group === "client")) return false;   // old packs say group only
-    const a = obj(answers[q.id]);
-    return !(a && (a.na || (a.ticked && str(a.answer).trim())));
-  }).slice(0, FORM_QS).map((q) => ({
-    id: clip(q.id, 60), q: clip(q.q, FORM_Q), hint: clip(q.hint, FORM_HINT),
-    // the agent's "[check]" mark is for staff, not the client
-    start: clip(obj(answers[q.id]) && typeof answers[q.id].answer === "string" ? answers[q.id].answer : q.answer, FORM_START)
-      .replace(/^\s*\[check\]\s*/i, ""),
-  }));
-  if (!questions.length) throw new HttpError(409, "Every client question is already answered, so there is nothing to ask.");
-  const formId = crypto.randomUUID();
-  const ref = id.split("|")[0];
-  await env.DB.prepare("INSERT INTO forms (id, pack_id, job_ref, report, client_name, questions, status, created_by, created_at) "
-    + "VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)")
-    .bind(formId, id, ref, clip(p.report, 150) || "Report", clip(p.client, 150) || null, JSON.stringify(questions), me, at).run();
-  const row = await env.DB.prepare("SELECT * FROM forms WHERE id = ?").bind(formId).first();
-  return json({ form: formView(row), link: await formLink(env, formId) }, 201);
-}
-
-async function formLink(env, id) {
-  return `${String(env.SIGN_ORIGIN || SIGN_SITE).replace(/\/+$/, "")}/f/${id}/${await linkMac(env, `form/${id}`)}`;
-}
-
-// What the pack page shows about a form: never the link (copying it again asks for it) and never the answers
-// (those are merged into pack_state.answers).
-function formView(r) {
-  const qs = parseJson(r.questions, []), ans = obj(parseJson(r.answers, null)) || {};
-  return { id: r.id, status: r.status, created_by: r.created_by, created_at: r.created_at, submitted_at: r.submitted_at || null,
-    closed_by: r.closed_by || null, closed_at: r.closed_at || null, questions: Array.isArray(qs) ? qs.length : 0,
-    answered: Object.values(ans).filter((v) => typeof v === "string" && v.trim()).length };
-}
-
-// GET /api/reports: each pack gets `client_form` (its newest form, or null), and the client's answers go into
-// pack_state.answers as {answer, ticked: false, from: "client form", at}. A staff tick or "not applicable" always
-// stands, and so does an answer staff changed after the form went out (it no longer matches the starting value).
-// A client answer that only repeats the starting value adds nothing and is left out. Older forms first, so the
-// newest answer wins. If D1 is not there or fails, the packs are sent without forms.
-async function addClientForms(env, reports) {
-  if (!env.DB || !reports.length) return;
-  const byPack = new Map();
-  try {
-    const ids = reports.map((r) => r.id);
-    for (let i = 0; i < ids.length; i += 50) {
-      const part = ids.slice(i, i + 50);
-      const { results } = await env.DB.prepare(`SELECT * FROM forms WHERE pack_id IN (${part.map(() => "?").join(", ")}) ORDER BY created_at`)
-        .bind(...part).all();
-      for (const f of results || []) (byPack.get(f.pack_id) || byPack.set(f.pack_id, []).get(f.pack_id)).push(f);
-    }
-  } catch (err) {
-    console.error("desk worker: client forms not read:", err?.message || String(err));
-    return;
-  }
-  for (const r of reports) {
-    const forms = byPack.get(r.id) || [];
-    r.client_form = forms.length ? formView(forms.at(-1)) : null;
-    for (const f of forms) mergeForm(r.pack_state, f);
-  }
-}
-
-function mergeForm(st, form) {
-  const qs = parseJson(form.questions, []), ans = obj(parseJson(form.answers, null));
-  if (!Array.isArray(qs) || !ans) return;
-  st.answers = obj(st.answers) || {};
-  for (const q of qs) {
-    const text = typeof ans[q.id] === "string" ? ans[q.id].trim() : "";
-    const start = str(q.start).trim();
-    if (!text || text === start) continue;
-    const cur = obj(st.answers[q.id]);
-    if (cur && (cur.ticked || cur.na)) continue;
-    if (cur && cur.from !== FROM_FORM && str(cur.answer).trim() && str(cur.answer).trim() !== start) continue;
-    st.answers[q.id] = { answer: text, ticked: false, from: FROM_FORM, at: form.submitted_at || null };
-  }
 }
 
 // ---------------------------------------------------------------- POST /api/tasks/{id}
@@ -1135,17 +945,13 @@ async function agreements(request, env, me, url, myEmail) {
 
 // A signer's private link: {SIGN_ORIGIN}/s/{id}/{position}/{mac}, mac = base64url(HMAC-SHA256(LINK_KEY,
 // "{id}/{position}")) cut to 32 characters. Nothing about it is stored; the sign Worker checks it the same way.
-// Client forms use the same key on "form/{id}" (see clientForm).
 let linkHmac = { raw: null, key: null };
-async function linkMac(env, message) {
+async function signerLink(env, id, position) {
   if (linkHmac.raw !== env.LINK_KEY) {
     linkHmac = { raw: env.LINK_KEY, key: await crypto.subtle.importKey("raw", enc(env.LINK_KEY),
       { name: "HMAC", hash: "SHA-256" }, false, ["sign"]) };
   }
-  return toB64url(await crypto.subtle.sign("HMAC", linkHmac.key, enc(message))).slice(0, 32);
-}
-async function signerLink(env, id, position) {
-  const mac = await linkMac(env, `${id}/${position}`);
+  const mac = toB64url(await crypto.subtle.sign("HMAC", linkHmac.key, enc(`${id}/${position}`))).slice(0, 32);
   return `${String(env.SIGN_ORIGIN || SIGN_SITE).replace(/\/+$/, "")}/s/${id}/${position}/${mac}`;
 }
 
@@ -1793,13 +1599,12 @@ const spRefused = (status) => new SaveError(status === 401 || status === 403 ? "
   : status === 429 || status >= 500 ? "SharePoint is busy. Try again later."
   : "SharePoint would not save the PDF.");
 
-// ---------------------------------------------------------------- /internal (the sign Worker and the research, no session)
+// ---------------------------------------------------------------- /internal (the sign Worker, no session)
 // POST /internal/next-signer {id} with X-Internal-Key = LINK_KEY, through the sign Worker's service binding: a
 // signer has signed and someone is still waiting, so email whoever's turn it now is. Anything else here, or
 // the wrong key, gets the same plain 404. The answer says nothing about the agreement.
 async function internal(request, env, path) {
   const nothing = () => json({ error: "There is nothing at that address." }, 404);
-  if (path.startsWith("/internal/photos/")) return internalPhoto(request, env, path, nothing);
   if (path !== "/internal/next-signer" || request.method !== "POST") return nothing();
   if (!env.DB || !env.FILES || String(env.LINK_KEY || "").length < 32) return nothing();
   if (!(await sameSecret(request.headers.get("X-Internal-Key") || "", env.LINK_KEY))) return nothing();
@@ -1812,22 +1617,6 @@ async function internal(request, env, path) {
     if (next?.status === "waiting") emailed = (await emailSigner(env, body.id, next.position)).ok === true;
   } catch (err) { console.error(`desk worker: next-signer for ${body.id} failed:`, err?.message || err); }
   return json({ ok: true, emailed });
-}
-
-// GET /internal/photos/{pack id}/{ref} with X-Internal-Key = PHOTO_KEY (a Worker secret, at least 32 characters; the
-// same value is the GitHub secret PHOTO_KEY): a pack photo's reading copy, for the overnight research, which has no
-// Cloudflare or Microsoft sign-in to the board. Read only. Without PHOTO_KEY or FILES, a wrong key, an odd address
-// or no such photo: the same plain 404.
-async function internalPhoto(request, env, path, nothing) {
-  if (request.method !== "GET") return nothing();
-  if (!env.FILES || String(env.PHOTO_KEY || "").length < 32) return nothing();
-  if (!(await sameSecret(request.headers.get("X-Internal-Key") || "", env.PHOTO_KEY))) return nothing();
-  const m = /^\/internal\/photos\/([^/]+)\/([a-f0-9]{32})$/.exec(path);
-  if (!m) return nothing();
-  let id;
-  try { id = packId(m[1]); } catch { return nothing(); }
-  const bytes = await env.FILES.get(`photo:${id}:${m[2]}`, "arrayBuffer");
-  return bytes ? jpeg(bytes, "no-store") : nothing();
 }
 
 // Compares two secrets in constant time (their SHA-256s, byte by byte, always all 32).

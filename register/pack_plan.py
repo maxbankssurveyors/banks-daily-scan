@@ -22,8 +22,6 @@ EVIDENCE = "not in the job's emails, files or notes"
 NO_DOCS = "no matching documents in the job folder"
 NO_SITE = "no site postcode or address on the master"
 PERSON = "only a person can answer this"
-NO_PHOTOS = "no photos added yet"
-NOT_IN_PHOTOS = "not visible in the photos added"
 SURVEYOR_ONLY = re.compile(r"^\s*surveyor to decide", re.I)     # an older pack's way of saying judgement
 JUDGEMENT = "for the surveyor to decide"
 
@@ -48,21 +46,8 @@ def _reason(s, tried):
         pub = tried.get("public") or {}
         why = (pub.get("failed") or {}).get(s.get("topic"))
         if why: return why
-        if pub.get("located") or s.get("topic") in (pub.get("read") or []): return "the public records read did not say"
+        if pub.get("located"): return "the public records read did not say"
         return NO_SITE if pub else "public records not read yet"
-    if kind == "firm": return "no firm standard answer for this"
-    if kind == "past_jobs":
-        if "past_jobs" not in tried: return "earlier jobs not read yet"
-        return "not in the client's earlier jobs" if tried["past_jobs"] else "no earlier jobs for this client"
-    if kind == "visit_notes":
-        if "visit_notes" not in tried: return "site visit notes not read yet"
-        return "not in the site visit notes" if tried["visit_notes"] else "no site visit notes on the pack yet"
-    if kind == "client_form": return "not answered on the client form yet"
-    if kind == "photos":
-        n = tried.get("photos")
-        if isinstance(n, str) and n: return n                  # why the photos could not be read
-        if "photos" not in tried: return "photos not read yet"
-        return NOT_IN_PHOTOS if n else NO_PHOTOS
     return PERSON
 
 

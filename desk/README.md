@@ -148,7 +148,7 @@ person who sent the agreement, with their own delegated `Mail.Send`: they connec
 `/auth/login?mail=1` (`GET /api/mail` says whether they have), and the Worker keeps their refresh token in D1
 `mail_tokens`, encrypted with `MAIL_KEY`. Signer 1 is emailed when the agreement is sent; each next signer when
 the sign Worker calls `POST /internal/next-signer` (service binding, `X-Internal-Key` = `LINK_KEY`, no session;
-anything else under `/internal` but the photo address below is 404). `POST /api/agreements/{id}/email/{n}` sends again. PDFs up to 2 MB go
+anything else under `/internal` is 404). `POST /api/agreements/{id}/email/{n}` sends again. PDFs up to 2 MB go
 attached, bigger ones by link only. A failed email never stops an agreement: the signer's `email_error` says why
 (`connect` when the sender must connect Outlook first), and "Copy link" still works.
 
@@ -177,7 +177,6 @@ Secrets, set with `wrangler secret put <NAME>` from `desk/worker` (never in git)
 | `SESSION_KEY` | at least 32 random characters, to sign the sign-in cookies. Changing it signs everyone out |
 | `LINK_KEY` | e-signing: at least 32 random characters, the key for signers' links; the same value as the sign Worker's. Changing it breaks every link already sent |
 | `MAIL_KEY` | e-signing emails: at least 32 random characters, desk Worker only, encrypts the stored Outlook refresh tokens. Changing it means everyone connects Outlook again; without it signers are not emailed |
-| `PHOTO_KEY` | report-pack photos: at least 32 random characters; the overnight research sends it to read the photos (`GET /internal/photos/...`). The same value is the GitHub repo secret `PHOTO_KEY`. Without it that address is 404 and research reads only job-folder photos |
 
 To make a `SESSION_KEY`: `openssl rand -base64 32`, or in PowerShell
 `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`.
@@ -207,8 +206,8 @@ be drafted (`config/report_triggers.csv`) and which has no such report in its fi
 pack: the questions and photos from `config/report_packs/<type>.json` (made from each kit), with what the master
 already holds filled in. The Worker serves them at `GET /api/reports` and saves what staff fill in (answers, ticks,
 photos marked in, the Draft report request, "not needed") with `POST /api/reports/{id}` into the item's Notes column;
-the run never writes Notes. Photos are saved on the board itself (see "Report-pack photos" below); Notes keeps only
-each photo's name, date, checks and `ref`. The drafter that acts on Draft report is not built yet.
+the run never writes Notes. Photos keep their name, date and checks only: saving the pictures into the job folder
+needs a SharePoint permission not yet given. The drafter that acts on Draft report is not built yet.
 A planned pack's questions carry `status` (found / check / ask), `who` (office / surveyor / client), `judgement` and,
 on asks, `tried` (why each source gave nothing); the pack carries `plan` with the counts. The Questions tab shows them
 in three blocks (found by the agent; for the office and surveyor, with what the agent tried; for the client) under a
@@ -216,48 +215,3 @@ line such as "The agent found 18 of 30. 7 for the office or surveyor, 5 for the 
 show as before. `GET /api/reports` also returns `planning`, the packs still being prepared, shown under the list as
 "N more reports being prepared". Test: `node desk/test_pack_groups.mjs`.
 
-Client form and site visit notes (15 Dec 2026). The client block has "Copy client form link": `POST
-/api/reports/{id}/form` makes (or reuses) a form in D1 `banks-sign` with every `who: client` question that has no
-judgement and is not ticked, each with its current answer to start from, and copies a private link to
-`sign.banks-surveyors.co.uk/f/{id}/{mac}` (desk/sign/README.md "Client forms"). Staff send it themselves; nothing is
-emailed. `GET /api/reports` merges the client's answers into `pack_state.answers` as `{answer, ticked: false, from:
-"client form", at}`, never over a staff tick or an answer staff changed after the form went out, and adds
-`client_form` (who sent it, when, when answered); the page tags those answers "From the client form" and offers "Close
-the form" (`{action: "close"}`). "Site visit notes" near the top of the pack is a box the surveyor types or dictates
-into, saved as `pack_state.visit_notes` (up to 20,000 characters) for the overnight research.
-
-### Report-pack photos (15 Dec 2026)
-
-When a photo is added to a pack (tray or slot), the page makes a reading copy (longest side 2000 px, JPEG 0.82, under
-about 1.45 MB, smaller if needed) and a 200 px preview (JPEG 0.7), and saves both on the board, in the `FILES` KV that
-e-signing already uses. `pack_state.photos[slot]` then keeps only `{key, name, ref, taken, lat, lng, dir, warn}`
-(30 photos are about 9,000 characters, well inside the 60,000 limit). Old packs with a `thumb` and no `ref` keep
-working. The demo keeps the 200 px preview in the browser and saves nothing.
-
-| request | what happens |
-|---|---|
-| `POST /api/reports/{id}/photos` | staff session, same site, body `image/jpeg`, up to 2 MB, the pack must exist. Kept as `photo:{pack id}:{ref}` with metadata `{name, by, at}` (name from the `X-File-Name` header; who and when from the sign-in and clock) -> `{ref}` |
-| `POST /api/reports/{id}/photos/{ref}/thumb` | its preview, `image/jpeg` up to 64 KB, kept as `photo:{pack id}:{ref}:thumb` |
-| `GET /api/reports/{id}/photos/{ref}` | staff session: the reading copy ("Open full size" on a slot). `.../thumb` the preview, shown in the slot |
-| `GET /internal/photos/{id}/{ref}` | no session, `X-Internal-Key` = `PHOTO_KEY` (compared in constant time): the reading copy, for `register/pack_research.py`. No `PHOTO_KEY` set, a wrong key or anything odd: the same plain 404 |
-
-`register/pack_research.py` reads each slotted photo's reading copy from `BOARD_ORIGIN` (settings; default
-`https://board.banks-surveyors.co.uk`) when the photo has a `ref` and settings have `PHOTO_KEY` (GET only, 20 second
-timeout, the key never logged); otherwise the job folder's copy of the same name, then an old photo's thumb.
-`.github/workflows/daily.yml` and `board.yml` add `PHOTO_KEY` to `settings.env` from the repo secret of that name.
-
-Nothing deletes a saved photo: taking one out of a slot leaves its copy in KV, so a file staff still use is never
-lost. KV on the free plan holds 1 GB (about 1,500 to 2,500 reading copies) and 1,000 writes a day (each photo is
-two writes); clear old packs' photos by hand if it ever fills.
-
-One-time steps for Maxwell (not done yet):
-
-1. Make a random key, in PowerShell:
-   `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`
-2. From `desk/worker`: `npx wrangler secret put PHOTO_KEY` and paste it.
-3. GitHub: the repo's Settings > Secrets and variables > Actions > New repository secret, name `PHOTO_KEY`, the same
-   value.
-4. Deploy the desk Worker as usual (`npx wrangler deploy` from `desk/worker`). Until steps 2 and 3, photos still
-   save and show on the board; research reads only job-folder photos.
-
-Test: `node desk/worker/test.mjs` and `python tests/test_pack_photos.py`.

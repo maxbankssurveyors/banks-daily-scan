@@ -472,18 +472,6 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .pack-src { font-style: italic; }
 .pack-who { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: var(--r-round); font-size: 13px; font-weight: 700; background: var(--soft); color: var(--plum); }
 .pack-tried { margin: 0 !important; font-size: 14px; color: var(--muted); }
-.pack-from { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: var(--r-round); font-size: 13px; font-weight: 700; background: var(--ok-bg); color: var(--ok-strong); border: 1px solid var(--ok-line); }
-.pack-form { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 10px !important; font-size: 15px; color: var(--plum); }
-.pack-form .link-btn { margin: 0; min-height: 30px; font-size: 14px; display: inline; }
-.pack-form-link { flex: 1 1 100%; min-height: 40px; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 8px; font-size: 14px; background: var(--surface); color: var(--plum); }
-.pack-visit { margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface); }
-.pack-visit-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.pack-visit-lab { font-weight: 700; font-size: 16px; color: var(--plum); }
-.pack-visit textarea { width: 100%; min-height: 96px; resize: vertical; border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 10px; font-size: 16px; line-height: 1.45; background: var(--surface); color: var(--plum); }
-.pack-visit textarea:disabled { background: var(--soft); }
-.pack-saved { font-size: 14px; color: var(--muted); }
-.pack-saved.is-ok { color: var(--ok); font-weight: 700; }
-.pack-saved.is-error { color: var(--error); font-weight: 700; }
 .pack-summary { margin: 0 0 14px !important; font-size: 16px; font-weight: 700; color: var(--plum); }
 .pack-tray { border: 2px dashed var(--line-strong); border-radius: var(--r-card); padding: 14px; margin-bottom: 22px; transition: border-color var(--fast), background var(--fast); }
 .pack-tray.is-over, .pack-drop.is-over { border-color: var(--indigo); background: var(--icon-tint); }
@@ -537,11 +525,9 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .main-col .band { border-bottom: 4px solid var(--tan); }
 .main-col .hello { max-width: 960px; }
 .main-col .page { max-width: 960px; }
-/* today's board: one card under another, top to bottom in rank order, in a strip wide enough to read at a glance */
-.main-col:has(#board-view:not([hidden])) .hello, .main-col:has(#board-view:not([hidden])) .page { max-width: 1120px; }
-#board-view .cards { grid-template-columns: minmax(0, 1fr); }
-/* the all jobs table uses the whole window, so a full row fits without scrolling sideways */
-.main-col:has(#jobs-view:not([hidden]) .jobs-table) .hello, .main-col:has(#jobs-view:not([hidden]) .jobs-table) .page { max-width: none; }
+/* today's board uses the whole window: no centred strip, and the cards sit in as many columns as fit */
+.main-col:has(#board-view:not([hidden])) .hello, .main-col:has(#board-view:not([hidden])) .page { max-width: none; }
+#board-view .cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); align-items: start; }
 
 /* ---------- reports ---------- */
 .reports .rep-head { margin-bottom: 18px; }
@@ -610,19 +596,18 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .jobs-pick select { min-height: 42px; padding: 0 30px 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--surface); font-size: 15px; color: var(--plum); }
 .jobs-count { margin: 4px 0 10px; color: var(--muted); font-size: 15px; }
 .jobs-table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow); }
-.jobs-table { width: 100%; border-collapse: collapse; font-size: 15px; }
-.jobs-table td[data-col="What"] { min-width: 8em; }
-.jobs-table td .phase { white-space: normal; border-radius: 10px; line-height: 1.2; padding-block: 3px; }
+.jobs-table { width: 100%; min-width: 980px; border-collapse: collapse; font-size: 15px; }
+.jobs-table td[data-col="What"] { min-width: 220px; }
 .jobs-table th { position: sticky; top: 0; background: var(--soft); text-align: left; padding: 0; border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
-.jobs-table th button { width: 100%; min-height: 42px; padding: 0 8px; border: 0; background: none; text-align: left; font-weight: 700; font-size: 14px; color: var(--plum); }
+.jobs-table th button { width: 100%; min-height: 42px; padding: 0 12px; border: 0; background: none; text-align: left; font-weight: 700; font-size: 14px; color: var(--plum); }
 .jobs-table th[aria-sort="ascending"] button::after { content: " ▲"; font-size: 10px; color: var(--tan-dark); }
 .jobs-table th[aria-sort="descending"] button::after { content: " ▼"; font-size: 10px; color: var(--tan-dark); }
-.jobs-table td { padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.jobs-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .jobs-table tbody tr { cursor: pointer; transition: background var(--fast); }
 .jobs-table tbody tr:hover, .jobs-table tbody tr:focus-visible { background: var(--icon-tint); outline: none; }
 .jobs-table td:first-child strong { color: var(--indigo); white-space: nowrap; }
 .jobs-table td[data-col="Fee"], .jobs-table td[data-col="Deadline"] { white-space: nowrap; }
-.jobs-table td[data-col="Latest update"] { min-width: 9em; }
+.jobs-table td[data-col="Latest update"] { min-width: 240px; }
 .jobs-upd b { white-space: nowrap; color: var(--plum); }
 .jobs-upd-what { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted); font-size: 13px; }
 .jc-updates { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -688,6 +673,11 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .jc-small { font-size: 15px; }
 .jc-foot-note { margin-top: 14px !important; font-size: 13px; color: var(--muted); }
 @media (max-width: 760px) {
+  .jobs-table thead { display: none; }
+  .jobs-table, .jobs-table tbody, .jobs-table tr, .jobs-table td { display: block; min-width: 0; }
+  .jobs-table tr { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .jobs-table td { padding: 1px 0; border: 0; }
+  .jobs-table td:nth-child(n+5)::before { content: attr(data-col) ": "; color: var(--muted); font-size: 13px; }
   .jc-top { grid-template-columns: 1fr; gap: 6px; }
   .jc-ref { font-size: 34px; border-right: 0; padding: 0; }
   .jc-mid, .jc-foot { grid-template-columns: 1fr; }
@@ -705,26 +695,6 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .phase-hold { color: var(--ph-hold); background: var(--ph-hold-bg); }
 .jobs-table tbody tr td:first-child { box-shadow: inset 5px 0 0 var(--phase, transparent); }
 .jobs-table tr.is-quiet .phase { opacity: 1; }
-/* narrower screens: each job is its own card, with a full-height stripe in its colour down the left edge */
-@media (max-width: 1279px) {
-  .jobs-table-wrap { overflow: visible; background: none; border: 0; border-radius: 0; box-shadow: none; }
-  .jobs-table thead { display: none; }
-  .jobs-table { display: block; }
-  .jobs-table tbody { display: grid; gap: 10px; }
-  .jobs-table tbody tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px 16px; padding: 14px 16px 14px 18px; background: var(--surface); border: 1px solid var(--line); border-left: 6px solid var(--phase, var(--line-strong)); border-radius: var(--r-card); box-shadow: var(--shadow); }
-  .jobs-table tbody tr td { display: block; min-width: 0; padding: 0; border: 0; }
-  .jobs-table tbody tr td:first-child { box-shadow: none; align-self: center; font-size: 18px; }
-  .jobs-table td[data-col="Up to"] { grid-column: -2 / -1; justify-self: end; align-self: center; }
-  .jobs-table td[data-col="Client"], .jobs-table td[data-col="What"], .jobs-table td[data-col="Latest update"], .jobs-table td[data-col="Today"], .jobs-empty { grid-column: 1 / -1; }
-  .jobs-table td[data-col="Client"] { font-size: 17px; font-weight: 700; color: var(--plum); }
-  .jobs-table td[data-col="What"] { min-width: 0; margin-top: -6px; color: var(--muted); }
-  .jobs-table td:nth-child(n+5)::before { content: attr(data-col); display: block; margin-bottom: 1px; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-  .jobs-table td[data-col="Latest update"] { min-width: 0; padding-top: 10px; border-top: 1px solid var(--line); }
-  .jobs-table td[data-col="Today"]::before { content: none; }
-  .jobs-table td .phase { white-space: nowrap; border-radius: 999px; }
-  .jobs-table td:empty { display: none; }
-  .jobs-table tr.is-quiet { box-shadow: none; }
-}
 .phase-key { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 6px; }
 .phase-key button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 3px 10px 3px 4px; border: 1.5px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 14px; color: var(--plum); }
 .phase-key button b { font-variant-numeric: tabular-nums; }
@@ -863,7 +833,8 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .t-priority { background: var(--tan-fill); color: #fff; }
 .btn-priority { border-color: var(--tan); color: var(--tan-dark); }
 .btn-priority:hover { background: var(--note-bg); }
-.jobs-today .btn { min-height: 34px; padding: 4px 10px; white-space: normal; line-height: 1.2; text-align: center; }
+.jobs-today { white-space: nowrap; }
+.jobs-today .btn { min-height: 34px; }
 
 /* ---------- BanksSign: signed PDF saved to the job folder; client filled in from the job card ---------- */
 .ag-save { margin: 10px 0 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--ground); color: var(--plum); font-size: 14px; overflow-wrap: anywhere; }

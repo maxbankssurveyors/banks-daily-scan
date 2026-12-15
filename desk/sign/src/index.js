@@ -6,14 +6,11 @@
 //   POST /s/{id}/{position}/{mac}/sign           JSON {typed_name, read, consent, signature}: sign it
 //   POST /s/{id}/{position}/{mac}/decline        JSON {reason}: decline to sign
 //   POST /s/{id}/{position}/{mac}/viewed         JSON {}: the page's script records the first view
-//   GET  /f/{id}/{mac}                           a client form: the client answers a report pack's questions
-//   POST /f/{id}/{mac}/save                      JSON {answers: {question id: text}}: save them (again until closed)
 //   GET  /logo.svg, /fonts/*.woff2               the page's own files (desk/sign/public)
 //   anything else                                "This link is not right"
 //
 // The private link is the only check on the signer: mac = base64url(HMAC-SHA256(LINK_KEY, "{id}/{position}"))
 // cut to 32 characters. Nothing about the link is stored, and a wrong link looks the same as a missing one.
-// A client form's link is checked the same way on "form/{id}" (the desk Worker makes the form and its link).
 // This Worker has no access to the board's sign-in, SharePoint or the mailbox. It only reads and writes
 // the D1 database "banks-sign" (DB) and reads the original PDFs from KV (FILES).
 //
@@ -30,10 +27,6 @@ const MAX_REASON = 500;
 const MAX_UA = 300;
 const PNG_DATA = "data:image/png;base64,";
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const MAX_FORM_BODY = 64 * 1024;       // a client form's answers
-const MAX_ANSWER = 2000;               // one answer, in characters
-const MAX_ANSWERS = 40000;             // all of a form's answers together, as JSON
-const FORM_LINK = /^\/f\/([A-Za-z0-9-]{1,64})\/([A-Za-z0-9_-]{1,64})(\/save)?$/;
 const LINK = /^\/s\/([A-Za-z0-9-]{1,64})\/([1-9][0-9]?)\/([A-Za-z0-9_-]{1,64})(\/document\.pdf|\/sign|\/decline|\/viewed)?$/;
 const FILES = new Set(["/logo.svg", "/fonts/carlito-latin-400-normal.woff2", "/fonts/carlito-latin-700-normal.woff2"]);
 
@@ -90,8 +83,6 @@ async function handle(request, env, ctx) {
   if (FILES.has(path) && request.method === "GET" && env.ASSETS) return env.ASSETS.fetch(request);
   checkConfig(env);
 
-  const f = FORM_LINK.exec(path);
-  if (f) return clientForm(request, env, url, f);
   const m = LINK.exec(path);
   if (!m) throw notFound();
   const [, id, pos, mac, what = ""] = m;
@@ -106,7 +97,7 @@ async function handle(request, env, ctx) {
     if (origin && origin !== url.origin) throw new HttpError(403, "That came from another website, so nothing was saved.");
     const type = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
     if (type !== "application/json") throw new HttpError(415, "That could not be read.");
-    const body = await readBody(request, MAX_BODY, "That is too big to send. If you drew a signature, press Clear and draw it again.");
+    const body = await readBody(request);
     if (what === "/viewed") return viewed(request, env, id, position);
     return what === "/sign" ? sign(request, env, ctx, id, position, body) : decline(request, env, id, position, body);
   }
@@ -139,14 +130,13 @@ function json(body, status = 200) {
 }
 
 let keyCache = { raw: undefined, key: null };
-async function macOf(env, message) {
+async function linkMac(env, id, position) {
   if (keyCache.raw !== env.LINK_KEY) {
     const key = await crypto.subtle.importKey("raw", enc(env.LINK_KEY), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     keyCache = { raw: env.LINK_KEY, key };
   }
-  return toB64url(await crypto.subtle.sign("HMAC", keyCache.key, enc(message))).slice(0, MAC_LEN);
+  return toB64url(await crypto.subtle.sign("HMAC", keyCache.key, enc(`${id}/${position}`))).slice(0, MAC_LEN);
 }
-const linkMac = (env, id, position) => macOf(env, `${id}/${position}`);
 
 // Compares every character, whatever the first difference, so the time taken says nothing about the link.
 function sameString(a, b) {
@@ -155,10 +145,10 @@ function sameString(a, b) {
   return diff === 0;
 }
 
-// Reads at most `max` bytes, whatever Content-Length says (or if it is missing), then stops.
-async function readBody(request, max, tooBigText) {
-  const tooBig = () => new HttpError(413, tooBigText);
-  if (Number(request.headers.get("Content-Length")) > max) throw tooBig();
+// Reads at most MAX_BODY bytes, whatever Content-Length says (or if it is missing), then stops.
+async function readBody(request) {
+  const tooBig = () => new HttpError(413, "That is too big to send. If you drew a signature, press Clear and draw it again.");
+  if (Number(request.headers.get("Content-Length")) > MAX_BODY) throw tooBig();
   const chunks = [];
   let size = 0;
   if (request.body) {
@@ -167,7 +157,7 @@ async function readBody(request, max, tooBigText) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > max) { await reader.cancel().catch(() => {}); throw tooBig(); }
+      if (size > MAX_BODY) { await reader.cancel().catch(() => {}); throw tooBig(); }
       chunks.push(value);
     }
   }
@@ -391,123 +381,8 @@ async function decline(request, env, id, position, body) {
   return json({ ok: true });
 }
 
-// ---------------------------------------------------------------- client forms (/f/{id}/{mac})
-// A report pack's questions for the client to answer (desk Worker: POST /api/reports/{id}/form makes the row in
-// `forms`). The client may save as often as they like until staff close the form. Each save keeps when, the IP
-// address and the browser, like a signature. Answers go only to questions on the form, each up to MAX_ANSWER.
-async function clientForm(request, env, url, [, id, mac, what = ""]) {
-  if (!sameString(mac, await macOf(env, `form/${id}`))) throw notFound();
-  if (request.method === "GET" && what === "") return formPage(env, id, `/f/${id}/${mac}`);
-  if (request.method === "POST" && what === "/save") {
-    const origin = request.headers.get("Origin");
-    if (origin && origin !== url.origin) throw new HttpError(403, "That came from another website, so nothing was saved.");
-    const type = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
-    if (type !== "application/json") throw new HttpError(415, "That could not be read.");
-    const body = await readBody(request, MAX_FORM_BODY, "That is too much to send in one go. Please shorten your longest answers.");
-    return saveForm(request, env, id, body);
-  }
-  throw notFound();
-}
-
-async function loadForm(env, id) {
-  const form = await env.DB.prepare("SELECT * FROM forms WHERE id = ?").bind(id).first();
-  if (!form) throw notFound();
-  let questions, answers;
-  try { questions = JSON.parse(form.questions); } catch { questions = []; }
-  try { answers = JSON.parse(form.answers || "{}"); } catch { answers = {}; }
-  return { form, questions: Array.isArray(questions) ? questions : [], answers: answers && typeof answers === "object" ? answers : {} };
-}
-
-async function formPage(env, id, base) {
-  const data = await loadForm(env, id);
-  return htmlPage(200, data.form.report, renderForm(data, base), formClient);
-}
-
-async function saveForm(request, env, id, body) {
-  const given = body.answers;
-  if (!given || typeof given !== "object" || Array.isArray(given)) throw new HttpError(400, "That could not be read. Reload the page and try again.");
-  const { form, questions } = await loadForm(env, id);
-  const answers = {};
-  for (const q of questions) {
-    const v = given[q.id];
-    if (v === undefined || v === null) continue;
-    if (typeof v !== "string") throw new HttpError(400, "That could not be read. Reload the page and try again.");
-    const text = v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ").trim();
-    if (text.length > MAX_ANSWER) {
-      throw new HttpError(400, `Please keep each answer to ${MAX_ANSWER.toLocaleString("en-GB")} characters. "${String(q.q).slice(0, 80)}" is too long.`);
-    }
-    if (text) answers[q.id] = text;
-  }
-  const saved = JSON.stringify(answers);
-  if (saved.length > MAX_ANSWERS) throw new HttpError(400, "That is too much to send in one go. Please shorten your longest answers.");
-  const who = whoFrom(request);
-  const at = nowIso();
-  const done = await env.DB.prepare("UPDATE forms SET answers = ?, submitted_at = ?, ip = ?, user_agent = ?, country = ? "
-    + "WHERE id = ? AND status = 'open'").bind(saved, at, who.ip, who.userAgent, who.country, form.id).run();
-  if (done.meta.changes !== 1) throw new HttpError(409, `This form is closed, so it can no longer be changed. If you need to tell us something, please contact ${FIRM}.`);
-  return json({ ok: true, submitted_at: at });
-}
-
-function renderForm({ form, questions, answers }, base) {
-  const parts = [`<p class="from">${FIRM}</p>`, `<h1>${esc(form.report)}</h1>`];
-  const open = form.status === "open";
-  if (form.submitted_at) {
-    parts.push(`<section class="state s-done" role="status"><h2>Thank you, your answers are saved</h2><p>Saved on ${esc(when(form.submitted_at))}. `
-      + (open ? "You can come back to this link and change them until we close the form.</p></section>" : "</p></section>"));
-  }
-  if (!open) {
-    parts.push(`<section class="state s-stop" role="status"><h2>This form is closed</h2><p>${FIRM} has closed it, so it can no longer be changed. `
-      + "If you need to tell us something, please get in touch.</p></section>");
-    return parts.join("\n");
-  }
-  if (!form.submitted_at) {
-    parts.push(`<section class="state s-ready"><p>${form.client_name ? `For ${esc(form.client_name)}. ` : ""}Please answer what you can. Leave anything you are not sure of blank.</p></section>`);
-  }
-  parts.push(`<form id="answers" class="card" novalidate data-base="${esc(base)}">
-${questions.map((q, i) => {
-    const value = typeof answers[q.id] === "string" ? answers[q.id] : (form.submitted_at ? "" : String(q.start || ""));
-    return `<div class="q"><label class="field" for="q${i}">${i + 1}. ${esc(q.q)}</label>`
-      + (q.hint ? `<p class="hint" id="h${i}">${esc(q.hint)}</p>` : "")
-      + `<textarea id="q${i}" name="${esc(q.id)}" rows="3" maxlength="${MAX_ANSWER}"${q.hint ? ` aria-describedby="h${i}"` : ""}>${esc(value)}</textarea></div>`;
-  }).join("\n")}
-<p id="form-error" class="error" role="alert" hidden></p>
-<p id="form-saved" class="ok" role="status" hidden></p>
-<button type="submit" id="save" class="btn primary">Save my answers</button>
-<noscript><p class="error">Please turn on JavaScript in your browser to save your answers.</p></noscript>
-</form>`);
-  parts.push(`<p class="small">We keep your answers with the date and time, your internet address and browser, so we know when they came in.
-Only ${FIRM} sees them.</p>`);
-  return parts.join("\n");
-}
-
-// The form page's script, sent inline with the page's nonce. It must not use anything from this file.
-function formClient() {
-  const form = document.getElementById("answers");
-  if (!form) return;
-  const err = document.getElementById("form-error"), ok = document.getElementById("form-saved"), btn = document.getElementById("save");
-  const show = (el, text) => { el.textContent = text; el.hidden = !text; };
-  form.addEventListener("input", () => show(ok, ""));
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    show(err, ""); show(ok, "");
-    const answers = {};
-    for (const t of form.querySelectorAll("textarea")) answers[t.name] = t.value;
-    btn.disabled = true;
-    try {
-      const r = await fetch(form.dataset.base + "/save", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answers }), credentials: "omit" });
-      const out = await r.json().catch(() => ({}));
-      if (r.ok && out.ok) { location.reload(); return; }
-      show(err, out.error || "That did not go through. Try again in a minute.");
-    } catch {
-      show(err, "We could not save your answers. Check your signal and try again.");
-    }
-    btn.disabled = false;
-  });
-}
-
 // ---------------------------------------------------------------- HTML
-function htmlPage(status, title, main, script = client) {
+function htmlPage(status, title, main) {
   const nonce = toB64url(crypto.getRandomValues(new Uint8Array(18)));
   const html = `<!DOCTYPE html>
 <html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -516,7 +391,7 @@ function htmlPage(status, title, main, script = client) {
 <style nonce="${nonce}">${CSS}</style></head>
 <body><header class="band"><div class="wrap"><img class="logo" src="/logo.svg" alt="${FIRM}" width="164" height="70"></div></header>
 <main class="wrap">${main}</main>
-<script nonce="${nonce}">(${script.toString()})();</script>
+<script nonce="${nonce}">(${client.toString()})();</script>
 </body></html>`;
   return new Response(html, {
     status,
@@ -755,9 +630,4 @@ input[type=text]:focus,textarea:focus{border-color:var(--accent);outline:none}
 .decline form{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:14px 18px;color:var(--plum)}
 .decline .btn{margin-top:10px}
 .small{font-size:14px;color:var(--muted)}
-.q{margin:0 0 18px}
-.q .field{margin-top:0}
-.hint{margin:-2px 0 6px;color:var(--muted);font-size:16px}
-.q textarea{min-height:96px;resize:vertical}
-.ok{color:var(--ok);font-weight:700;margin:12px 0 0}
 `;

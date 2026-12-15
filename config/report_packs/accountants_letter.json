@@ -21,9 +21,6 @@
         {
           "from": "master",
           "key": "card.reference_numbers"
-        },
-        {
-          "from": "past_jobs"
         }
       ],
       "prefill": "client.sbi",
@@ -45,10 +42,6 @@
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "public",
-          "topic": "schemes"
         }
       ],
       "kit_ref": [
@@ -77,13 +70,7 @@
       "who": "surveyor",
       "get": [
         {
-          "from": "past_jobs"
-        },
-        {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "when": "Wales",
@@ -114,12 +101,6 @@
         {
           "from": "master",
           "key": "client.name"
-        },
-        {
-          "from": "past_jobs"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "prefill": "client.address",
@@ -139,9 +120,6 @@
         {
           "from": "master",
           "key": "client.name"
-        },
-        {
-          "from": "past_jobs"
         }
       ],
       "prefill": "client.name",
@@ -160,9 +138,6 @@
         {
           "from": "master",
           "key": "client.email"
-        },
-        {
-          "from": "past_jobs"
         }
       ],
       "prefill": "client.email",
@@ -189,17 +164,11 @@
       "who": "office",
       "get": [
         {
-          "from": "past_jobs"
-        },
-        {
           "from": "documents",
           "words": "accountant|letter"
         },
         {
           "from": "evidence"
-        },
-        {
-          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -211,9 +180,6 @@
       "q": "Which form: one sample sentence (default), requirements listed with no figure, forward RPA's own request, or a Wales hours letter?",
       "who": "surveyor",
       "get": [
-        {
-          "from": "firm"
-        },
         {
           "from": "evidence"
         }
@@ -244,11 +210,7 @@
       "id": "subject_form",
       "q": "Subject line form: Capital Grant year, Accountants Letter, FW: RPA's subject, or the job's existing subject?",
       "who": "office",
-      "get": [
-        {
-          "from": "firm"
-        }
-      ],
+      "get": [],
       "kit_ref": [
         "Subject"
       ]
@@ -273,9 +235,6 @@
         {
           "from": "documents",
           "words": "plan"
-        },
-        {
-          "from": "visit_notes"
         }
       ],
       "kit_ref": [
@@ -286,11 +245,7 @@
       "id": "rpa_four_points",
       "q": "Add RPA's full 4 points (body, source of funds, total) to the email?",
       "who": "surveyor",
-      "get": [
-        {
-          "from": "firm"
-        }
-      ],
+      "get": [],
       "kit_ref": [
         "Extra wording (RPA 4 points)"
       ]
@@ -329,11 +284,7 @@
       "id": "example_letter",
       "q": "Attach the kit's generic example letter (filled with business name, address, SBI, application number)?",
       "who": "office",
-      "get": [
-        {
-          "from": "firm"
-        }
-      ],
+      "get": [],
       "when": "forwarding RPA's request",
       "kit_ref": [
         "Example letter (form 4 attachment)"
@@ -344,9 +295,6 @@
       "q": "How will the works be paid for: savings, trading income, overdraft or loan?",
       "who": "client",
       "get": [
-        {
-          "from": "client_form"
-        },
         {
           "from": "evidence"
         }
@@ -362,17 +310,11 @@
       "who": "client",
       "get": [
         {
-          "from": "client_form"
-        },
-        {
           "from": "evidence"
         },
         {
           "from": "documents",
           "words": "accountant"
-        },
-        {
-          "from": "past_jobs"
         }
       ],
       "when": "RPA's 4 points asked for",
