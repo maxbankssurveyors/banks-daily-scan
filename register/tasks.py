@@ -682,9 +682,31 @@ def updates_by_job(timeline, ref, n=5):
     return {jr: [{"date": d, "what": w} for d, _, w in sorted(us, reverse=True)[:n]] for jr, us in out.items()}
 
 
-def job_cards(wb):
+# people outside Banks seen on a job's emails (mail_layer, output/job_contacts.csv): BanksSign's signer pick list.
+# Only those with a known part in the job (client, solicitor, council, utility...); automated senders never.
+PEOPLE_NOISE = re.compile(r"no-?reply|donotreply|do-not-reply|notification|newsletter|mailer|marketing|receipt|orders?@|news@", re.I)
+
+
+def people_by_job(path=None, n=12):
+    """-> {job ref: [{name, email, role}]}, newest first, at most n a job. Nothing when the file is missing."""
+    path = Path(path) if path else ROOT / "output" / "job_contacts.csv"
+    if not path.exists(): return {}
+    out, seen = {}, set()
+    rows_ = sorted(csv.DictReader(open(path, encoding="utf-8", newline="")), key=lambda c: c.get("last_seen") or "", reverse=True)
+    for c in rows_:
+        jr, e, role = (c.get("job_ref") or "").strip().upper(), (c.get("email") or "").strip().lower(), (c.get("role") or "").strip()
+        if not jr or not e or role in ("", "other") or (jr, e) in seen or PEOPLE_NOISE.search(e): continue
+        if len(out.get(jr, [])) >= n: continue
+        seen.add((jr, e))
+        out.setdefault(jr, []).append({"name": (c.get("name") or "").strip()[:120], "email": e[:200], "role": role.rstrip("?")[:60]})
+    return out
+
+
+def job_cards(wb, people=None):
     """The master -> ({ref: card}, [short rows]) for every job on the Jobs tab: the Job cards row (as on the job's
-    PDF), with the job's status, stage, owner and fee from Jobs and the client's contact details from Clients."""
+    PDF), with the job's status, stage, owner and fee from Jobs, the client's contact details from Clients and the
+    people seen on the job's emails (people_by_job)."""
+    people = people_by_job() if people is None else people
     cards_tab = {ref(c.get("Job ref")): c for c in rows(wb, "Job cards")}
     clients = {_txt(c.get("Client ref")): c for c in rows(wb, "Clients")}
     updates = updates_by_job(rows(wb, "Timeline"), ref)
@@ -711,6 +733,7 @@ def job_cards(wb):
             "folder": _txt(cl.get("SharePoint folder")),
             "pdf": _txt(c.get("Card PDF")),
         })
+        if people.get(jr): card["people"] = people[jr]
         ups = updates.get(jr, [])
         if ups: card.update({"Updates": ups, "Updated": ups[0]["date"], "Latest update": ups[0]["what"]})
         cards[jr] = card

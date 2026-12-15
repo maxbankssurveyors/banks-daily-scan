@@ -793,6 +793,9 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .ag-cell { display: grid; gap: 2px; min-width: 0; }
 .ag-cell .ag-label { font-weight: 400; color: var(--muted); }
 .ag-row-tools { display: flex; gap: 4px; }
+/* the "who" pick list (people on the job) on its own line above name, role and email */
+.ag-row.has-who .ag-pos { grid-row: span 2; align-self: start; margin: 26px 0 0; }
+.ag-cell-who { grid-column: 2 / -1; }
 .ag-iconbtn { width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--plum); font-size: 17px; font-weight: 700; transition: background var(--fast); }
 .ag-iconbtn:hover:not(:disabled) { background: var(--soft); }
 .ag-iconbtn:disabled { opacity: .35; cursor: default; }

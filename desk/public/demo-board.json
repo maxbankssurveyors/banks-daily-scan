@@ -1476,6 +1476,11 @@
    "Reference numbers": "SBI 106 523 977\nTitle LA 884213",
    "Card updated": "2026-12-07",
    "Confidence": "high",
+   "people": [
+    {"name": "Sam Ashworth", "email": "sam.ashworth@example.com", "role": "solicitor"},
+    {"name": "Planning team", "email": "planning@example.org", "role": "council (Wyre)"},
+    {"name": "", "email": "ecology@example.net", "role": "ecologist"}
+   ],
    "client_contact": {
     "Phone": "01995 000 111",
     "Email": "bleasdale@example.com",

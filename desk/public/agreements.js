@@ -690,6 +690,18 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
   const pickBox = el("div", "ag-pick"); pickBox.hidden = true; pickBox.setAttribute("role", "group"); pickBox.setAttribute("aria-label", "Pick the job");
   let fillSeq = 0;
   const firstEmail = (v) => (String(v || "").match(/[^\s@;,<>]+@[^\s@;,<>]+\.[^\s@;,<>]+/) || [""])[0];
+  // everyone on this job who could sign: the client (job card), then people seen on its emails (card.people)
+  const jobPeople = () => {
+    const c = cardNow || {}, out = [], seen = new Set();
+    const put = (name, email, role) => {
+      email = firstEmail(email).toLowerCase();
+      if (!email || seen.has(email)) return;
+      seen.add(email); out.push({ name: String(name || "").trim().slice(0, 120), email: email.slice(0, 200), role });
+    };
+    if (c.Client) put(c.Client, c.client_contact?.Email, "Client");
+    for (const p of Array.isArray(c.people) ? c.people : []) put(p.name, p.email, String(p.role || "").replace(/^./, (x) => x.toUpperCase()));
+    return out;
+  };
   const unfill = () => { const r = rows[0]; if (r?.auto) { Object.assign(r, { name: "", email: "", auto: false }); drawRows(); } };
   const showPick = (mine) => {
     pickBox.replaceChildren(el("span", "ag-label", `Kept as ${mine[0]["Job ref"].replace(/-\d+$/, "")}, the whole client (as for terms of business), so it saves in the client folder. Or pick one job:`), ...mine.map((j) => {
@@ -713,7 +725,7 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
     }
     const card = jobRef && store.job ? await store.job(jobRef) : null;
     if (seq !== fillSeq) return;
-    cardNow = card; cardRef = jobRef; tplPrefill();
+    cardNow = card; cardRef = jobRef; tplPrefill(); drawRows();   // the "who" pick list follows the job
     if (!card?.Client) { unfill(); return; }
     const r = rows[0];
     if (!r || rows.some((x, i) => i > 0 && x.auto) || (!r.auto && (r.name.trim() || r.email.trim()))) return;   // the person's own
@@ -997,6 +1009,28 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
         };
         w.append(l, inp); return w;
       };
+      // pick someone on this job (the client, then people seen on its emails), or type someone else
+      const ppl = jobPeople();
+      if (ppl.length) {
+        const id = `ag-${formKey}-who-${i}`;
+        const w = el("div", "ag-cell ag-cell-who");
+        const l = el("label", "ag-label", `Signer ${i + 1}: who`); l.htmlFor = id;
+        const sel = el("select"); sel.id = id;
+        const own = el("option", null, "Someone else: type below"); own.value = "";
+        sel.append(own, ...ppl.map((p, k) => {
+          const o = el("option", null, [p.name || p.email, p.role, p.name ? p.email : ""].filter(Boolean).join(" · ")); o.value = String(k);
+          return o;
+        }));
+        const at = ppl.findIndex((p) => p.email && p.email === r.email.trim().toLowerCase());
+        sel.value = at < 0 ? "" : String(at);
+        sel.onchange = () => {
+          const p = ppl[Number(sel.value)];
+          if (p) Object.assign(r, { name: p.name || r.name, email: p.email, auto: false });
+          else Object.assign(r, { name: "", email: "", auto: false });
+          drawRows(p && !p.name ? `name-${i}` : `who-${i}`);
+        };
+        w.append(l, sel); li.append(w); li.classList.add("has-who");
+      }
       li.append(
         field("name", `Signer ${i + 1}: name`, { type: "text", required: true, maxLength: 120, autocomplete: "off" }),
         field("role", "Role (optional)", { type: "text", maxLength: 60, placeholder: i === 0 ? "For example: Landlord" : "", autocomplete: "off" }),
@@ -1018,6 +1052,7 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
     }));
     add.hidden = rows.length >= MAX_SIGNERS;
     if (focus?.startsWith("name-")) document.getElementById(`ag-${formKey}-name-${focus.slice(5)}`)?.focus();
+    else if (focus?.startsWith("who-")) document.getElementById(`ag-${formKey}-who-${focus.slice(4)}`)?.focus();
     else if (focus) ol.querySelector(`[data-key="${focus}"]`)?.focus();
   };
   add.onclick = () => { if (rows.length < MAX_SIGNERS) { rows.push({ name: "", role: "", email: "" }); drawRows(`name-${rows.length - 1}`); } };
