@@ -80,7 +80,7 @@ class FakeScan:
         docs_seen.append(list(extra)); return [{"name": "Agreement.pdf", "id": "1"}]
 RealScan, PR.Scan = PR.Scan, FakeScan
 PR.read_docs = lambda files, token_fn, drive, log, **k: [{"name": f["name"], "modified": "", "text": "t"} for f in files]
-PR.site_for = lambda p, client, cache, log: {"located": {"lat": 1}, "facts": [], "failed": [
+PR.site_for = lambda p, client, cache, log, ev=None: {"located": {"lat": 1}, "facts": [], "failed": [
     {"topic": "Flood risk (rivers and sea)", "reason": "service down"}, {"topic": "Coal mining risk", "reason": "unavailable"}]}
 def new_pack(jr="C2-1"):
     return {"id": f"{jr}|demo", "job_ref": jr, "type": "demo", "report": "Demo", "stage": "s", "questions": [
@@ -89,7 +89,7 @@ def new_pack(jr="C2-1"):
         {"id": "flood", "q": "Flood zone", "who": "office", "get": [{"from": "public", "topic": "flood"}]},
         {"id": "keys", "q": "Who holds the keys?", "who": "client", "get": []},
         {"id": "fee", "q": "Fee for the work", "who": "surveyor", "judgement": True}]}
-rows2 = lambda wb, tab: {"Jobs": [{"Job ref": "C2-1", "Client ref": "K2"}], "Clients": [{"Client ref": "K2", "Postcode": "AB1 2CD"}]}.get(tab, [])
+rows2 = lambda wb, tab: {"Jobs": [{"Job ref": "C2-1", "Client ref": "K2"}], "Clients": [{"Client ref": "K2", "Postcode": "AB1 2CD", "Company": "Example Farms Ltd"}]}.get(tab, [])
 calls.clear()
 np = {"C2-1|demo": new_pack()}
 cur = PR.research(np, {}, None, rows2, ref, {}, log=lambda *_: None, ask=lambda payload, cfg, log: calls.append(payload) or {"answers": [
@@ -129,6 +129,70 @@ check("documents words 'notice' pick 'Section 8 notice.pdf' though DOC_WORDS for
       "Section 8 notice.pdf" not in plain and "Section 8 notice.pdf" in wide and "Tenancy agreement.pdf" in wide)
 sc.files["C5-1"] = [{"name": f"Notice {i}.pdf", "id": str(i), "modified": f"2026-11-{i + 10:02d}"} for i in range(10)]
 check("up to 8 documents when the pack names its own words", len(sc.key_docs("C5-1", "fetf_claim_pack", extra=["notice"])) == 8)
+
+# new sources: firm answers, site visit notes, earlier jobs, GOV.UK scheme pages
+import types  # noqa: E402
+fake_ps = types.ModuleType("register.pack_sources")
+fake_ps.firm_answers = lambda kit: {"route": {"answer": "By email", "source": "Firm standard: playbook"}, "fee2": {"answer": "£500"}}
+fake_ps.past_jobs = lambda cref, ref_, jobs_, existing, this_type=None: [{"ref": "C2-0", "answers": {"SBI": "123"}}] if cref == "K2" else []
+fake_ps.past_jobs_text = lambda lst: "Earlier job C2-0: SBI 123"
+sys.modules["register.pack_sources"] = fake_ps
+import register  # noqa: E402
+register.pack_sources = fake_ps
+fake_sp = types.ModuleType("agents.facts.scheme_pages")
+fake_sp.scheme_text = lambda kit: {"pages": [{"title": "SFI rules", "url": "u", "text": "rates"}], "failed": []}
+fake_sp.companies = lambda name: {"facts": [], "failed": [{"topic": "companies", "reason": "no Companies House key set"}]}
+sys.modules["agents.facts.scheme_pages"] = fake_sp
+def src_pack(jr="C2-1"):
+    p = new_pack(jr)
+    p["questions"] += [
+        {"id": "route", "q": "How is it sent?", "who": "office", "get": [{"from": "firm"}]},
+        {"id": "fee2", "q": "Fee", "who": "surveyor", "judgement": True, "get": [{"from": "firm"}]},
+        {"id": "sbi", "q": "SBI", "who": "client", "get": [{"from": "past_jobs"}]},
+        {"id": "seen", "q": "Buildings on site", "who": "surveyor", "get": [{"from": "visit_notes"}]},
+        {"id": "rate", "q": "Payment rate", "who": "office", "get": [{"from": "public", "topic": "schemes"}]},
+        {"id": "co", "q": "Company number", "who": "client", "get": [{"from": "public", "topic": "companies"}]},
+        {"id": "form", "q": "Herd size", "who": "client", "get": [{"from": "client_form"}]}]
+    return p
+calls.clear()
+sp_ = {"C2-1|demo": src_pack()}
+item_notes = {"_report|C2-1|demo": {"Notes": json.dumps({"visit_notes": "Two steel portal sheds, 1990s."})}}
+cur = PR.research(sp_, item_notes, None, rows2, ref, {}, log=lambda *_: None, ask=lambda payload, cfg, log: calls.append(payload) or {"answers": [
+    {"id": "route", "answer": "By post", "sure": True}]})
+qq = {q["id"]: q for q in sp_["C2-1|demo"]["questions"]}
+ev = calls[0]["evidence"]
+check("firm answer filled with its source", qq["route"]["answer"] == "By email" and qq["route"]["source"].startswith("Firm standard"))
+check("firm answer never fills a judgement question", "answer" not in qq["fee2"])
+check("firm and client_form questions are not sent to Claude",
+      [x["id"] for x in calls[0]["pack"]["questions"]] == ["agr", "flood", "sbi", "seen", "rate", "co"])
+check("site visit notes reach research", ev.get("visit_notes") == "Two steel portal sheds, 1990s.")
+check("earlier jobs reach research", ev.get("earlier_jobs") == "Earlier job C2-0: SBI 123")
+check("GOV.UK scheme pages reach research", ev.get("scheme_pages", [{}])[0].get("title") == "SFI rules")
+tr = sp_["C2-1|demo"]["research"]["tried"]
+check("tried records visit notes, earlier jobs, schemes read and companies failed",
+      tr["visit_notes"] is True and tr["past_jobs"] == 1 and "schemes" in tr["public"]["read"]
+      and tr["public"]["failed"]["companies"] == "no Companies House key set")
+check("visit notes change the fingerprint",
+      PR.fingerprint(src_pack(), {"hash": "h"}, "a") != PR.fingerprint(src_pack(), {"hash": "h"}, "b"))
+check("a pack whose only public topic is schemes does not look up the site", not PR.needs_site(
+    {"type": "sfi_advice_letter", "questions": [{"id": "x", "get": [{"from": "public", "topic": "schemes"}]}]}))
+
+# the site is found from the job's documents, not the client's home
+home = {"Postcode": "PR1 1AA"}
+docs_ev = {"documents": [{"text": "Site location plan. Land at Example Springs, Exampleton TR1 1AA. Applicant: 1 Example Cottages PR1 1AA"}]}
+check("site postcode from the documents beats the client's home", PR.site_postcode({"job": "Example Springs"}, home, docs_ev) == ("TR1 1AA", "the job's documents and emails"))
+check("no other postcode: the client's address is used and says so", PR.site_postcode({"job": "x"}, home, {"documents": [{"text": "Dear Sir, PR1 1AA"}]}) == ("PR1 1AA", "the client's address on the master"))
+check("a postcode in the job's name wins", PR.site_postcode({"job": "Barn at LA2 9PA"}, home, docs_ev)[0] == "LA2 9PA")
+check("a postcode mentioned once in passing is not enough", PR.site_postcode({"job": "x"}, home, {"events": [{"t": "copy to the agent, BB7 1AA"}]})[0] == "PR1 1AA")
+check("research note is for staff, kept apart from the hint", (lambda pk: PR.apply(pk, {"answers": [{"id": "tenure", "answer": "Freehold", "sure": True, "note": "master differs"}]})["questions"][2].get("note") == "master differs" and "master differs" not in str(pk["questions"][2].get("hint")))(pack()))
+check("an answer with a non-string id is ignored, not a crash", PR.apply(pack(), {"answers": [{"id": ["x"], "answer": "y"}]}) is not None)
+
+check("letterhead and RPA postcodes are not the site", PR.site_postcode({"job": "x"}, home, {"documents": [
+    {"text": "Rural Payments Agency, PO Box 352, Worksop S80 9FG. Dear client, 1 Example Cottages PR1 1AA"},
+    {"text": "Banks Chartered Surveyors, 1 High Street BB7 2EU. Our ref C1-1."}]})[0] == "PR1 1AA")
+
+check("a consultant's title block after a map legend is not the site", PR.site_postcode({"job": "x"}, {"Postcode": "WN1 1AA"}, {"documents": [
+    {"name": "RP4 plan.pdf", "text": "Key: Site Access Route  A Person Example AgriConsulting Ltd Field Farm Exampleton SY1 1AA"}]*3})[0] == "WN1 1AA")
 
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

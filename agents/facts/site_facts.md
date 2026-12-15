@@ -15,16 +15,18 @@ b = site_facts(postcode="ZZ9 9ZZ")                     # or address=..., lat=...
 python -m agents.facts.site_facts --postcode "ZZ9 9ZZ"
 python -m agents.facts.site_facts --lat 53.9 --lon -2.6 --timeout 150
 python -m agents.facts.site_facts --polygon "352000,432000;352050,432000;352050,432040"   # BNG or lat,lon pairs
-  options: --only flood|coal|prow|road_class|road_distance|mod|register|article4 (repeatable)  --cache DIR  --out FILE
+  options: --only flood|coal|prow|road_class|road_distance|mod|register|article4|designations|land|
+           surface_water|parcels|amenities|epc|population|neighbours|aerodromes|radon|moorland|council|cs_targeting
+           (repeatable; designations onwards are in site_layers.py)  --cache DIR  --out FILE
 ```
 
 Inputs: `postcode`, `address`, `lat`/`lon`, `polygon` (list of `(lat, lon)` or BNG `(e, n)` pairs, or a `"a,b;c,d;..."` string), `timeout_s` (overall deadline, default 90), and `cache` (the OS Open Roads cache folder for `road_class`). The exit code is 0 when the site was located and 2 when it was not.
 
 ## What runs
 
-1. **Locate.** A polygon or a lat/lon point is used as given (confidence high). Otherwise `locate_site.locate()` uses the address and postcode. A postcode centroid or a weak address match is marked as **approximate**.
+1. **Locate.** A polygon or a lat/lon point is used as given (confidence high). Otherwise `locate_site.locate()` uses the address and postcode. A postcode centroid or a weak address match is marked as **approximate**. When `locate` finds nothing, the site falls back to the road named in the address (if OpenStreetMap has it) or the centre of the postcode district (if the full postcode is unknown). `located.sure` is false for every approximate location.
 2. **Local authority.** This comes from `locate_site` admin areas, or from `postcode_at.reverse()` when a point is given.
-3. **Readers in parallel.** Each reader runs in its own daemon thread under one deadline:
+3. **Readers in parallel.** Each reader runs in its own daemon thread with its own time limit (30 s; 40 s for the council register; 60 s for the two EA flood checks), inside the overall deadline. A reader past its limit goes to `failed` and the rest are kept. The site_layers readers are listed in `site_layers.py`.
    - `surface_water.check_site`: flood zone and surface water risk. It reads the polygon, or a 50 m circle round the point (100 m when approximate).
    - `coal.lookup`
    - `prow.lookup`
@@ -52,7 +54,7 @@ Inputs: `postcode`, `address`, `lat`/`lon`, `polygon` (list of `(lat, lon)` or B
 
 ## Timing
 
-The readers run in parallel, so the slowest one sets the total time. In a live run on 14 Dec 2026, `road_distance` took about 105 s on its own because the Overpass query is slow. With the default deadline of 90 s it timed out. Use `timeout_s=150` when distances matter.
+The readers run in parallel, and each has its own limit, so a run takes about a minute at most. In a live run on 14 Dec 2026, `road_distance` took about 105 s on its own because the Overpass query is slow; it now fails at 30 s with "timed out after 30 s (its own limit)" and the other facts are kept.
 
 ## Tests
 

@@ -22,6 +22,10 @@
 #                  kept in D1 mail_tokens so BanksSign can email signers from the sender's own mailbox
 #                  (desk/sign/README.md, "Emailing signers"). Made the same way as SESSION_KEY. Changing it means
 #                  everyone must press "Connect your Outlook" again. Without it, signers are not emailed.
+#   PHOTO_KEY      at least 32 random characters: the overnight research (GitHub Actions) sends it as X-Internal-Key
+#                  to read report-pack photos from GET /internal/photos/{pack id}/{ref}. The same value is the GitHub
+#                  repo secret PHOTO_KEY. Made the same way as SESSION_KEY. Without it, /internal/photos is 404 and the
+#                  research reads only the job folder's photos.
 #
 # In Entra (App registrations > the app > Authentication), add the Web redirect URI
 #   https://board.banks-surveyors.co.uk/auth/callback
@@ -54,6 +58,7 @@ SIGN_ORIGIN = "https://sign.banks-surveyors.co.uk"
 # (desk/sign/schema.sql), the PDFs in KV. Both are on the free plan, created 14 Dec 2026
 # (D1 "banks-sign", KV "banks-sign-files").
 # Without LINK_KEY, /api/agreements answers 503 "E-signing is not set up yet" and the rest of the board works.
+# The same KV also keeps report-pack photos ("photo:{pack id}:{ref}", reading copies up to 2 MB, and their previews).
 [[d1_databases]]
 binding = "DB"
 database_name = "banks-sign"

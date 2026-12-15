@@ -126,6 +126,10 @@ def build_pack(tpl, jr, job, client, card, visit=""):
             if v:
                 item["answer"] = v[:2000]
                 item["source"] = SOURCE[key[0]]
+                if q.get("site"):            # the report is often about land or a property away from the client's home
+                    item["answer"] = f"[check] {v[:2000]}"
+                    item["source"] += (": the job's name, so check the full address" if key[0] == "job"
+                                       else ": the client's address, so check the site is not elsewhere")
         qs.append(item)
     pack = {
         "id": f"{jr}|{tpl['type']}", "job_ref": jr, "type": tpl["type"], "report": tpl.get("report", tpl["type"]),

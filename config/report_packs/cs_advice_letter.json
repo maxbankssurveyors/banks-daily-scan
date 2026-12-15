@@ -13,6 +13,12 @@
         {
           "from": "master",
           "key": "client.address"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "prefill": "client.address",
@@ -24,7 +30,14 @@
       "id": "address_check",
       "q": "Please confirm your postal address for letters. Has it changed since you first wrote to us?",
       "who": "client",
-      "get": [],
+      "get": [
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "past_jobs"
+        }
+      ],
       "when": "address only from early correspondence",
       "kit_ref": [
         "Client name(s), postal address"
@@ -41,6 +54,9 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "visit_notes"
         }
       ],
       "prefill": "job.owner",
@@ -60,6 +76,9 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "prefill": "job.service",
@@ -72,7 +91,11 @@
       "id": "letter_date",
       "q": "Letter date",
       "who": "surveyor",
-      "get": [],
+      "get": [
+        {
+          "from": "firm"
+        }
+      ],
       "kit_ref": [
         "Letter date"
       ]
@@ -81,7 +104,12 @@
       "id": "offer_status",
       "q": "Capital Grants offer status at the letter date and published opening month, with source",
       "who": "surveyor",
-      "get": [],
+      "get": [
+        {
+          "from": "public",
+          "topic": "schemes"
+        }
+      ],
       "kit_ref": [
         "Offer status and published opening month at the letter date"
       ]
@@ -90,7 +118,12 @@
       "id": "opening_month",
       "q": "Month to print for the offer opening (suggested: the published month)",
       "who": "surveyor",
-      "get": [],
+      "get": [
+        {
+          "from": "public",
+          "topic": "schemes"
+        }
+      ],
       "kit_ref": [
         "Offer status and published opening month at the letter date"
       ]
@@ -108,7 +141,12 @@
       "id": "item_rates",
       "q": "For each item: code, short title, GOV.UK rate and unit at the letter date, needs CSF support, on the during-construction photo list, and where it can be used",
       "who": "office",
-      "get": [],
+      "get": [
+        {
+          "from": "public",
+          "topic": "schemes"
+        }
+      ],
       "kit_ref": [
         "Items needing CSF support",
         "Photo stages per chosen item (during-construction list)",
@@ -131,7 +169,11 @@
       "id": "scoring",
       "q": "Keep the sentence on the competitive internal scoring system? No current guide states a scoring method",
       "who": "surveyor",
-      "get": [],
+      "get": [
+        {
+          "from": "firm"
+        }
+      ],
       "kit_ref": [
         "Selection method sentence"
       ]
@@ -156,6 +198,9 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "kit_ref": [
@@ -175,7 +220,11 @@
       "id": "table_form",
       "q": "Items table: plain rates, or with the GOV.UK total-length sentences?",
       "who": "surveyor",
-      "get": [],
+      "get": [
+        {
+          "from": "firm"
+        }
+      ],
       "kit_ref": [
         "Items table form"
       ]
@@ -184,7 +233,12 @@
       "id": "item_conditions",
       "q": "Items with conditions (targeted area, linked item, both sides, hardstanding): does the holding qualify, or remove the item?",
       "who": "surveyor",
-      "get": [],
+      "get": [
+        {
+          "from": "public",
+          "topic": "cs_targeting"
+        }
+      ],
       "when": "item has conditions",
       "kit_ref": [
         "Points to note (item conditions the surveyor keeps)",
@@ -215,11 +269,17 @@
       "who": "client",
       "get": [
         {
+          "from": "past_jobs"
+        },
+        {
           "from": "evidence"
         },
         {
           "from": "documents",
           "words": "application"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -232,11 +292,20 @@
       "who": "client",
       "get": [
         {
+          "from": "client_form"
+        },
+        {
           "from": "master",
           "key": "client.tenure"
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
+          "from": "visit_notes"
         }
       ],
       "prefill": "client.tenure",
@@ -250,7 +319,13 @@
       "who": "client",
       "get": [
         {
+          "from": "past_jobs"
+        },
+        {
           "from": "evidence"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -263,7 +338,13 @@
       "who": "client",
       "get": [
         {
+          "from": "client_form"
+        },
+        {
           "from": "evidence"
+        },
+        {
+          "from": "visit_notes"
         }
       ],
       "kit_ref": [
@@ -274,7 +355,14 @@
       "id": "both_sides",
       "q": "For walls or hedges on a boundary, do you control both sides?",
       "who": "client",
-      "get": [],
+      "get": [
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "visit_notes"
+        }
+      ],
       "when": "boundary wall or hedge item",
       "kit_ref": [
         "Item conditions (targeted area, linked action/item, both-sides control, hardstanding, planning, season); body only in the late-2026 Points to note"

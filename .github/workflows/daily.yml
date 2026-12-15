@@ -75,6 +75,7 @@ jobs:
           SETTINGS_ENV: ${{ secrets.SETTINGS_ENV }}
           CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           XERO_ENV: ${{ secrets.XERO_ENV }}
+          PHOTO_KEY: ${{ secrets.PHOTO_KEY }}
           AI_CARDS: ${{ inputs.ai_cards || 0 }}
         run: |
           if [ -z "$SETTINGS_ENV" ]; then echo "The SETTINGS_ENV secret is missing (Settings > Secrets and variables > Actions)"; exit 1; fi
@@ -98,6 +99,13 @@ jobs:
             RT="$(grep '^XERO_REFRESH_TOKEN=' xero.env | cut -d= -f2-)"
             if [ -n "$RT" ]; then echo "::add-mask::$RT"; fi
             cat xero.env >> settings.env; rm -f xero.env
+          fi
+          # The board's photo key (desk/README.md, "Report-pack photos"): research reads the pack photos saved on the
+          # board with it. A later line wins, so this replaces any PHOTO_KEY inside SETTINGS_ENV. Never printed.
+          if [ -n "$PHOTO_KEY" ]; then
+            PK="$(printf '%s' "$PHOTO_KEY" | tr -d '[:space:]')"
+            echo "::add-mask::$PK"
+            printf 'PHOTO_KEY=%s\n' "$PK" >> settings.env
           fi
 
       - name: Check Claude sign-in (fails fast if the token is wrong)

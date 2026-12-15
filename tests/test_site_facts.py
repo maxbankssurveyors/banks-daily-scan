@@ -1,6 +1,7 @@
 """Tests for agents.facts.site_facts. Invented places and replies only; every reader is monkeypatched, no network.
 Run from the emailsync folder: python tests/test_site_facts.py"""
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -98,7 +99,9 @@ ALL_OK = {(SF.LS, "locate"): lambda **k: located(),
           (SF.MOD, "lookup"): lambda lat, lon, **k: MODR,
           (SF.CR, "search"): lambda key, q, **k: REG,
           (SF.CR, "planning_data_fallback"): lambda lat, lon, **k: A4,
-          (SF.PA, "reverse"): boom}
+          (SF.PA, "reverse"): boom,
+          (SF.SL, "_fetch"): boom,                                  # site_layers readers: offline, own cache
+          (SF.SL, "CACHE"): Path(tempfile.mkdtemp(prefix="site_facts_test_"))}
 
 
 def topics(b):
@@ -135,6 +138,8 @@ check("straight-line station estimate is low", t["Distance to nearest railway st
 check("MOD not determined, nearby airstrip named", "Testfield Airstrip" in t["MOD and aerodrome safeguarding"]["text"]
       and "Not determined" in t["MOD and aerodrome safeguarding"]["text"])
 check("article 4 not found is a low fact", t["Article 4 direction"]["confidence"] == "low")
+check("site_layers readers offline go to failed, never raise",
+      any(f["topic"] == "Planning designations" and "invented outage" in f["reason"] for f in b["failed"]))
 
 # --- 2. precise point: no approximate note, admin from postcode_at reverse ------------------------------------------
 rev = {"status": "ok", "source": "postcodes.io", "url": "https://example.invalid/rev", "retrieved": "2026-12-01",
@@ -169,7 +174,8 @@ check("other readers still answered", "Public rights of way" in topics(b))
 
 # --- 4. location failure ---------------------------------------------------------------------------------------------
 with Fake({(SF.LS, "locate"): lambda **k: {"status": "not_found", "errors": [{"step": "postcode",
-                                                                               "reason": "postcode not found"}]}}):
+                                                                               "reason": "postcode not found"}]},
+           (SF, "_outcode_point"): lambda pc: None}):
     b = SF.site_facts(postcode="ZZ9 9ZZ", timeout_s=5)
 check("not located: located None, failed says why",
       b["located"] is None and "postcode not found" in b["failed"][0]["reason"] and not b["facts"])
@@ -191,6 +197,57 @@ with Fake(ALL_OK), contextlib.redirect_stdout(buf):
     code = SF.main(["--postcode", "ZZ9 9ZZ", "--timeout", "5"])
 out = json.loads(buf.getvalue() or "{}")
 check("CLI prints the bundle as JSON", code == 0 and out.get("located") and out.get("facts"))
+
+# --- 7. each reader has its own time limit; the run returns what finished --------------------------------------------
+def very_slow(*a, **k):
+    time.sleep(3)
+    return RDIST
+
+
+over = dict(ALL_OK)
+over[(SF.RD, "lookup")] = very_slow
+over[(SF.SL, "time")] = type("NoWait", (), {"sleep": staticmethod(lambda s: None)})   # no Overpass back-off wait
+saved = dict(SF.READER_TIMEOUTS)
+SF.READER_TIMEOUTS["road_distance"] = 0.5
+try:
+    with Fake(over):
+        t0 = time.monotonic()
+        b = SF.site_facts(postcode="ZZ9 9ZZ", timeout_s=20)
+        took = time.monotonic() - t0
+finally:
+    SF.READER_TIMEOUTS.clear()
+    SF.READER_TIMEOUTS.update(saved)
+fl = {f["topic"]: f["reason"] for f in b["failed"]}
+check("slow reader gives up at its own limit, not the overall deadline", took < 2.5)
+check("its topics say it hit its own limit", "its own limit" in fl.get("Distance to nearest towns", ""))
+check("the other readers' facts are kept", "Flood risk (rivers and sea)" in topics(b) and "Coal mining risk" in topics(b))
+check("every reader has a limit of 20 to 60 s", all(20 <= SF.reader_timeout(n) <= 60 for n in SF.READERS))
+check("road distance and MOD fail fast (30 s)", SF.reader_timeout("road_distance") == SF.reader_timeout("mod") == 30)
+
+# --- 8. not found by address: road point, else postcode district centre (never sure) -------------------------------
+road_only = {"status": "not_found", "errors": [{"step": "address_geocode", "reason": "OSM has the road only"}],
+             "candidates": [{"method": "address_geocode", "lat": 53.91, "lon": -2.71, "easting": 344900,
+                             "northing": 441100, "road_only": True}]}
+with Fake(ALL_OK | {(SF.LS, "locate"): lambda **k: road_only, (SF.PA, "reverse"): lambda *a, **k: rev}):
+    b = SF.site_facts(address="Nowhere Lane, Testtown", timeout_s=5)
+check("road-level address: located on the road, approximate, not sure",
+      b["located"] and b["located"]["approximate"] and b["located"]["sure"] is False
+      and "road named in the address" in b["located"]["how"] and abs(b["located"]["lat"] - 53.91) < 1e-6)
+check("road point facts carry the approximate note", all("approximate" in f["text"] for f in b["facts"]))
+seen = {}
+with Fake(ALL_OK | {(SF.LS, "locate"): lambda **k: {"status": "not_found", "errors": [], "candidates": []},
+                    (SF, "_outcode_point"): lambda pc: seen.setdefault("pc", pc) and (53.95, -2.75, "ZZ9"),
+                    (SF.PA, "reverse"): lambda *a, **k: rev}):
+    b = SF.site_facts(address="Invented Farm, Nowhere Lane, ZZ9 9ZZ", timeout_s=5)
+check("unknown postcode: postcode district centre, not sure",
+      b["located"] and b["located"]["sure"] is False and "postcode district" in b["located"]["how"]
+      and seen.get("pc") == "ZZ9 9ZZ")
+with Fake(ALL_OK):
+    b = SF.site_facts(postcode="ZZ9 9ZZ", timeout_s=5)
+check("a postcode centroid is reported as not sure", b["located"]["sure"] is False)
+with Fake(ALL_OK | {(SF.LS, "locate"): lambda **k: located("uprn", "high")}):
+    b = SF.site_facts(postcode="ZZ9 9ZZ", timeout_s=5)
+check("a UPRN match is sure", b["located"]["sure"] is True)
 
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

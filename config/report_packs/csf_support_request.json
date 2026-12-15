@@ -17,6 +17,12 @@
         {
           "from": "documents",
           "words": "csf|application"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "prefill": "client.name",
@@ -43,6 +49,12 @@
         {
           "from": "documents",
           "words": "csf|application"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "prefill": "client.address",
@@ -65,6 +77,12 @@
         {
           "from": "documents",
           "words": "csf"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "prefill": "client.phone",
@@ -87,6 +105,12 @@
         {
           "from": "documents",
           "words": "csf"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "prefill": "client.email",
@@ -109,6 +133,12 @@
         {
           "from": "master",
           "key": "client.name"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -130,6 +160,12 @@
         {
           "from": "documents",
           "words": "application|csf"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "prefill": "client.sbi",
@@ -143,6 +179,9 @@
       "who": "client",
       "get": [
         {
+          "from": "client_form"
+        },
+        {
           "from": "master",
           "key": "client.land_area"
         },
@@ -152,6 +191,9 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "when": "repeat request: the earlier CSF form's wording unless you give a new figure",
@@ -166,6 +208,9 @@
       "who": "client",
       "get": [
         {
+          "from": "client_form"
+        },
+        {
           "from": "master",
           "key": "client.enterprise"
         },
@@ -175,6 +220,12 @@
         {
           "from": "documents",
           "words": "csf|application"
+        },
+        {
+          "from": "visit_notes"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "prefill": "client.enterprise",
@@ -188,6 +239,9 @@
       "who": "client",
       "get": [
         {
+          "from": "client_form"
+        },
+        {
           "from": "master",
           "key": "client.livestock"
         },
@@ -197,6 +251,9 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "visit_notes"
         }
       ],
       "when": "farm has livestock",
@@ -211,11 +268,17 @@
       "who": "office",
       "get": [
         {
+          "from": "past_jobs"
+        },
+        {
           "from": "evidence"
         },
         {
           "from": "documents",
           "words": "csf|catchment"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -246,6 +309,10 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "public",
+          "topic": "schemes"
         }
       ],
       "kit_ref": [
@@ -256,7 +323,11 @@
       "id": "form_date",
       "q": "Form date",
       "who": "office",
-      "get": [],
+      "get": [
+        {
+          "from": "firm"
+        }
+      ],
       "kit_ref": [
         "Form date"
       ]
@@ -272,6 +343,9 @@
         {
           "from": "documents",
           "words": "application|plan|csf"
+        },
+        {
+          "from": "visit_notes"
         }
       ],
       "when": "answering an RPA letter: only the items it names",
@@ -285,8 +359,14 @@
       "who": "surveyor",
       "get": [
         {
+          "from": "visit_notes"
+        },
+        {
           "from": "documents",
           "words": "csf"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "when": "items have codes; repeat request: the earlier form's line",
@@ -327,7 +407,11 @@
       "id": "further_info",
       "q": "Anything for Further information (map, quantities, parcels, RPA deadline)? Default blank",
       "who": "surveyor",
-      "get": [],
+      "get": [
+        {
+          "from": "firm"
+        }
+      ],
       "kit_ref": [
         "Further information"
       ]

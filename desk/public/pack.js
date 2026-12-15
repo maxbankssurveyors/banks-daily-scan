@@ -8,8 +8,15 @@
 //                  planned packs also carry, per question: status (found | check | ask), who (office | surveyor | client),
 //                  judgement (surveyor to decide), tried ([why each source gave nothing], on asks); and
 //                  plan: {at, found, check, ask: {office, surveyor, client}, done}. Old packs have only group.
-// task.pack_state: { answers: {qid: {answer, ticked, na}}, photos: {slotId: photo|{na, reason}}, tray: [photo] }
-//                  what the team has done. photo = {key, name, thumb, taken, lat, lng, dir, warn: [..]}
+// task.pack_state: { answers: {qid: {answer, ticked, na, from?, at?}}, photos: {slotId: photo|{na, reason}}, tray: [photo],
+//                    visit_notes: "..." }
+//                  what the team has done. photo = {key, name, thumb, ref, taken, lat, lng, dir, warn: [..]}
+//                  ref: the reading copy (longest side 2000 px) saved on the board (POST /api/reports/{id}/photos), which
+//                  the overnight research and the drafter read; thumb: a 200 px preview, kept in this page (and the demo)
+//                  only, as live packs show the saved preview (GET .../photos/{ref}/thumb). Old photos have a thumb, no ref.
+//                  from "client form": the client typed it on the client form (the Worker merges it in, unticked)
+// task.client_form: {status, created_by, created_at, submitted_at, closed_at, questions, answered} or null: the
+//                  newest client form (a private link staff copy and send; POST /api/reports/{id}/form)
 
 // The three blocks of the Questions tab. Planned packs say who answers; old packs keep their old office wording.
 const BLOCKS = [
@@ -111,17 +118,35 @@ const metres = (a, b) => {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
   return 2 * 6371000 * Math.asin(Math.sqrt(h));
 };
-async function thumbOf(file) {
+// A reading copy (longest side 2000 px, JPEG 0.82, smaller if it would pass COPY_BYTES) to save on the board, and a
+// 200 px preview (JPEG 0.7) as a data URL for this page and as a JPEG to save with it.
+const COPY_BYTES = 1_450_000;   // under the research's 1.5 MB per photo, and the Worker's 2 MB
+async function copiesOf(file) {
   try {
     const img = await createImageBitmap(file);
-    const k = Math.min(1, 360 / Math.max(img.width, img.height));
-    const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.72);
-  } catch { return null; }   // HEIC and the like: no preview in this browser, the file still counts
+    const draw = (edge) => {
+      const k = Math.min(1, edge / Math.max(img.width, img.height));
+      const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      return c;
+    };
+    const blob = (c, q) => new Promise((done) => c.toBlob(done, "image/jpeg", q));
+    let copy = null;
+    const big = draw(2000);
+    for (const [c, q] of [[big, 0.82], [big, 0.7], [draw(1600), 0.7], [draw(1200), 0.7]]) {
+      const b = await blob(c, q);
+      if (b && b.size <= COPY_BYTES) { copy = b; break; }
+    }
+    const small = draw(200);
+    const out = { copy, thumb: small.toDataURL("image/jpeg", 0.7), thumbJpeg: await blob(small, 0.7) };
+    img.close?.();
+    return out;
+  } catch { return {}; }   // HEIC and the like: no preview in this browser, the file still counts
 }
-async function photoFrom(file, visit) {
-  const [x, thumb] = await Promise.all([readExif(file), thumbOf(file)]);
+const photoKey = (file) => `${file.name}|${file.size}|${file.lastModified}`;
+// upload(copy, thumbJpeg, name) -> ref saves the reading copy on the board (live only; the demo keeps the preview)
+async function photoFrom(file, visit, upload = null) {
+  const [x, c] = await Promise.all([readExif(file), copiesOf(file)]);
   const warn = [];
   if (!x.taken) warn.push("No date in the photo, so we can't tell it's from the visit.");
   else if (visit?.date && x.taken !== visit.date) warn.push(`Taken ${fmtDay(x.taken)}, but the visit was ${fmtDay(visit.date)}.`);
@@ -130,15 +155,26 @@ async function photoFrom(file, visit) {
     const m = metres(x, visit);
     if (m > (visit.radius_m || 500)) warn.push(`Taken ${m < 2000 ? Math.round(m) + " m" : (m / 1000).toFixed(1) + " km"} from the site.`);
   }
-  return { key: `${file.name}|${file.size}|${file.lastModified}`, name: file.name, thumb, ...x, warn };
+  const p = { key: photoKey(file), name: file.name, thumb: c.thumb || null, ...x, warn };
+  if (upload) {
+    if (!c.copy) warn.push("This browser could not open the picture, so it was not saved. Save it as a JPEG and add it again.");
+    else {
+      try { const ref = await upload(c.copy, c.thumbJpeg, file.name); if (ref) p.ref = ref; } catch { /* said below */ }
+      if (!p.ref) warn.push("The photo was not saved on the board, so the drafter cannot read it. Add it again.");
+    }
+  }
+  return p;
 }
 
 // ---------------- rendering ----------------
 let picked = null;   // a tray photo chosen by click or keyboard, waiting to be placed in a slot
+let uncopied = null; // {id, link}: a client form link the browser would not copy, shown in a box to copy by hand
 
-export function renderPack(t, root, save, toast, me = "") {
+// save() saves the pack (and may answer a promise of true/false once saved); actions.clientForm(t, action) makes,
+// reuses ("open") or closes ("close") the client form -> {form, link}
+export function renderPack(t, root, save, toast, me = "", actions = {}) {
   if (!spec(t)) { root.hidden = true; root.replaceChildren(); return; }
-  const again = () => renderPack(t, root, save, toast, me);
+  const again = () => renderPack(t, root, save, toast, me, actions);
   root.hidden = false;
   const s = packState(t);
   const tab = root.dataset.tab || "questions";
@@ -151,7 +187,7 @@ export function renderPack(t, root, save, toast, me = "") {
   const bar = el("div", "pack-bars");
   bar.append(progressMeter("Questions", pr.qDone, pr.qAll, pr.qAgent), progressMeter("Photos", pr.pDone, pr.pAll));
   head.append(h, bar);
-  root.append(head, draftBar(t, pr, save, again, toast, me));
+  root.append(head, draftBar(t, pr, save, again, toast, me), visitNotes(t, save));
 
   const tabs = el("div", "pack-tabs"); tabs.setAttribute("role", "tablist");
   for (const [k, label, n] of [["questions", "Questions", `${pr.qDone}/${pr.qAll}`], ["photos", "Photos", `${pr.pDone}/${pr.pAll}`]]) {
@@ -165,8 +201,37 @@ export function renderPack(t, root, save, toast, me = "") {
   // once drafting is asked for, the pack is locked so the draft matches what was sent
   const body = el("fieldset", "pack-body"); body.disabled = !!s.draft;
   if (s.draft) body.classList.add("is-locked");
-  body.append(tab === "questions" ? questions(t, redraw, save, toast) : photos(t, redraw, toast));
+  body.append(tab === "questions" ? questions(t, redraw, save, toast, again, actions) : photos(t, redraw, toast, actions));
   root.append(body);
+}
+
+// ---------------- the surveyor's site visit notes: typed or dictated, read by the agent overnight ----------------
+export const MAX_VISIT_NOTES = 20000;
+function visitNotes(t, save) {
+  const s = packState(t);
+  const box = el("section", "pack-visit");
+  const head = el("div", "pack-visit-head");
+  const lab = el("label", "pack-visit-lab", "Site visit notes"); lab.htmlFor = "pack-visit-notes";
+  const status = el("span", "pack-saved"); status.setAttribute("aria-live", "polite");
+  head.append(lab, status);
+  const help = el("p", "pack-help", "Type or dictate (use the microphone on your phone keyboard) what you saw and were told on site. The agent reads these overnight and fills in what it can.");
+  help.id = "pack-visit-help";
+  const ta = el("textarea"); ta.id = "pack-visit-notes"; ta.rows = 4; ta.maxLength = MAX_VISIT_NOTES;
+  ta.value = s.visit_notes || ""; ta.disabled = !!s.draft; ta.setAttribute("aria-describedby", "pack-visit-help");
+  ta.placeholder = "For example: barn in good order, roof replaced 2019. Owner says used for lambing until 2021.";
+  const grow = () => { ta.style.height = "auto"; ta.style.height = `${Math.min(ta.scrollHeight + ta.offsetHeight - ta.clientHeight, 480)}px`; };
+  requestAnimationFrame(grow);
+  ta.oninput = () => {
+    s.visit_notes = ta.value; grow();
+    status.textContent = "Saving…"; status.className = "pack-saved";
+    Promise.resolve(save()).then((ok) => {
+      if (s.visit_notes !== ta.value) return;   // still typing: the next save says
+      status.textContent = ok === false ? "Not saved" : "Saved";
+      status.className = "pack-saved" + (ok === false ? " is-error" : " is-ok");
+    });
+  };
+  box.append(head, help, ta);
+  return box;
 }
 
 // ---------------- the Draft report button: manual, only when everything is in ----------------
@@ -226,7 +291,7 @@ export function progressMeter(label, done, all, agent = 0, tag = "div") {
   return m;
 }
 
-function questions(t, redraw, save, toast) {
+function questions(t, redraw, save, toast, again, actions = {}) {
   const wrap = el("div", "pack-q");
   const all = spec(t).questions, isPlanned = planned(all);
   if (isPlanned) wrap.append(el("p", "pack-summary", planSummary(t)));
@@ -247,8 +312,13 @@ function questions(t, redraw, save, toast) {
         catch { toast("Couldn't copy. Select the questions and copy them by hand."); }
       };
       head.append(copy);
+      if (actions.clientForm) head.append(formButton(t, toast, again, actions));
     }
     sec.append(head, el("p", "pack-help", help));
+    if (g === "client") {
+      const line = formLine(t, toast, again, actions);
+      if (line) sec.append(line);
+    }
     const list = el("ol", "pack-list");
     for (const q of qs) list.append(questionRow(t, q, redraw, save));
     sec.append(list);
@@ -257,9 +327,67 @@ function questions(t, redraw, save, toast) {
   return wrap;
 }
 
+// ---------------- the client form: a private link the client opens to answer the client questions ----------------
+const dayOf = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+// "Client form: sent 12 Dec 2026 by Jessica, answered 14 Dec 2026", or null when there is no form
+export function formSummary(f) {
+  if (!f) return null;
+  const parts = [`Client form: sent ${dayOf(f.created_at)} by ${f.created_by || "someone"}`];
+  parts.push(f.submitted_at ? `answered ${dayOf(f.submitted_at)}` : "not answered yet");
+  if (f.status === "closed") parts.push(`closed${f.closed_at ? ` ${dayOf(f.closed_at)}` : ""}`);
+  return parts.join(", ");
+}
+
+function formButton(t, toast, again, actions) {
+  const b = el("button", "btn btn-small", "Copy client form link"); b.type = "button";
+  b.disabled = !!packState(t).draft;
+  b.title = "A private page where the client answers these questions themselves. Nothing is emailed.";
+  b.onclick = async () => {
+    b.disabled = true;
+    try {
+      const { form, link } = await actions.clientForm(t, "open");
+      if (form) t.client_form = form;
+      try { await navigator.clipboard.writeText(link); uncopied = null; toast("Link copied: send it to the client yourself"); }
+      catch { uncopied = { id: t.id, link }; toast("Couldn't copy. Copy the link from the box below."); }
+      again();
+    } catch (err) { toast(err.message || "The client form could not be made. Try again."); b.disabled = false; }
+  };
+  return b;
+}
+
+function formLine(t, toast, again, actions) {
+  const f = t.client_form, text = formSummary(f);
+  if (!text && !(uncopied && uncopied.id === t.id)) return null;
+  const p = el("p", "pack-form");
+  if (text) p.append(el("span", null, `${text}.`));
+  if (f && f.status === "open" && actions.clientForm) {
+    const close = el("button", "link-btn", "Close the form"); close.type = "button";
+    close.title = "The client can no longer change their answers. Answers already in stay.";
+    close.onclick = async () => {
+      if (!confirm("Close the client form? The client will no longer be able to change their answers.")) return;
+      try { const { form } = await actions.clientForm(t, "close"); t.client_form = form || { ...f, status: "closed" }; toast("Client form closed."); again(); }
+      catch (err) { toast(err.message || "The client form could not be closed. Try again."); }
+    };
+    p.append(" ", close);
+  }
+  if (uncopied && uncopied.id === t.id) {
+    const box = el("input", "pack-form-link"); box.type = "text"; box.readOnly = true; box.value = uncopied.link;
+    box.setAttribute("aria-label", "The client form link: copy it and send it to the client yourself");
+    box.onfocus = () => box.select();
+    p.append(box);
+  }
+  return p;
+}
+
 function questionRow(t, q, redraw, save) {
   const s = packState(t), a = answerOf(t, q);
-  const set = (patch) => { s.answers[q.id] = { ...answerOf(t, q), ...patch }; };
+  // where an answer came from stays with it while the words are unchanged (a tick keeps "From the client form")
+  const set = (patch) => {
+    const was = s.answers[q.id], next = { ...answerOf(t, q), ...patch };
+    if (was?.from && next.answer === was.answer) { next.from = was.from; if (was.at) next.at = was.at; }
+    s.answers[q.id] = next;
+  };
   const li = el("li", "pack-row" + (a.na ? " is-na" : a.ticked && a.answer.trim() ? " is-done" : ""));
   const box = el("input"); box.type = "checkbox"; box.checked = a.ticked; box.disabled = a.na;
   box.id = `pq-${q.id}`; box.setAttribute("aria-label", `Confirm: ${q.q}`);
@@ -275,11 +403,17 @@ function questionRow(t, q, redraw, save) {
   const meta = el("div", "pack-row-meta");
   if (q.judgement) meta.append(el("span", "pack-who", "Surveyor to decide"));
   else if (q.who === "surveyor" && q.status === "ask") meta.append(el("span", "pack-who", "Surveyor"));
-  if (q.source) meta.append(el("span", "pack-src", `Source: ${q.source}`));
+  if (s.answers[q.id]?.from === "client form" && s.answers[q.id].answer === a.answer) {
+    const tag = el("span", "pack-from", "From the client form");
+    if (s.answers[q.id].at) tag.title = `The client answered on ${dayOf(s.answers[q.id].at)}`;
+    meta.append(tag);
+  } else if (q.source) meta.append(el("span", "pack-src", `Source: ${q.source}`));
   const na = el("button", "link-btn", a.na ? "Needed after all" : "Not applicable"); na.type = "button";
   na.onclick = () => { set({ na: !a.na, ticked: false }); redraw(); };
   meta.append(na);
   body.append(meta);
+  // the agent's research note is for staff only (the client form never gets it); older packs had it in the hint
+  if (typeof q.note === "string" && q.note.trim()) body.append(el("p", "pack-tried pack-note", `Agent note: ${q.note.trim()}`));
   // what the agent tried before asking a person
   if (q.status === "ask" && q.tried?.length) body.append(el("p", "pack-tried", `Tried: ${q.tried.join("; ")}`));
   box.onchange = () => {
@@ -291,8 +425,10 @@ function questionRow(t, q, redraw, save) {
   return li;
 }
 
-function photos(t, redraw, toast) {
+// actions.uploadPhoto(t, copy, thumbJpeg, name) -> ref and actions.photoUrl(t, ref, thumb) -> address (live only)
+function photos(t, redraw, toast, actions = {}) {
   const s = packState(t), visit = spec(t).visit || {};
+  const upload = actions.uploadPhoto ? (copy, small, name) => actions.uploadPhoto(t, copy, small, name) : null;
   const wrap = el("div", "pack-p");
   const intro = el("p", "pack-help");
   intro.textContent = `Drop all the visit photos in the tray, then drag each one into its slot, or drop a photo straight onto a slot. ${visit.date ? `The visit was on ${fmtDay(visit.date)}. ` : ""}Each photo's date and place are checked against the visit.`;
@@ -304,8 +440,14 @@ function photos(t, redraw, toast) {
   const add = async (files) => {
     const imgs = [...files].filter((f) => f.type.startsWith("image/") || /\.(heic|heif|jpe?g|png)$/i.test(f.name));
     if (!imgs.length) return;
-    toast(`Reading ${imgs.length} ${imgs.length === 1 ? "photo" : "photos"}…`);
-    for (const f of imgs) { const p = await photoFrom(f, visit); if (!s.tray.some((x) => x.key === p.key)) s.tray.push(p); }
+    toast(`${upload ? "Reading and saving" : "Reading"} ${imgs.length} ${imgs.length === 1 ? "photo" : "photos"}…`);
+    for (const f of imgs) {
+      // already in the tray: not read or saved again, unless saving it on the board failed last time
+      const had = s.tray.find((x) => x.key === photoKey(f));
+      if (had && (had.ref || !upload)) continue;
+      const p = await photoFrom(f, visit, upload);
+      s.tray = s.tray.filter((x) => x !== had).concat(p);
+    }
     redraw();
   };
   trayIn.onchange = () => add(trayIn.files);
@@ -320,7 +462,7 @@ function photos(t, redraw, toast) {
       const li = el("li");
       const b = el("button", "pack-thumb" + (picked === p.key ? " is-picked" : "")); b.type = "button"; b.draggable = true;
       b.setAttribute("aria-pressed", picked === p.key); b.setAttribute("aria-label", `${p.name}. Choose, then choose a slot to place it.`);
-      b.append(img(p));
+      b.append(img(p, t, actions));
       if (p.warn.length) b.append(el("span", "pack-warn-dot", "!"));
       b.title = [p.name, ...p.warn].join("\n");
       b.onclick = () => { picked = picked === p.key ? null : p.key; redraw(); };
@@ -338,22 +480,22 @@ function photos(t, redraw, toast) {
     const sec = el("section", "pack-group");
     sec.append(el("h4", null, area));
     const grid = el("ul", "pack-slots");
-    for (const slot of spec(t).photos.filter((p) => p.area === area)) grid.append(slotItem(t, slot, redraw));
+    for (const slot of spec(t).photos.filter((p) => p.area === area)) grid.append(slotItem(t, slot, redraw, upload, actions));
     sec.append(grid); wrap.append(sec);
   }
   return wrap;
 }
 
-function slotItem(t, slot, redraw) {
+function slotItem(t, slot, redraw, upload, actions) {
   const s = packState(t), have = s.photos[slot.id];
   const li = el("li", "pack-slot" + (have?.na ? " is-na" : have?.warn?.length ? " has-warn" : have ? " is-done" : ""));
   const fileIn = el("input"); fileIn.type = "file"; fileIn.accept = "image/*"; fileIn.setAttribute("capture", "environment"); fileIn.hidden = true;
   const place = (p) => { if (s.photos[slot.id] && !s.photos[slot.id].na) s.tray.push(s.photos[slot.id]); s.photos[slot.id] = p; s.tray = s.tray.filter((x) => x.key !== p.key); picked = null; redraw(); };
-  fileIn.onchange = async () => { if (fileIn.files[0]) place(await photoFrom(fileIn.files[0], spec(t).visit)); };
+  fileIn.onchange = async () => { if (fileIn.files[0]) place(await photoFrom(fileIn.files[0], spec(t).visit, upload)); };
 
   const drop = el("button", "pack-drop"); drop.type = "button";
   if (have && !have.na) {
-    drop.append(img(have));
+    drop.append(img(have, t, actions));
     drop.setAttribute("aria-label", `${slot.shot}: ${have.name}. Choose to replace it.`);
   } else {
     drop.append(el("span", "pack-drop-hint", have?.na ? "Can't get" : picked ? "Place the chosen photo here" : "Drop a photo, or choose"));
@@ -368,7 +510,7 @@ function slotItem(t, slot, redraw) {
     const p = key && s.tray.find((x) => x.key === key);
     if (p) return place(p);
     const f = [...e.dataTransfer.files][0];
-    if (f) place(await photoFrom(f, spec(t).visit));
+    if (f) place(await photoFrom(f, spec(t).visit, upload));
   });
 
   const body = el("div", "pack-slot-body");
@@ -382,8 +524,13 @@ function slotItem(t, slot, redraw) {
   const acts = el("div", "pack-slot-acts");
   if (have) {
     const undo = el("button", "link-btn", have.na ? "We can get it after all" : "Take it out"); undo.type = "button";
+    // taking a photo out leaves its saved copy on the board (nothing there is deleted)
     undo.onclick = () => { if (!have.na) s.tray.push(have); delete s.photos[slot.id]; redraw(); };
     acts.append(undo);
+    if (have.ref && actions.photoUrl) {
+      const full = el("a", "link-btn", "Open full size"); full.href = actions.photoUrl(t, have.ref); full.target = "_blank"; full.rel = "noopener";
+      acts.append(full);
+    }
   } else {
     const cant = el("button", "link-btn", "Can't get this"); cant.type = "button";
     cant.onclick = () => {
@@ -397,9 +544,14 @@ function slotItem(t, slot, redraw) {
   return li;
 }
 
-function img(p) {
-  if (!p.thumb) return el("span", "pack-noprev", p.name.split(".").pop().toUpperCase());
-  const i = el("img"); i.src = p.thumb; i.alt = ""; i.loading = "lazy"; return i;
+// the preview: this page's own, else the one saved on the board (or the reading copy if the preview was not saved)
+function img(p, t, actions = {}) {
+  const saved = !p.thumb && p.ref && actions.photoUrl;
+  if (!p.thumb && !saved) return el("span", "pack-noprev", p.name.split(".").pop().toUpperCase());
+  const i = el("img"); i.alt = ""; i.loading = "lazy";
+  if (saved) { i.src = actions.photoUrl(t, p.ref, true); i.onerror = () => { i.onerror = null; i.src = actions.photoUrl(t, p.ref); }; }
+  else i.src = p.thumb;
+  return i;
 }
 const compass = (d) => ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][Math.round(((d % 360) + 360) % 360 / 45) % 8];
 

@@ -24,6 +24,7 @@ import argparse
 import datetime as dt
 import json
 import queue
+import re
 import sys
 import threading
 import time
@@ -36,6 +37,7 @@ from agents.facts import postcode_at as PA
 from agents.facts import prow as PROW
 from agents.facts import road_class as RC
 from agents.facts import road_distance as RD
+from agents.facts import site_layers as SL
 from agents.facts import surface_water as SW
 
 RANK = {"low": 0, "medium": 1, "high": 2}
@@ -45,10 +47,16 @@ HOW = {"point_given": "point given", "document_en": "easting/northing in a docum
        "document_ngr": "grid reference in a document", "uprn": "UPRN (OS Open UPRN)",
        "document_latlon": "lat/lon in a document", "rpa_parcel": "RPA parcel ID (a field in the holding)",
        "address_geocode": "address geocode (OpenStreetMap Nominatim)",
-       "postcode_centroid": "postcode centroid (approximate)"}
+       "postcode_centroid": "postcode centroid (approximate)",
+       "road_point": "the road named in the address (approximate: the property was not found)",
+       "outcode_centroid": "postcode district centroid (very approximate: the full postcode was not found)"}
 POINT_RADIUS_M = 50.0          # flood check radius round a precise point
 APPROX_RADIUS_M = 100.0        # ... round a centroid or weak match
 PRECISE_GRANULARITY = {"high"}  # locate confidences treated as the real site
+READER_TIMEOUT_S = 30.0         # each reader gets this long, so one slow source never holds up the rest
+READER_TIMEOUTS = {"register": 40.0,   # the council register opens several pages politely, one a second
+                   "flood": 60.0, "surface_water": 60.0}   # the EA flood checks are mandatory and take 30 to 40 s
+OUTCODES = "https://api.postcodes.io/outcodes/"
 
 
 def today():
@@ -86,7 +94,7 @@ def _pairs(polygon):
 def _site(postcode=None, address=None, lat=None, lon=None, polygon=None):
     """-> dict with lat, lon, e, n, how, confidence, approx, geom_bng, geom_wgs, sw_site, admin, postcode.
     Raises only for bad input; network failures come back as (None, reason)."""
-    s = {"admin": None, "postcode": postcode}
+    s = {"admin": None, "postcode": postcode, "address": address}
     if polygon:
         pts = _pairs(polygon)
         if len(pts) < 3:
@@ -111,12 +119,16 @@ def _site(postcode=None, address=None, lat=None, lon=None, polygon=None):
         res = LS.locate(address=address, postcode=postcode, polygon=False)
         if res.get("status") != "found":
             why = "; ".join(f"{x.get('step')}: {x.get('reason')}" for x in res.get("errors", [])) or res.get("status")
-            return None, why
+            res = _fallback_point(res, postcode or LS.find_postcode(address or ""))
+            if res is None:
+                return None, why
+            s["locate_failed"] = why
         p = res["point"]
         s.update(lat=p["lat"], lon=p["lon"], e=p.get("easting"), n=p.get("northing"),
                  how=HOW.get(res["method"], res["method"]), confidence=res["confidence"] or "low",
                  approx=res["confidence"] not in PRECISE_GRANULARITY, method=res["method"],
                  locate_warnings=res.get("warnings", []))
+        s["sure"] = not s["approx"]
         if s["e"] is None:
             s["e"], s["n"] = RC.wgs84_to_bng(s["lat"], s["lon"])
         adm = (res.get("admin") or {}).get("value")
@@ -133,6 +145,39 @@ def _site(postcode=None, address=None, lat=None, lon=None, polygon=None):
     if s["approx"]:
         s["sw_site"]["approx_m"] = APPROX_RADIUS_M
     return s, None
+
+
+def _outcode_point(postcode):
+    """postcodes.io outcode centroid for a postcode it does not know -> (lat, lon, outcode) or None."""
+    import requests
+    out = re.sub(r"\s+", "", postcode or "").upper()[:-3]
+    if not re.fullmatch(r"[A-Z]{1,2}\d[A-Z\d]?", out):
+        return None
+    try:
+        r = requests.get(OUTCODES + out, timeout=15, headers={"User-Agent": "banks-job-board"})
+        res = r.json().get("result") if r.status_code == 200 else None
+    except Exception:  # noqa: BLE001
+        return None
+    if not res or res.get("latitude") is None:
+        return None
+    return res["latitude"], res["longitude"], out
+
+
+def _fallback_point(res, postcode):
+    """When locate finds nothing sure: the road named in the address if OSM had it, else the postcode district
+    centroid. Always approximate (sure is False) -> a locate-shaped dict, or None."""
+    road = next((c for c in res.get("candidates") or [] if c.get("road_only")), None)
+    if road:
+        return {"status": "found", "method": "road_point", "confidence": "low", "admin": None,
+                "point": {"lat": road["lat"], "lon": road["lon"], "easting": road.get("easting"),
+                          "northing": road.get("northing")},
+                "warnings": ["The property was not found; the road named in the address is used instead."]}
+    oc = _outcode_point(postcode) if postcode else None
+    if oc:
+        return {"status": "found", "method": "outcode_centroid", "confidence": "low", "admin": None,
+                "point": {"lat": oc[0], "lon": oc[1]},
+                "warnings": [f"Postcode {postcode} was not found; the centre of {oc[2]} is used instead."]}
+    return None
 
 
 # ------------------------------------------------------------------------------------------------ fact builders
@@ -467,6 +512,7 @@ READERS = {  # name -> (fn, topics it covers, fine-scale?)
     "register": (_r_register, ["Planning history (council register)"], False),
     "article4": (_r_article4, ["Article 4 direction"], True),
 }
+READERS.update(SL.READERS)  # designations, land, surface_water, parcels, amenities, epc
 
 
 def _run(fn, args, out_q, name):
@@ -476,24 +522,34 @@ def _run(fn, args, out_q, name):
         out_q.put((name, None, f"{type(e).__name__}: {str(e)[:200]}"))
 
 
-def _parallel(jobs, deadline):
-    """jobs: {name: (fn, args)}. One daemon thread each (a stuck reader never blocks exit).
+def _parallel(jobs, deadline, timeouts=None):
+    """jobs: {name: (fn, args)}. One daemon thread each (a stuck reader never blocks exit). timeouts: optional
+    {name: seconds}, each job's own limit inside the overall deadline; a job past it is given up and the rest go on.
     -> ({name: result}, {name: error}, [names timed out])."""
     q = queue.Queue()
+    t0 = time.monotonic()
+    ends = {n: min(deadline, t0 + (timeouts or {}).get(n, 1e9)) for n in jobs}
     for name, (fn, args) in jobs.items():
         threading.Thread(target=_run, args=(fn, args, q, name), daemon=True, name=f"site_facts:{name}").start()
     done, errs = {}, {}
     while len(done) + len(errs) < len(jobs):
-        left = deadline - time.monotonic()
+        waiting = [ends[n] for n in jobs if n not in done and n not in errs]
+        left = max(waiting) - time.monotonic()
         if left <= 0:
             break
         try:
             name, res, err = q.get(timeout=left)
         except queue.Empty:
             break
+        if time.monotonic() > ends[name] + 0.05:
+            continue                                     # it finished, but after its own time was up
         (errs.__setitem__(name, err) if err else done.__setitem__(name, res))
     late = [n for n in jobs if n not in done and n not in errs]
     return done, errs, late
+
+
+def reader_timeout(name):
+    return READER_TIMEOUTS.get(name, READER_TIMEOUT_S)
 
 
 # ------------------------------------------------------------------------------------------------ main entry
@@ -521,6 +577,8 @@ def site_facts(postcode=None, address=None, lat=None, lon=None, polygon=None, ti
                          "confidence": s["confidence"], "approximate": s["approx"]}
     if s.get("locate_warnings"):
         bundle["located"]["warnings"] = s["locate_warnings"]
+    if "sure" in s:
+        bundle["located"]["sure"] = s["sure"]
 
     # admin areas first (quick): prow and the register need the district
     d2, e2, l2 = _parallel({"admin": (facts_admin, (s,))}, min(deadline, time.monotonic() + 20))
@@ -528,7 +586,9 @@ def site_facts(postcode=None, address=None, lat=None, lon=None, polygon=None, ti
                                                       "reason": e2.get("admin") or "timed out"}])
 
     names = [n for n in READERS if readers is None or n in readers]
-    done, errs, late = _parallel({n: (READERS[n][0], (s, cache)) for n in names}, deadline)
+    budget = deadline - time.monotonic()
+    done, errs, late = _parallel({n: (READERS[n][0], (s, cache)) for n in names}, deadline,
+                                 {n: reader_timeout(n) for n in names})
     results = [("admin", adm_facts, adm_failed, False)]
     for n in names:
         fn, topics, fine = READERS[n]
@@ -536,7 +596,8 @@ def site_facts(postcode=None, address=None, lat=None, lon=None, polygon=None, ti
             f, fl = done[n]
             results.append((n, f, fl, fine))
         else:
-            reason = errs.get(n) or f"timed out after {timeout_s:g} s"
+            reason = errs.get(n) or (f"timed out after {reader_timeout(n):g} s (its own limit)"
+                                     if reader_timeout(n) < budget else f"timed out after {timeout_s:g} s")
             results.append((n, [], [{"topic": t, "reason": reason} for t in topics], fine))
 
     for n, facts, failed, fine in results:

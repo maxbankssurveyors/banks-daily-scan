@@ -5,7 +5,11 @@ You get, as JSON:
 - `evidence`: the job's digest. `facts` come from the master spreadsheet; `people` are who is involved; `events` are dated evidence with IDs (F file, E email, D unsent draft, M Monday.com, N note, I invoice, P planning tracker, X deadline found in an email, A text of an email attachment); `human` is what staff typed.
 - `evidence.found_in_documents`: what the daily scan already read out of the job's documents (grant agreement numbers, items, dates; facts found in letters and forms, with the file; letter openings).
 - `evidence.documents`: the text of the job's key documents (offer and agreement letters, title, advice letters, plans), clipped. Cite them by file name, for example "Agreement offer letter (file: SFI Offer.pdf)".
-- `site`: facts about the site from public records (flood, rights of way, coal, roads, planning history and so on), each with its source. It may be empty.
+- `site`: facts from public records about the place in `site.looked_up` (the postcode used and where it came from). If it came from "the client's address on the master" and the documents show the report is about a different site, do not use those facts: say so in `note` for the site question. Otherwise: facts about the site from public records (flood and surface water risk, designations such as listed buildings, conservation areas, National Landscapes and SSSIs, land grade and habitats, land parcels, nearby amenities, EPC, rights of way, coal, roads, planning history and so on), each with its source. It may be empty. A record that says the site is NOT in a designation is an answer: say so.
+- `evidence.visit_notes`: what the surveyor typed or dictated at the site visit. Cite it as "Site visit notes". It is first-hand: trust it over older emails for what is on site.
+- `evidence.earlier_jobs`: the same client's other jobs and the answers staff ticked on their report packs (SBI, CPH, holding size, business details and so on). Cite as "Earlier job C123-4". Facts that can change (stock numbers, crops, agreements) are `sure` false unless recent.
+- `evidence.scheme_pages`: GOV.UK guidance pages for the scheme (rules, rates, deadlines), each with its title and URL. Cite as "GOV.UK: <title>". Quote rates and rules exactly.
+- `evidence.companies_house`: the client's Companies House record, if the client is a company. Cite as "Companies House".
 
 Answer every question you can from that material only. Rules:
 1. Use only what is in the material. Never guess, never use general knowledge about the place, never invent a figure.

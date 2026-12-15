@@ -370,5 +370,70 @@ const A = seed();
 // the page's script is client() sent as text: the build must not add __name(...) calls to it (see wrangler.toml)
 check("wrangler.toml keeps keep_names = false", /^keep_names = false$/m.test(readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8")));
 
+// ---------------------------------------------------------------- client forms (/f/{id}/{mac})
+{
+  const fmac = (id, key = KEY) => createHmac("sha256", key).update(`form/${id}`).digest("base64url").slice(0, 32);
+  const flink = (id) => `/f/${id}/${fmac(id)}`;
+  let fn = 0;
+  const seedForm = ({ status = "open", questions = [
+    { id: "cafe", q: "How many seats will the café have?", hint: "Inside and outside", start: "" },
+    { id: "hours", q: "Opening hours you want", hint: "", start: "9 to 5 <b>daily</b>" },
+  ], answers = null, submitted = null } = {}) => {
+    const id = `10000000-0000-4000-8000-${String(++fn).padStart(12, "0")}`;
+    db.prepare("INSERT INTO forms (id, pack_id, job_ref, report, client_name, questions, answers, status, created_by, created_at, submitted_at) "
+      + "VALUES (?, 'C150-4|planning_statement', 'C150-4', 'Planning Statement', 'Bleasdale Farm Foods', ?, ?, ?, 'Luke', ?, ?)")
+      .run(id, JSON.stringify(questions), answers && JSON.stringify(answers), status, day(-1), submitted);
+    return id;
+  };
+  const form = (id) => db.prepare("SELECT * FROM forms WHERE id = ?").get(id);
+  const save = (id, answers, opts = {}) => post(`${flink(id)}/save`, answers === undefined ? {} : { answers }, opts);
+
+  const F = seedForm();
+  check("form: bad mac 404, another key 404, a signing-style mac 404, unknown form 404", (await call(`/f/${F}/${"x".repeat(32)}`)).status === 404
+    && (await call(`/f/${F}/${fmac(F, "another-key-".repeat(3))}`)).status === 404
+    && (await call(`/f/${F}/${mac(F, 1)}`)).status === 404
+    && (await call(flink("10000000-0000-4000-8000-999999999999"))).status === 404
+    && (await call(`/f/${F}`)).status === 404 && (await call(`${flink(F)}/other`)).status === 404);
+  check("form: save with a bad mac 404 JSON, nothing stored", (await post(`/f/${F}/${"x".repeat(32)}/save`, { answers: { cafe: "x" } })).status === 404
+    && form(F).answers === null);
+  const p = await call(flink(F));
+  check("form page: 200 with the firm, the report, the short line, each question, hint and a prefilled box", p.status === 200
+    && p.text.includes("Banks Chartered Surveyors") && p.text.includes("<h1>Planning Statement</h1>")
+    && p.text.includes("Please answer what you can. Leave anything you are not sure of blank.")
+    && p.text.includes("1. How many seats will the café have?") && p.text.includes("Inside and outside")
+    && p.text.includes('aria-describedby="h0"') && p.text.includes('<label class="field" for="q1">')
+    && p.text.includes("9 to 5 &#60;b&#62;daily&#60;/b&#62;</textarea>") && p.text.includes(">Save my answers</button>")
+    && p.text.includes('src="/logo.svg"'));
+  const csp = p.h("Content-Security-Policy"), nonce = /script-src 'nonce-([A-Za-z0-9_-]+)'/.exec(csp)?.[1];
+  check("form page: no-store, no referrer, noindex, CSP with a nonce, its own script", p.h("Cache-Control") === "no-store"
+    && p.h("Referrer-Policy") === "no-referrer" && p.h("X-Robots-Tag").includes("noindex") && csp.includes("frame-ancestors 'none'")
+    && !!nonce && p.text.includes(`<script nonce="${nonce}">`) && p.text.includes('"/save"') && !p.text.includes('"/viewed"'));
+
+  check("form save: from another site 403, not JSON 415, no answers 400, an answer not text 400",
+    (await save(F, { cafe: "x" }, { headers: { Origin: "https://evil.example" } })).status === 403
+    && (await post(`${flink(F)}/save`, "answers=x", { headers: { "Content-Type": "application/x-www-form-urlencoded" } })).status === 415
+    && (await save(F, undefined)).status === 400 && (await save(F, ["x"])).status === 400 && (await save(F, { cafe: 5 })).status === 400
+    && form(F).answers === null);
+  check("form save: an answer over 2,000 characters 400; a body over 64 KB 413", (await save(F, { cafe: "x".repeat(2001) })).status === 400
+    && (await save(F, { cafe: "x".repeat(70 * 1024) })).status === 413 && form(F).answers === null);
+  const s1 = await save(F, { cafe: "  30 inside,\r\n12 outside  ", hours: "", other: "not on the form" });
+  const row = form(F);
+  check("form save: 200; answers trimmed, blanks and unknown questions left out; when, IP, browser and country kept", s1.status === 200
+    && s1.data?.ok === true && row.answers === JSON.stringify({ cafe: "30 inside,\n12 outside" }) && !!row.submitted_at
+    && row.ip === "203.0.113.7" && row.user_agent === "TestBrowser/1.0" && row.country === "GB");
+  const p2 = await call(flink(F));
+  check("after saving: thank-you state, saved answer shown, blank one stays blank (not the starting value)", p2.text.includes("Thank you, your answers are saved")
+    && p2.text.includes("change them until we close the form") && p2.text.includes("30 inside,\n12 outside</textarea>")
+    && !p2.text.includes("9 to 5 &#60;b&#62;"));
+  const s2 = await save(F, { cafe: "40 seats", hours: "9 to 5" });
+  check("form save again: the answers are replaced", s2.status === 200 && JSON.parse(form(F).answers).cafe === "40 seats" && JSON.parse(form(F).answers).hours === "9 to 5");
+
+  const C = seedForm({ status: "closed", answers: { cafe: "20" }, submitted: day(-1) });
+  const c1 = await save(C, { cafe: "99" });
+  const cp = await call(flink(C));
+  check("closed form: save 409, nothing changed; page says closed with no boxes", c1.status === 409 && c1.data.error.includes("closed")
+    && JSON.parse(form(C).answers).cafe === "20" && cp.status === 200 && cp.text.includes("This form is closed") && !cp.text.includes("<textarea"));
+}
+
 console.log(ok ? "\nAll sign Worker checks passed." : "\nSome sign Worker checks FAILED.");
 process.exit(ok ? 0 : 1);

@@ -382,6 +382,182 @@ def test_rate_limit_slows_down():
     assert r.status_code == 200 and cli.pause > 0.01
 
 
+class SSLSession(FakeSession):
+    """Fails with an SSL error unless the request itself passes verify= a CA bundle path."""
+    verify = True
+
+    def request(self, method, url, timeout=None, data=None, **kw):
+        if not isinstance(kw.get("verify"), str):
+            self.calls.append(("SSL", url, None))
+            raise C.requests.exceptions.SSLError("certificate verify failed: unable to get local issuer certificate")
+        self.calls.append(("VERIFY", url, kw["verify"]))
+        kw.pop("verify")
+        return super().request(method, url, timeout=timeout, data=data, **kw)
+
+    def get(self, url, timeout=None, headers=None, **kw):
+        return self.request("GET", url, timeout=timeout, **kw)
+
+
+def test_ssl_error_retries_once_with_intermediate():
+    orig = C.aia_bundle
+    asked = []
+    C.aia_bundle = lambda host, session=None, cert_der=None: asked.append(host) or "/invented/bundle.pem"
+    try:
+        sess = SSLSession([("p", lambda u: Resp("ok", 200, u))])
+        cli = C.Idox("wyre", session=sess, pause=0)
+        r = cli._req("GET", "https://idox.example.invalid/p")
+        assert r.status_code == 200 and asked == ["idox.example.invalid"]
+        assert sess.verify is True                      # the session itself is left alone ...
+        assert ("VERIFY", "https://idox.example.invalid/p", "/invented/bundle.pem") in sess.calls  # ... per request
+        assert cli._req("GET", "https://idox.example.invalid/p").status_code == 200 and len(asked) == 1
+        sess2 = SSLSession([("p", lambda u: Resp("ok", 200, u))])
+        assert C.ListReader("preston", session=sess2, pause=0).get("https://list.example.invalid/p") == "ok"
+        assert sess2.verify is True
+    finally:
+        C.aia_bundle = orig
+
+
+def test_ssl_error_without_fallback_is_clear_reason():
+    orig = C.aia_bundle
+
+    def refuse(host, session=None, cert_der=None):
+        C.AIA_WHY[host] = "the fetched intermediate certificate is self-signed, so it was refused"
+    C.aia_bundle = refuse
+    C.COUNCILS["_test"] = {"name": "Test Council", "system": "idox", "base": BASE}
+    orig_init = C.Idox.__init__
+
+    def init(self, council, session=None, pause=0):
+        orig_init(self, council, session=SSLSession([]), pause=0)
+    C.Idox.__init__ = init
+    try:
+        r = C.search("_test", "ZZ9 9ZZ")
+    finally:
+        C.Idox.__init__ = orig_init
+        C.aia_bundle = orig
+        del C.COUNCILS["_test"]
+        C.AIA_WHY.clear()
+    assert r["status"] == "unavailable" and r["reason"] == "ssl_error" and "by hand" in r.get("detail", "")
+    assert "self-signed" in r["detail"]
+
+
+# ---------------------------------------------------------------- fetched intermediate certificate checks
+def _have_crypto():
+    try:
+        import cryptography  # noqa: F401
+        return True
+    except ImportError:
+        print("skip (cryptography not installed)")
+        return False
+
+
+def _ca(name, signer=None, ca=True, aia=None):
+    """-> (cert, key). signer: (cert, key) of the issuer; None = self-signed."""
+    import datetime as dt
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import AuthorityInformationAccessOID, NameOID
+    key = ec.generate_private_key(ec.SECP256R1())
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
+    issuer_cert, issuer_key = signer if signer else (None, key)
+    now = dt.datetime.now(dt.timezone.utc)
+    b = (x509.CertificateBuilder().subject_name(subject)
+         .issuer_name(issuer_cert.subject if issuer_cert else subject)
+         .public_key(key.public_key()).serial_number(x509.random_serial_number())
+         .not_valid_before(now - dt.timedelta(days=1)).not_valid_after(now + dt.timedelta(days=30))
+         .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True))
+    if aia:
+        b = b.add_extension(x509.AuthorityInformationAccess([x509.AccessDescription(
+            AuthorityInformationAccessOID.CA_ISSUERS, x509.UniformResourceIdentifier(aia))]), critical=False)
+    return b.sign(issuer_key, hashes.SHA256()), key
+
+
+def _der(cert):
+    from cryptography.hazmat.primitives.serialization import Encoding
+    return cert.public_bytes(Encoding.DER)
+
+
+def test_intermediate_self_signed_is_refused():
+    if not _have_crypto(): return
+    root = _ca("Test Root CA")
+    fake, _k = _ca("Test Intermediate CA")                         # self-signed "intermediate"
+    pem, why = C.check_intermediate(_der(fake), roots=[root[0]])
+    assert pem is None and "self-signed" in why
+
+
+def test_intermediate_not_signed_by_a_root_is_refused():
+    if not _have_crypto(): return
+    root = _ca("Test Root CA")
+    imposter = _ca("Test Root CA")                                 # same name as the trusted root, other key
+    forged, _k = _ca("Test Intermediate CA", signer=imposter)
+    pem, why = C.check_intermediate(_der(forged), roots=[root[0]])
+    assert pem is None and "not signed by a trusted root" in why
+    pem, why = C.check_intermediate(_der(forged), roots=[])        # no root of that name at all
+    assert pem is None and "not signed by a trusted root" in why
+    leafish, _k = _ca("Not A CA", signer=root, ca=False)
+    assert C.check_intermediate(_der(leafish), roots=[root[0]])[0] is None
+    assert C.check_intermediate(b"junk", roots=[root[0]])[0] is None
+
+
+def test_intermediate_unverifiable_without_cryptography_is_refused():
+    saved = {k: v for k, v in sys.modules.items() if k == "cryptography" or k.startswith("cryptography.")}
+    for k in saved: del sys.modules[k]
+    sys.modules["cryptography"] = None                             # import cryptography now fails
+    try:
+        pem, why = C.check_intermediate(b"-----BEGIN CERTIFICATE-----\n")
+    finally:
+        del sys.modules["cryptography"]
+        sys.modules.update(saved)
+    assert pem is None and "cryptography" in why and "not used" in why
+
+
+def test_intermediate_signed_by_root_is_accepted():
+    if not _have_crypto(): return
+    root = _ca("Test Root CA")
+    inter = _ca("Test Intermediate CA", signer=root)
+    leaf, _k = _ca("idox.example.invalid", signer=inter, ca=False, aia="http://cacerts.example.invalid/Int.crt")
+    pem, why = C.check_intermediate(_der(inter[0]), roots=[root[0]], server_der=_der(leaf))
+    assert pem and pem.startswith("-----BEGIN CERTIFICATE-----") and why == ""
+    other = _ca("Other Intermediate CA", signer=root)              # a real CA cert, but not the site's issuer
+    assert C.check_intermediate(_der(other[0]), roots=[root[0]], server_der=_der(leaf))[0] is None
+
+
+def test_aia_bundle_uses_only_a_checked_intermediate():
+    if not _have_crypto(): return
+    import tempfile
+    root = _ca("Test Root CA")
+    inter = _ca("Test Intermediate CA", signer=root)
+    fake, _k = _ca("Test Intermediate CA")
+    leaf, _k = _ca("idox.example.invalid", signer=inter, ca=False, aia="http://cacerts.example.invalid/Int.crt")
+
+    class S:
+        def __init__(self, body): self.body = body
+        def get(self, url, timeout=None, headers=None):
+            return Resp("", 200, url, content=self.body)
+    orig_cache, orig_roots = C.CA_CACHE, C._certifi_roots
+    with tempfile.TemporaryDirectory() as tmp:
+        C.CA_CACHE, C._certifi_roots = Path(tmp), lambda: [root[0]]
+        try:
+            host = "idox.example.invalid"
+            assert C.aia_bundle(host, S(_der(fake)), cert_der=_der(leaf)) is None
+            assert "self-signed" in C.AIA_WHY[host] and not list(Path(tmp).glob("*"))
+            out = C.aia_bundle(host, S(_der(inter[0])), cert_der=_der(leaf))
+            assert out and "BEGIN CERTIFICATE" in Path(out).read_text(encoding="utf-8") and host not in C.AIA_WHY
+            keep = Path(tmp) / f"{host}.intermediate.pem"
+            assert keep.exists()
+            keep.write_bytes(_der(fake))                           # a tampered cache entry is checked again ...
+            assert C.aia_bundle(host, S(_der(fake)), cert_der=_der(leaf)) is None   # ... and not trusted
+        finally:
+            C.CA_CACHE, C._certifi_roots = orig_cache, orig_roots
+            C.AIA_WHY.clear()
+
+
+def test_aia_issuer_urls_from_certificate_bytes():
+    der = b"\x30\x82junk\x86\x2bhttp://cacerts.example.invalid/TestCA.crt\x30more http://ocsp.example.invalid"
+    assert C.aia_issuer_urls(der) == ["http://cacerts.example.invalid/TestCA.crt"]
+    assert C.aia_issuer_urls(b"") == []
+
+
 # ---------------------------------------------------------------- planning.data.gov.uk
 def test_parse_pdata():
     js = {"entities": [{"entity": 1, "dataset": "article-4-direction-area", "reference": "A4-TEST",

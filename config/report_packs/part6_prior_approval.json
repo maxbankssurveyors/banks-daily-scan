@@ -8,6 +8,12 @@
       "q": "What exactly will the building store? Is the produce sold or used on the farm? Do you keep any livestock?",
       "get": [
         {
+          "from": "client_form"
+        },
+        {
+          "from": "visit_notes"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -67,6 +73,16 @@
           "key": "client.name"
         },
         {
+          "from": "public",
+          "topic": "companies"
+        },
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
           "from": "evidence"
         },
         {
@@ -87,6 +103,15 @@
         {
           "from": "master",
           "key": "client.tenure"
+        },
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "visit_notes"
+        },
+        {
+          "from": "past_jobs"
         },
         {
           "from": "evidence"
@@ -129,8 +154,18 @@
           "key": "client.enterprise"
         },
         {
+          "from": "public",
+          "topic": "parcels"
+        },
+        {
           "from": "documents",
           "words": "landholding plan|land plan"
+        },
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "past_jobs"
         },
         {
           "from": "evidence"
@@ -149,6 +184,12 @@
       "who": "client",
       "q": "How long has the land been farmed, and what shows it is a business (accounts, invoices, RPA registration, VAT)?",
       "get": [
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "past_jobs"
+        },
         {
           "from": "evidence"
         },
@@ -171,6 +212,12 @@
           "key": "client.sbi"
         },
         {
+          "from": "client_form"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -184,6 +231,12 @@
       "who": "client",
       "q": "Cuts a year, bales per cut, bale type and weight, straw or hay yields; where is it stored now and what goes wrong?",
       "get": [
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "visit_notes"
+        },
         {
           "from": "evidence"
         }
@@ -224,6 +277,12 @@
           "topic": "register"
         },
         {
+          "from": "visit_notes"
+        },
+        {
+          "from": "client_form"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -241,6 +300,12 @@
           "topic": "register"
         },
         {
+          "from": "visit_notes"
+        },
+        {
+          "from": "client_form"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -253,6 +318,9 @@
       "who": "client",
       "q": "Will livestock be housed, or slurry or manure stored, in the building?",
       "get": [
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         }
@@ -268,7 +336,13 @@
           "words": "drawing|elevation|plan"
         },
         {
+          "from": "client_form"
+        },
+        {
           "from": "evidence"
+        },
+        {
+          "from": "photos"
         }
       ],
       "when": "Buildings only",
@@ -281,6 +355,9 @@
       "who": "client",
       "q": "What sets the eaves and ridge height (trailer tipping, loader, telehandler)?",
       "get": [
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         }
@@ -300,6 +377,12 @@
           "words": "site plan"
         },
         {
+          "from": "visit_notes"
+        },
+        {
+          "from": "client_form"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -314,6 +397,12 @@
       "q": "Where will roof water go, and will any hedges, trees, ponds or outside lights be affected?",
       "get": [
         {
+          "from": "visit_notes"
+        },
+        {
+          "from": "client_form"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -326,6 +415,12 @@
       "who": "client",
       "q": "Existing structure: height, size, when built, and any earlier permitted development changes",
       "get": [
+        {
+          "from": "visit_notes"
+        },
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         },
@@ -347,6 +442,10 @@
         {
           "from": "public",
           "topic": "road_class"
+        },
+        {
+          "from": "public",
+          "topic": "road_distance"
         }
       ],
       "kit_ref": [
@@ -361,6 +460,10 @@
         {
           "from": "public",
           "topic": "mod"
+        },
+        {
+          "from": "public",
+          "topic": "aerodromes"
         }
       ],
       "kit_ref": [
@@ -372,6 +475,10 @@
       "who": "surveyor",
       "q": "Farmland grade (ALC) of the land the argument relies on",
       "get": [
+        {
+          "from": "public",
+          "topic": "land"
+        },
         {
           "from": "documents",
           "words": "ALC|land classification"
@@ -391,6 +498,9 @@
           "topic": "register"
         },
         {
+          "from": "past_jobs"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -403,7 +513,12 @@
       "id": "european_sites",
       "who": "surveyor",
       "q": "Protected European wildlife sites within about 10 km, with distances, and any farmland they rely on",
-      "get": [],
+      "get": [
+        {
+          "from": "public",
+          "topic": "designations"
+        }
+      ],
       "kit_ref": [
         "European sites within ~10 km, distances; functionally linked land"
       ]
@@ -418,7 +533,15 @@
       "id": "siting",
       "who": "surveyor",
       "q": "Siting reason in one sentence: nearest homes not on the farm (m), farm buildings around it (m) and screening",
-      "get": [],
+      "get": [
+        {
+          "from": "visit_notes"
+        },
+        {
+          "from": "public",
+          "topic": "neighbours"
+        }
+      ],
       "kit_ref": [
         "Visual-amenity / siting sentence (short form conclusion too)",
         "Nearest dwelling not in the unit (m); context buildings (m)"
@@ -469,7 +592,12 @@
       "id": "policies_map",
       "who": "surveyor",
       "q": "Countryside, Green Belt, local gap or Area of Separation on the Policies Map, and the landscape character area",
-      "get": [],
+      "get": [
+        {
+          "from": "public",
+          "topic": "designations"
+        }
+      ],
       "when": "Full form only",
       "kit_ref": [
         "Countryside / Green Belt / local gap / Area of Separation",
@@ -486,6 +614,10 @@
           "topic": "flood"
         },
         {
+          "from": "public",
+          "topic": "surface_water"
+        },
+        {
           "from": "documents",
           "words": "site plan"
         }
@@ -499,7 +631,15 @@
       "id": "newts",
       "who": "surveyor",
       "q": "Ponds within 250 m and great crested newt zone; precautions needed?",
-      "get": [],
+      "get": [
+        {
+          "from": "public",
+          "topic": "land"
+        },
+        {
+          "from": "visit_notes"
+        }
+      ],
       "when": "Full form only",
       "kit_ref": [
         "GCN zone; ponds within 250 m"
@@ -509,7 +649,12 @@
       "id": "designations",
       "who": "surveyor",
       "q": "Nearest listed building and distance, scheduled monument, conservation area and protected trees",
-      "get": [],
+      "get": [
+        {
+          "from": "public",
+          "topic": "designations"
+        }
+      ],
       "when": "Full form only",
       "kit_ref": [
         "Nearest listed building and distance; scheduled monument",
@@ -539,6 +684,9 @@
         {
           "from": "documents",
           "words": "site plan|track plan"
+        },
+        {
+          "from": "visit_notes"
         }
       ],
       "when": "Tracks only",
@@ -574,6 +722,12 @@
       "q": "Where does the track start and end and why does it bend; what uses it, how often, and what happens on that ground in wet weather?",
       "get": [
         {
+          "from": "client_form"
+        },
+        {
+          "from": "visit_notes"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -588,6 +742,12 @@
       "who": "client",
       "q": "Surface and stone source, peaty soils or not, where dug soil goes, gates, ditch crossings, and any live grant agreement (number and dates)",
       "get": [
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "past_jobs"
+        },
         {
           "from": "evidence"
         }
@@ -609,6 +769,15 @@
           "key": "client.livestock"
         },
         {
+          "from": "client_form"
+        },
+        {
+          "from": "visit_notes"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -623,6 +792,9 @@
       "who": "client",
       "q": "Any other planning application planned for the farm now?",
       "get": [
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         },

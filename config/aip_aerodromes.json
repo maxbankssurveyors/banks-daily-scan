@@ -1,0 +1,934 @@
+{
+ "_source": "UK AIP AD 1.3 Index to aerodromes (NATS, AIRAC effective 26 Nov 2026): the aerodromes with an AD 2 entry, which are the licensed and government aerodromes. Positions are aerodrome reference points from OurAirports (public domain). Heliports left out. Rebuild when the AIP list changes.",
+ "_retrieved": "2026-12-15",
+ "aerodromes": [
+  {
+   "icao": "EGAA",
+   "name": "Belfast Aldergrove",
+   "lat": 54.6575,
+   "lon": -6.21583,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGAB",
+   "name": "Enniskillen/St Angelo",
+   "lat": 54.39827,
+   "lon": -7.65118,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGAC",
+   "name": "Belfast/City",
+   "lat": 54.6181,
+   "lon": -5.8725,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGAD",
+   "name": "Newtownards",
+   "lat": 54.5811,
+   "lon": -5.69194,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGAE",
+   "name": "Londonderry/Eglinton",
+   "lat": 55.0428,
+   "lon": -7.16111,
+   "rules": "IFR/VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGBB",
+   "name": "Birmingham",
+   "lat": 52.4539,
+   "lon": -1.74803,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGBD",
+   "name": "Derby",
+   "lat": 52.8597,
+   "lon": -1.6175,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGBG",
+   "name": "Leicester",
+   "lat": 52.60657,
+   "lon": -1.03023,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGBJ",
+   "name": "Gloucestershire",
+   "lat": 51.8942,
+   "lon": -2.16722,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGBM",
+   "name": "Tatenhill",
+   "lat": 52.81431,
+   "lon": -1.76794,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGBN",
+   "name": "Nottingham",
+   "lat": 52.92,
+   "lon": -1.07917,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGBO",
+   "name": "Wolverhampton/Halfpenny Green",
+   "lat": 52.5175,
+   "lon": -2.25944,
+   "rules": "IFR/VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGBP",
+   "name": "Kemble",
+   "lat": 51.66853,
+   "lon": -2.0566,
+   "rules": "IFR/VFR",
+   "traffic": "NS, P"
+  },
+  {
+   "icao": "EGBS",
+   "name": "Shobdon",
+   "lat": 52.2417,
+   "lon": -2.88111,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGBW",
+   "name": "Wellesbourne Mountford",
+   "lat": 52.18935,
+   "lon": -1.61409,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGCB",
+   "name": "Manchester Barton",
+   "lat": 53.4717,
+   "lon": -2.38972,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGCC",
+   "name": "Manchester",
+   "lat": 53.34938,
+   "lon": -2.27952,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGCJ",
+   "name": "Sherburn-In-Elmet",
+   "lat": 53.78846,
+   "lon": -1.21688,
+   "rules": "IFR/VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGCK",
+   "name": "Caernarfon",
+   "lat": 53.10182,
+   "lon": -4.33761,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGCL",
+   "name": "Fenland",
+   "lat": 52.7392,
+   "lon": -0.02972,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGCM",
+   "name": "Leeds East",
+   "lat": 53.83475,
+   "lon": -1.19468,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGCV",
+   "name": "Sleap",
+   "lat": 52.83481,
+   "lon": -2.77031,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGCW",
+   "name": "Welshpool",
+   "lat": 52.6286,
+   "lon": -3.15333,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGEC",
+   "name": "Campbeltown",
+   "lat": 55.4372,
+   "lon": -5.68639,
+   "rules": "IFR/VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGED",
+   "name": "Eday",
+   "lat": 59.1906,
+   "lon": -2.77222,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGEF",
+   "name": "Fair Isle",
+   "lat": 59.53472,
+   "lon": -1.62851,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGEL",
+   "name": "Coll",
+   "lat": 56.6019,
+   "lon": -6.61778,
+   "rules": "VFR",
+   "traffic": "S, P"
+  },
+  {
+   "icao": "EGEN",
+   "name": "North Ronaldsay",
+   "lat": 59.3675,
+   "lon": -2.43444,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGEO",
+   "name": "Oban",
+   "lat": 56.4635,
+   "lon": -5.39967,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGEP",
+   "name": "Papa Westray",
+   "lat": 59.35101,
+   "lon": -2.90035,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGER",
+   "name": "Stronsay",
+   "lat": 59.1553,
+   "lon": -2.64139,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGES",
+   "name": "Sanday",
+   "lat": 59.2503,
+   "lon": -2.57667,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGET",
+   "name": "Lerwick/Tingwall",
+   "lat": 60.1922,
+   "lon": -1.24361,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGEW",
+   "name": "Westray",
+   "lat": 59.35048,
+   "lon": -2.95006,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGEY",
+   "name": "Colonsay",
+   "lat": 56.0575,
+   "lon": -6.24306,
+   "rules": "VFR",
+   "traffic": "S, P"
+  },
+  {
+   "icao": "EGFA",
+   "name": "West Wales/Aberporth",
+   "lat": 52.1153,
+   "lon": -4.55694,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGFE",
+   "name": "Haverfordwest",
+   "lat": 51.8331,
+   "lon": -4.96111,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGFF",
+   "name": "Cardiff",
+   "lat": 51.3967,
+   "lon": -3.34333,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGFH",
+   "name": "Swansea",
+   "lat": 51.60137,
+   "lon": -4.07101,
+   "rules": "VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGGD",
+   "name": "Bristol",
+   "lat": 51.38233,
+   "lon": -2.71645,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGGP",
+   "name": "Liverpool",
+   "lat": 53.33486,
+   "lon": -2.84964,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGGW",
+   "name": "London Luton",
+   "lat": 51.8747,
+   "lon": -0.36833,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGHA",
+   "name": "Compton Abbas",
+   "lat": 50.9672,
+   "lon": -2.15361,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGHC",
+   "name": "Land'S End",
+   "lat": 50.1028,
+   "lon": -5.67056,
+   "rules": "IFR/VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGHE",
+   "name": "Scilly Isles/St Mary'S",
+   "lat": 49.91338,
+   "lon": -6.29189,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGHF",
+   "name": "Lee-On-Solent",
+   "lat": 50.8142,
+   "lon": -1.20333,
+   "rules": "VFR",
+   "traffic": "NS, P"
+  },
+  {
+   "icao": "EGHG",
+   "name": "Yeovil/Westland",
+   "lat": 50.94,
+   "lon": -2.65861,
+   "rules": "IFR/VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGHH",
+   "name": "Bournemouth",
+   "lat": 50.78048,
+   "lon": -1.83958,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGHI",
+   "name": "Southampton",
+   "lat": 50.9503,
+   "lon": -1.3568,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGHO",
+   "name": "Thruxton",
+   "lat": 51.2106,
+   "lon": -1.6,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGHQ",
+   "name": "Newquay",
+   "lat": 50.4406,
+   "lon": -4.99541,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGHR",
+   "name": "Chichester/Goodwood",
+   "lat": 50.85983,
+   "lon": -0.76007,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGJA",
+   "name": "Alderney",
+   "lat": 49.7061,
+   "lon": -2.21472,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGJB",
+   "name": "Guernsey",
+   "lat": 49.435,
+   "lon": -2.60197,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGJJ",
+   "name": "Jersey",
+   "lat": 49.2079,
+   "lon": -2.19551,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGKA",
+   "name": "Shoreham",
+   "lat": 50.8356,
+   "lon": -0.29722,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGKB",
+   "name": "Biggin Hill",
+   "lat": 51.3308,
+   "lon": 0.0325,
+   "rules": "IFR/VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGKH",
+   "name": "Lashenden/Headcorn",
+   "lat": 51.1569,
+   "lon": 0.64167,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGKK",
+   "name": "London Gatwick",
+   "lat": 51.14874,
+   "lon": -0.18574,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGKR",
+   "name": "Redhill",
+   "lat": 51.2136,
+   "lon": -0.13861,
+   "rules": "VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGLC",
+   "name": "London City",
+   "lat": 51.5053,
+   "lon": 0.05528,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGLD",
+   "name": "Denham",
+   "lat": 51.5883,
+   "lon": -0.51306,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGLF",
+   "name": "Farnborough",
+   "lat": 51.2758,
+   "lon": -0.77633,
+   "rules": "IFR/VFR",
+   "traffic": "NS, P"
+  },
+  {
+   "icao": "EGLJ",
+   "name": "Chalgrove",
+   "lat": 51.6761,
+   "lon": -1.08083,
+   "rules": "IFR/VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGLK",
+   "name": "Blackbushe",
+   "lat": 51.3239,
+   "lon": -0.8475,
+   "rules": "IFR/VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGLL",
+   "name": "London Heathrow",
+   "lat": 51.47075,
+   "lon": -0.45991,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGLM",
+   "name": "White Waltham",
+   "lat": 51.5008,
+   "lon": -0.77444,
+   "rules": "VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGMC",
+   "name": "Southend",
+   "lat": 51.57056,
+   "lon": 0.69363,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGMD",
+   "name": "Lydd",
+   "lat": 50.95625,
+   "lon": 0.93907,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGNE",
+   "name": "Retford/Gamston",
+   "lat": 53.2806,
+   "lon": -0.95139,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGNF",
+   "name": "Netherthorpe",
+   "lat": 53.31718,
+   "lon": -1.19557,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGNH",
+   "name": "Blackpool",
+   "lat": 53.7717,
+   "lon": -3.02861,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGNJ",
+   "name": "Humberside",
+   "lat": 53.57615,
+   "lon": -0.34954,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGNL",
+   "name": "Walney",
+   "lat": 54.12861,
+   "lon": -3.2675,
+   "rules": "IFR/VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGNM",
+   "name": "Leeds Bradford",
+   "lat": 53.8659,
+   "lon": -1.66057,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGNO",
+   "name": "Warton",
+   "lat": 53.7451,
+   "lon": -2.88306,
+   "rules": "IFR/VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGNR",
+   "name": "Hawarden",
+   "lat": 53.1781,
+   "lon": -2.97778,
+   "rules": "IFR/VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGNS",
+   "name": "Isle Of Man",
+   "lat": 54.08308,
+   "lon": -4.62387,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGNT",
+   "name": "Newcastle",
+   "lat": 55.03796,
+   "lon": -1.68958,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGNV",
+   "name": "Teesside International",
+   "lat": 54.5092,
+   "lon": -1.42941,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGNW",
+   "name": "Wickenby",
+   "lat": 53.3167,
+   "lon": -0.34972,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGNX",
+   "name": "East Midlands",
+   "lat": 52.8311,
+   "lon": -1.32806,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGPA",
+   "name": "Kirkwall",
+   "lat": 58.9579,
+   "lon": -2.90508,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGPB",
+   "name": "Sumburgh",
+   "lat": 59.8789,
+   "lon": -1.29556,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGPC",
+   "name": "Wick",
+   "lat": 58.4589,
+   "lon": -3.09306,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGPD",
+   "name": "Aberdeen/Dyce",
+   "lat": 57.2019,
+   "lon": -2.19778,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGPE",
+   "name": "Inverness",
+   "lat": 57.5425,
+   "lon": -4.0475,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGPF",
+   "name": "Glasgow",
+   "lat": 55.8719,
+   "lon": -4.43306,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGPG",
+   "name": "Cumbernauld",
+   "lat": 55.9747,
+   "lon": -3.97556,
+   "rules": "IFR/VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGPH",
+   "name": "Edinburgh",
+   "lat": 55.95014,
+   "lon": -3.37229,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGPI",
+   "name": "Islay",
+   "lat": 55.68271,
+   "lon": -6.25753,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGPK",
+   "name": "Prestwick",
+   "lat": 55.5015,
+   "lon": -4.57718,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGPL",
+   "name": "Benbecula",
+   "lat": 57.4811,
+   "lon": -7.36278,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGPN",
+   "name": "Dundee",
+   "lat": 56.4525,
+   "lon": -3.02583,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGPO",
+   "name": "Stornoway",
+   "lat": 58.2156,
+   "lon": -6.33111,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGPR",
+   "name": "Barra",
+   "lat": 57.0228,
+   "lon": -7.44306,
+   "rules": "IFR/VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGPT",
+   "name": "Perth/Scone",
+   "lat": 56.4392,
+   "lon": -3.37222,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGPU",
+   "name": "Tiree",
+   "lat": 56.4992,
+   "lon": -6.86917,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGSC",
+   "name": "Cambridge",
+   "lat": 52.205,
+   "lon": 0.175,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGSG",
+   "name": "Stapleford",
+   "lat": 51.6525,
+   "lon": 0.15583,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGSH",
+   "name": "Norwich",
+   "lat": 52.6758,
+   "lon": 1.28278,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGSL",
+   "name": "Andrewsfield",
+   "lat": 51.895,
+   "lon": 0.44917,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGSR",
+   "name": "Earls Colne",
+   "lat": 51.9144,
+   "lon": 0.6825,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGSS",
+   "name": "London Stansted",
+   "lat": 51.885,
+   "lon": 0.235,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGSU",
+   "name": "Duxford",
+   "lat": 52.0908,
+   "lon": 0.13194,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGSV",
+   "name": "Old Buckenham",
+   "lat": 52.4975,
+   "lon": 1.05194,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGSY",
+   "name": "St Athan",
+   "lat": 51.40523,
+   "lon": -3.43325,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGTB",
+   "name": "Wycombe Air Park/Booker",
+   "lat": 51.61177,
+   "lon": -0.80832,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGTC",
+   "name": "Cranfield",
+   "lat": 52.0722,
+   "lon": -0.61667,
+   "rules": "IFR/VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGTE",
+   "name": "Exeter",
+   "lat": 50.73426,
+   "lon": -3.41398,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGTF",
+   "name": "Fairoaks",
+   "lat": 51.3481,
+   "lon": -0.55889,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGTH",
+   "name": "Old Warden",
+   "lat": 52.08459,
+   "lon": -0.3201,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGTK",
+   "name": "Oxford",
+   "lat": 51.8369,
+   "lon": -1.32,
+   "rules": "IFR/VFR",
+   "traffic": "S, NS, P"
+  },
+  {
+   "icao": "EGTO",
+   "name": "Rochester",
+   "lat": 51.3519,
+   "lon": 0.50333,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGTR",
+   "name": "Elstree",
+   "lat": 51.6558,
+   "lon": -0.32583,
+   "rules": "VFR",
+   "traffic": "P"
+  },
+  {
+   "icao": "EGTU",
+   "name": "Dunkeswell",
+   "lat": 50.86096,
+   "lon": -3.23393,
+   "rules": "VFR",
+   "traffic": "P"
+  }
+ ]
+}

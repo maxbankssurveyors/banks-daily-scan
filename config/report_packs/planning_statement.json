@@ -25,8 +25,18 @@
           "key": "client.name"
         },
         {
+          "from": "public",
+          "topic": "companies"
+        },
+        {
           "from": "documents",
           "words": "grant agreement|decision notice|application form"
+        },
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "prefill": "client.name",
@@ -35,7 +45,7 @@
       ]
     },
     {
-      "id": "site",
+      "id": "site", "site": true,
       "who": "surveyor",
       "q": "Site address, the site name as the council spells it, and grid reference",
       "get": [
@@ -50,6 +60,9 @@
         {
           "from": "public",
           "topic": "register"
+        },
+        {
+          "from": "past_jobs"
         },
         {
           "from": "evidence"
@@ -71,6 +84,10 @@
         {
           "from": "public",
           "topic": "admin"
+        },
+        {
+          "from": "public",
+          "topic": "council"
         }
       ],
       "kit_ref": [
@@ -120,8 +137,18 @@
           "key": "client.land_area"
         },
         {
+          "from": "public",
+          "topic": "parcels"
+        },
+        {
           "from": "documents",
           "words": "planning statement|needs assessment|landholding plan"
+        },
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "past_jobs"
         },
         {
           "from": "evidence"
@@ -144,6 +171,15 @@
         {
           "from": "documents",
           "words": "planning statement|needs assessment|grant"
+        },
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "visit_notes"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "prefill": "client.livestock",
@@ -159,6 +195,9 @@
         {
           "from": "documents",
           "words": "planning statement|needs assessment|advisor report"
+        },
+        {
+          "from": "client_form"
         },
         {
           "from": "evidence"
@@ -181,6 +220,9 @@
         {
           "from": "documents",
           "words": "officer report|decision notice"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "kit_ref": [
@@ -228,6 +270,10 @@
       "q": "Local plan policies (full text), designations the site is in or not in (countryside, Green Belt, safeguarded land, landscape areas), emerging plan stage, and extra documents the council's validation list asks for",
       "get": [
         {
+          "from": "public",
+          "topic": "designations"
+        },
+        {
           "from": "documents",
           "words": "officer report|decision notice"
         }
@@ -265,6 +311,10 @@
         {
           "from": "public",
           "topic": "flood"
+        },
+        {
+          "from": "public",
+          "topic": "surface_water"
         }
       ],
       "kit_ref": [
@@ -276,7 +326,12 @@
       "id": "heritage",
       "who": "surveyor",
       "q": "Listed buildings, scheduled monuments, conservation areas, battlefields and parks near the works, with distances",
-      "get": [],
+      "get": [
+        {
+          "from": "public",
+          "topic": "designations"
+        }
+      ],
       "kit_ref": [
         "Listed buildings and scheduled monuments, distance from the works",
         "Conservation area, battlefield, park and garden"
@@ -294,6 +349,13 @@
         {
           "from": "documents",
           "words": "site plan"
+        },
+        {
+          "from": "visit_notes"
+        },
+        {
+          "from": "public",
+          "topic": "neighbours"
         }
       ],
       "kit_ref": [
@@ -305,7 +367,16 @@
       "id": "environment",
       "who": "surveyor",
       "q": "Woodland, priority habitat, protected trees, watercourse (distance, river and catchment), soils and nitrate zone near the works",
-      "get": [],
+      "get": [
+        {
+          "from": "public",
+          "topic": "designations"
+        },
+        {
+          "from": "public",
+          "topic": "land"
+        }
+      ],
       "kit_ref": [
         "Woodland, priority habitat, TPO",
         "Watercourse, distance, river and catchment",
@@ -318,6 +389,10 @@
       "who": "surveyor",
       "q": "Farmland grade (ALC 3a or 3b), or the firm's earlier wording on a resubmission",
       "get": [
+        {
+          "from": "public",
+          "topic": "land"
+        },
         {
           "from": "documents",
           "words": "planning statement|ALC"
@@ -352,6 +427,12 @@
           "words": "planning statement|drawing|application form"
         },
         {
+          "from": "client_form"
+        },
+        {
+          "from": "visit_notes"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -381,6 +462,12 @@
           "words": "planning statement"
         },
         {
+          "from": "client_form"
+        },
+        {
+          "from": "visit_notes"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -393,6 +480,12 @@
       "who": "client",
       "q": "Will any trees or hedges be removed or cut back?",
       "get": [
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "visit_notes"
+        },
         {
           "from": "evidence"
         },
@@ -407,6 +500,9 @@
       "who": "surveyor",
       "q": "Is the site seen from a road or public footpath, and what screens it?",
       "get": [
+        {
+          "from": "visit_notes"
+        },
         {
           "from": "evidence"
         }
@@ -451,6 +547,9 @@
       "who": "surveyor",
       "q": "Which application this resubmits, and any parallel, companion or sister application on the holding",
       "get": [
+        {
+          "from": "past_jobs"
+        },
         {
           "from": "evidence"
         },
@@ -509,6 +608,9 @@
           "words": "planning statement"
         },
         {
+          "from": "client_form"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -563,6 +665,12 @@
           "words": "title|transfer|sale particulars"
         },
         {
+          "from": "client_form"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -592,6 +700,12 @@
       "q": "What is on the site now: surfacing (under and around any building), any ground raised, drainage, wash-water, gates, fencing, CCTV and lighting?",
       "get": [
         {
+          "from": "visit_notes"
+        },
+        {
+          "from": "client_form"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -607,6 +721,12 @@
       "who": "client",
       "q": "Who uses each building, for what, on which days and hours, with how many staff, how do vehicles arrive, and how far away are the occupier's own premises?",
       "get": [
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "visit_notes"
+        },
         {
           "from": "evidence"
         },
@@ -632,6 +752,9 @@
           "words": "grant agreement|CSF"
         },
         {
+          "from": "past_jobs"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -645,6 +768,12 @@
       "who": "client",
       "q": "What is stored and what drains to it, how long has the structure been there, how often is it emptied and spread, and any odour or fly complaints?",
       "get": [
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "visit_notes"
+        },
         {
           "from": "evidence"
         }
@@ -665,6 +794,10 @@
         {
           "from": "public",
           "topic": "road_class"
+        },
+        {
+          "from": "public",
+          "topic": "road_distance"
         },
         {
           "from": "documents",
@@ -702,6 +835,9 @@
       "q": "Fill: where it comes from, volume, tonnage, loads, filling period and hours, and any waste exemption or permit",
       "get": [
         {
+          "from": "client_form"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -736,6 +872,9 @@
           "words": "drawing|brochure|site plan"
         },
         {
+          "from": "client_form"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -754,6 +893,9 @@
       "q": "Who will live in the annex, under any lease or payment, and is any separate plot made?",
       "get": [
         {
+          "from": "client_form"
+        },
+        {
           "from": "evidence"
         }
       ],
@@ -767,6 +909,9 @@
       "who": "client",
       "q": "Why this eaves and ridge height (which machines), and how will the livestock bays be ventilated and clad?",
       "get": [
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         },
@@ -787,6 +932,12 @@
       "q": "How much covered housing do you have now, how many head need it at the peak, and which health or welfare problems will the building prevent?",
       "get": [
         {
+          "from": "client_form"
+        },
+        {
+          "from": "visit_notes"
+        },
+        {
           "from": "evidence"
         },
         {
@@ -805,6 +956,9 @@
       "who": "client",
       "q": "Did the building replace an earlier one? Its size, use and when it was removed",
       "get": [
+        {
+          "from": "client_form"
+        },
         {
           "from": "evidence"
         },
@@ -826,6 +980,9 @@
         {
           "from": "documents",
           "words": "application form"
+        },
+        {
+          "from": "client_form"
         },
         {
           "from": "evidence"

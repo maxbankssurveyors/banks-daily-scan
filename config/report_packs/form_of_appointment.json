@@ -13,6 +13,12 @@
         {
           "from": "documents",
           "words": "notice|letter|title"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
+          "from": "client_form"
         }
       ],
       "kit_ref": [
@@ -25,7 +31,13 @@
       "who": "office",
       "get": [
         {
+          "from": "client_form"
+        },
+        {
           "from": "evidence"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "kit_ref": [
@@ -134,6 +146,9 @@
         },
         {
           "from": "evidence"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "prefill": "client.name",
@@ -164,6 +179,9 @@
       "q": "Do we act for anyone else on this scheme?",
       "who": "office",
       "get": [
+        {
+          "from": "past_jobs"
+        },
         {
           "from": "evidence"
         }
@@ -255,6 +273,12 @@
         {
           "from": "documents",
           "words": "title|notice"
+        },
+        {
+          "from": "client_form"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "when": "the notice or title does not name every owner",
@@ -268,7 +292,16 @@
       "who": "client",
       "get": [
         {
+          "from": "client_form"
+        },
+        {
           "from": "evidence"
+        },
+        {
+          "from": "past_jobs"
+        },
+        {
+          "from": "visit_notes"
         }
       ],
       "when": "not clear from the files",
@@ -282,7 +315,13 @@
       "who": "client",
       "get": [
         {
+          "from": "client_form"
+        },
+        {
           "from": "evidence"
+        },
+        {
+          "from": "past_jobs"
         }
       ],
       "kit_ref": [

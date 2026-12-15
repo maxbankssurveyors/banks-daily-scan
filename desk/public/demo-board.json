@@ -1241,6 +1241,42 @@
      "client": 7
     },
     "done": true
+   },
+   "pack_state": {
+    "answers": {
+     "goods": {
+      "answer": "Our own lamb and beef, eggs, and local cheese and veg. About 60% will be from the farm.",
+      "ticked": false,
+      "from": "client form",
+      "at": "2026-12-06T19:41:00Z"
+     },
+     "cafe": {
+      "answer": "About 30 seats inside, and 12 outside in summer.",
+      "ticked": false,
+      "from": "client form",
+      "at": "2026-12-06T19:41:00Z"
+     },
+     "hours": {
+      "answer": "9am to 5pm, Tuesday to Sunday. Closed Mondays.",
+      "ticked": false,
+      "from": "client form",
+      "at": "2026-12-06T19:41:00Z"
+     }
+    },
+    "photos": {},
+    "tray": [],
+    "visit_notes": "Shed is steel portal frame, about 30 x 18 m, block walls to 2 m then box profile sheeting. Roof looks sound. Concrete floor throughout.\nOwner says used for lambing every spring until 2023, since then for storing straw.\nAccess from Bleasdale Lane is wide enough for two cars; visibility good both ways. Room for about 12 cars on the hardstanding to the east.\nSeptic tank behind the farmhouse, owner not sure of its size."
+   },
+   "client_form": {
+    "id": "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
+    "status": "open",
+    "created_by": "Luke",
+    "created_at": "2026-12-04T10:05:00Z",
+    "submitted_at": "2026-12-06T19:41:00Z",
+    "closed_by": null,
+    "closed_at": null,
+    "questions": 7,
+    "answered": 3
    }
   },
   {

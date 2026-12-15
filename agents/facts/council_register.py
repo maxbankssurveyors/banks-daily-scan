@@ -539,6 +539,131 @@ class RegisterError(Exception):
         self.reason, self.detail, self.url = reason, detail, url
 
 
+# Some council servers send their certificate without the intermediate one (browsers and Windows curl fetch it
+# themselves; Python does not), so requests fails with "unable to get local issuer certificate". The fallback reads
+# the intermediate's address from the server certificate (Authority Information Access) and downloads it. That
+# address comes from a certificate read without checking and is often plain http, so a man in the middle could send
+# anything: the download is only used when it is a CA certificate, not self-signed, and its signature verifies
+# against one of certifi's roots (needs the cryptography package; without it the fallback is refused). It is then
+# added beside certifi's roots for requests to that host only, so the chain still ends at a certifi root and
+# verification is never switched off. Only the checked intermediate is cached, and it is checked again on every read.
+CA_CACHE = Path(__file__).resolve().parent.parent.parent / "output" / "cache" / "ca_bundles"
+AIA_WHY = {}   # host -> why its missing intermediate certificate could not be used (for the error message)
+
+
+def _is_ssl_error(e) -> bool:
+    return requests is not None and isinstance(e, requests.exceptions.SSLError)
+
+
+def _server_cert_der(host: str, port: int = 443) -> bytes:
+    import socket
+    import ssl
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE            # only to read the certificate; it is verified when the page is fetched
+    with socket.create_connection((host, port), timeout=10) as sock:
+        with ctx.wrap_socket(sock, server_hostname=host) as s:
+            return s.getpeercert(binary_form=True)
+
+
+def aia_issuer_urls(der: bytes) -> list[str]:
+    """CA Issuers addresses written in a DER certificate (pure)."""
+    return [u.decode("ascii") for u in re.findall(rb"https?://[\x21-\x7e]+?\.(?:crt|cer|der)", der or b"")]
+
+
+def _certifi_roots():
+    import certifi
+    from cryptography import x509
+    return x509.load_pem_x509_certificates(Path(certifi.where()).read_bytes())
+
+
+def check_intermediate(body: bytes, roots=None, server_der: bytes | None = None) -> tuple[str | None, str]:
+    """-> (PEM, "") when body (PEM or DER) is a CA certificate, not self-signed, whose signature verifies against one
+    of the roots (default: certifi's); else (None, plain reason). With server_der it must also be the site
+    certificate's issuer."""
+    try:
+        from cryptography import x509
+        from cryptography.hazmat.primitives.serialization import Encoding
+    except ImportError:
+        return None, ("the cryptography package is not installed, so the fetched intermediate certificate cannot "
+                      "be checked and was not used")
+    try:
+        body = body or b""
+        cert = (x509.load_pem_x509_certificate(body) if body.lstrip().startswith(b"-----BEGIN")
+                else x509.load_der_x509_certificate(body))
+    except Exception:  # noqa: BLE001
+        return None, "the fetched intermediate certificate could not be read"
+    if cert.issuer == cert.subject:
+        return None, "the fetched intermediate certificate is self-signed, so it was refused"
+    try:
+        if not cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca:
+            return None, "the fetched intermediate certificate is not a CA certificate, so it was refused"
+    except x509.ExtensionNotFound:
+        return None, "the fetched intermediate certificate is not marked as a CA certificate, so it was refused"
+    if server_der:
+        try:
+            if x509.load_der_x509_certificate(server_der).issuer != cert.subject:
+                return None, "the fetched intermediate certificate did not issue the site's certificate"
+        except Exception:  # noqa: BLE001 - the site certificate is checked in full when the page is fetched
+            pass
+    try:
+        roots = _certifi_roots() if roots is None else roots
+    except Exception:  # noqa: BLE001
+        return None, "the trusted root certificates (certifi) could not be read"
+    for root in roots:
+        if root.subject != cert.issuer:
+            continue
+        try:
+            cert.verify_directly_issued_by(root)
+        except Exception:  # noqa: BLE001 - wrong key or unsupported signature: try the next root of that name
+            continue
+        return cert.public_bytes(Encoding.PEM).decode("ascii"), ""
+    return None, "the fetched intermediate certificate is not signed by a trusted root certificate, so it was refused"
+
+
+def aia_bundle(host: str, session=None, cert_der: bytes | None = None) -> str | None:
+    """-> path of a CA bundle for requests to this host: certifi's roots plus the server's missing intermediate, only
+    once check_intermediate passes it. None when it cannot be built; the reason is left in AIA_WHY[host]."""
+    safe = re.sub(r"[^a-z0-9.-]", "_", host.lower())
+    keep = CA_CACHE / f"{safe}.intermediate.pem"     # the checked intermediate alone, checked again when read
+    out = CA_CACHE / f"{safe}.pem"
+    AIA_WHY.pop(host, None)
+    try:
+        import certifi
+        pem = None
+        if keep.exists() and time.time() - keep.stat().st_mtime < 30 * 86400:
+            pem, _why = check_intermediate(keep.read_bytes())
+        if not pem:
+            der = cert_der if cert_der is not None else _server_cert_der(host)
+            whys = []
+            for url in aia_issuer_urls(der)[:2]:
+                r = (session or requests).get(url, timeout=15, headers={"User-Agent": UA})
+                if r.status_code != 200 or not r.content:
+                    whys.append(f"HTTP {r.status_code} fetching the intermediate certificate")
+                    continue
+                pem, why = check_intermediate(r.content, server_der=der)
+                if pem:
+                    break
+                whys.append(why)
+            if not pem:
+                AIA_WHY[host] = whys[0] if whys else "the site's certificate names no intermediate certificate"
+                return None
+            CA_CACHE.mkdir(parents=True, exist_ok=True)
+            keep.write_text(pem, encoding="utf-8")
+        CA_CACHE.mkdir(parents=True, exist_ok=True)
+        out.write_text(Path(certifi.where()).read_text(encoding="utf-8") + "\n" + pem, encoding="utf-8")
+        return str(out)
+    except Exception as e:  # noqa: BLE001 - the caller reports the original SSL error
+        AIA_WHY[host] = f"the intermediate certificate could not be fetched ({type(e).__name__})"
+        return None
+
+
+def _ssl_detail(host: str) -> str:
+    why = AIA_WHY.get(host)
+    return ("the council's site certificate could not be verified" + (f" ({why})" if why else
+            " (even with its intermediate certificate fetched)") + "; search the register by hand")
+
+
 class Idox:
     def __init__(self, council: str, session=None, pause=PAUSE):
         if requests is None:
@@ -551,17 +676,27 @@ class Idox:
                                "Accept-Language": "en-GB,en;q=0.9"})
         self.pause = pause
         self._last = 0.0
+        self._ca = {}                                # host -> CA bundle with its checked intermediate
 
     def _req(self, method, url, **kw):
         wait = self.pause - (time.time() - self._last)
         if wait > 0: time.sleep(wait)
-        last_err = None
+        last_err, ssl_fixed = None, False
+        host = urlparse(url).hostname or ""
         for attempt in range(4):
             try:
-                r = self.s.request(method, url, timeout=TIMEOUT, **kw)
+                ca = {"verify": self._ca[host]} if host in self._ca else {}   # still verified, never switched off
+                r = self.s.request(method, url, timeout=TIMEOUT, **ca, **kw)
                 self._last = time.time()
             except requests.RequestException as e:   # connection reset, timeout, DNS
                 last_err = e
+                if _is_ssl_error(e):
+                    bundle = None if ssl_fixed else aia_bundle(host, self.s)
+                    if bundle:                       # retry once with the missing intermediate certificate
+                        ssl_fixed = True
+                        self._ca[host] = bundle
+                        continue
+                    raise RegisterError("ssl_error", _ssl_detail(host), url) from None
                 if attempt >= 1:
                     break
                 time.sleep(1.5)
@@ -997,13 +1132,25 @@ class ListReader:
         self.s = session or requests.Session()
         self.cache = Path(cache or LIST_CACHE) / council
         self._last = 0.0
+        self._ca = {}                                # host -> CA bundle with its checked intermediate
 
     def get(self, url, binary=False):
         wait = self.pause - (time.time() - self._last)
         if wait > 0: time.sleep(wait)
+        host = urlparse(url).hostname or ""
         try:
-            r = self.s.get(url, timeout=TIMEOUT, headers={"User-Agent": UA})
+            try:
+                ca = {"verify": self._ca[host]} if host in self._ca else {}
+                r = self.s.get(url, timeout=TIMEOUT, headers={"User-Agent": UA}, **ca)
+            except requests.RequestException as e:
+                bundle = aia_bundle(host, self.s) if _is_ssl_error(e) and host not in self._ca else None
+                if not bundle:
+                    raise
+                self._ca[host] = bundle              # retry once with the checked intermediate, for this host only
+                r = self.s.get(url, timeout=TIMEOUT, headers={"User-Agent": UA}, verify=bundle)
         except requests.RequestException as e:
+            if _is_ssl_error(e):
+                raise RegisterError("ssl_error", _ssl_detail(host), url) from None
             raise RegisterError("unreachable", f"{type(e).__name__}: {str(e)[:140]}", url)
         finally:
             self._last = time.time()
