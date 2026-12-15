@@ -161,6 +161,10 @@ jobs:
         env:
           # "Run workflow" with force ticked also rebuilds today's board (claims, notes, pins and snoozes are kept)
           BOARD_FORCE: ${{ inputs.force && '--force' || '' }}
+          # Free public-data keys for report pack research (agents/facts): EPC certificates and Companies House.
+          # Without them those questions are asked instead. Never printed.
+          EPC_API_KEY: ${{ secrets.EPC_API_KEY }}
+          COMPANIES_HOUSE_KEY: ${{ secrets.COMPANIES_HOUSE_KEY }}
         run: |
           rc=0
           python -m register.tasks --master output/register/board_master.xlsx --out output/register/board_copy.xlsx --top 0 --publish $BOARD_FORCE || rc=$?
