@@ -177,17 +177,14 @@ class Sources:
                     except (ValueError, IndexError): pass
 
     def job_emails(self, ref, party_emails):
-        """Emails linked to the job, minus noise: weak links (property name, postcode, client address) only count
-        when someone on the job is on the email (from, to or cc), unless the link is medium."""
+        """Emails linked to the job, minus noise: high and medium links are kept, strong or weak; a weak link
+        from a noise sender is dropped. (party_emails is kept in the signature for callers.)"""
         keep = []
         for m in self.msgs.get(ref, []):
             if m.get("is_draft") == "True" or m.get("link_confidence") not in ("high", "medium"): continue
             if m.get("mailbox") == "calls": keep.append(m); continue   # a call has no email addresses to check; its link is enough
             rule = m.get("link_rule") or ""; strong = any(s in rule for s in STRONG)
-            addrs = {(m.get("frm") or "").lower()} | {a.strip().lower() for a in (m.get("to") or "").split(";")} | {a.strip().lower() for a in (m.get("cc") or "").split(";")}
-            if not strong:
-                if NOISE.search(m.get("frm") or ""): continue
-                if m.get("link_confidence") != "medium" and not (addrs & party_emails): continue   # a medium link is kept; the other weak links need someone on the job
+            if not strong and NOISE.search(m.get("frm") or ""): continue   # high and medium links are kept; only noise drops
             keep.append(m)
         return keep + self.client_calls.get(ref.split("-")[0], [])[-CLIENT_CALLS:]
 
@@ -196,7 +193,7 @@ class Sources:
         ids = []
         for ref in refs:
             cref = ref.split("-")[0]
-            pe = {(c.get("email") or "").lower() for c in self.contacts.get(ref, []) if c.get("role") != ""} | self.client_emails.get(cref, set())
+            pe = {(c.get("email") or "").lower() for c in self.contacts.get(ref, []) if c.get("role") != "" and c.get("email")} | self.client_emails.get(cref, set())
             ids += [m["message_id"] for m in self.job_emails(ref, pe)]
         self.load_bodies(ids)
         self.load_attachment_texts([a["key"] for ref in refs for a in self.job_attachments(ref)])
@@ -285,7 +282,7 @@ def build(src, ref, today):
         if e in seen or (c.get("role") == "other" and NOISE.search(e)): continue
         seen.add(e)
         people.append({k: c.get(k, "") for k in ("name", "email", "phone", "organisation", "role", "last_seen")})
-    party_emails = {p["email"] for p in people if p.get("role") != ""} | src.client_emails.get(cref, set())
+    party_emails = {p["email"] for p in people if p.get("role") != "" and p.get("email")} | src.client_emails.get(cref, set())
     # ---- events ----
     ev = []
     def add(kind, date, src_chip, text, **extra):
@@ -307,6 +304,7 @@ def build(src, ref, today):
     src.load_bodies([m["message_id"] for m in keep])
     involved = set()
     for m in keep: involved |= {(m.get("frm") or "").lower()} | {a.strip().lower() for a in (m.get("to") or "").split(";")} | {a.strip().lower() for a in (m.get("cc") or "").split(";")}
+    # the people list still hides other/client? roles unless they are on a kept email; party_emails no longer excludes them
     people = [p for p in people if p["email"] in involved or p.get("role") not in ("other", "client?", "")][:12]
     dedupe = set()
     for m in sorted(keep, key=lambda m: m.get("date") or ""):
