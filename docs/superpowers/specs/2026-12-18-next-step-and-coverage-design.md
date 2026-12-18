@@ -47,7 +47,7 @@ Today they can't:
 
 Fallback cards (`to_register.fallback_cells`) are marked as fallback, so they never count as a fresh AI card.
 
-**A2. Written once.** The run writes the result to the Jobs tab "Next action (specific)" and a new grey "Next step source" column. The board, Context File PDF, Job cards tab, brief, desk pages, overview table and run report all read that. No consumer picks its own.
+**A2. Decided once.** The resolver is a pure function. The board, Context File PDF, brief and run report all call it with the same inputs; the PDF is rendered before the board run, so it can't read a stored field. The daily run writes the result to the grey Jobs columns "Next step" and "Next step source" for people and the desk. No consumer picks its own.
 
 **A3. Checked once.** The resolver applies the draft-email check and the role check. `cards/validate.py` refuses a card whose step breaks them, so the AI rewrites it. The draft regex also catches "send the draft" and "check Drafts".
 
