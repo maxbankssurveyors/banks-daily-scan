@@ -192,4 +192,12 @@ lx = ML.link_message(m_x, ctx8)
 check(not lx[0], "test_unknown_ref_not_linked")
 ur = ML.unknown_refs({"x1": m_x, "f1": m_f}, {"x1": lx, "f1": ML.link_message(m_f, ctx8)}, jobs8, [])
 check({(r["ref"], r["where_found"]) for r in ur} == {("C900-99", "subject"), ("C5-123", "body"), ("C900-97", "forwarded text"), ("C900-98", "attachment text")}, "unknown refs listed with where they were found; linked mail not listed")
+# review fixes: unmatched text cached, mail linked by 1a next run still gets attachment rows; two jobs in a forward link none by rule 1
+ucache = {"att:u2/s.pdf": "Our ref C900-1", "unm:att:u2/s.pdf": "2026-12-18"}
+check(not ML.attachments_done("u2", ["s.pdf"], {}, ucache), "cached by the unmatched path, no rows yet: the job pass still runs (from cache, no download)")
+check(ML.attachments_done("u2", ["s.pdf"], {"att:u2/s.pdf": {}}, ucache), "once the rows exist the mail is not passed again")
+check(ML.attachments_done("u3", ["s.pdf"], {}, {"att:u3/s.pdf": "x"}), "text cached by the normal path stays done")
+m_2 = msg("two", "x@example.com", ["luke@" + OWN], "Fwd: list", ML.trim_body("See below\n\nFrom: A <a@example.com>\nSent: 1 Dec\n\nC900-1 and C900-123"), "2026-12-01T09:00:00Z",
+          body_refs="C900-1 C900-123")
+check(not ML.link_message(m_2, ctx8)[0], "forwarded text naming two known jobs links by no rule 1")
 print("ALL PASS")

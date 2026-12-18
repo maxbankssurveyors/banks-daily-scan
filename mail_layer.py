@@ -253,7 +253,9 @@ def explicit_job(msg, ctx):
     jobs, al = ctx["jobs"], ctx["aliases"]
     subj, body = msg.get("subject") or "", msg.get("body") or ""
     text = subj + "\n" + body
-    for _, src in ref_sources(msg):
+    fwd = {apply_alias(f"C{int(a)}-{int(b)}", text, al) for a, b in JOBREF_RX.findall(msg.get("body_refs") or "")} & set(jobs)
+    for where, src in ref_sources(msg):
+        if where == "forwarded text" and len(fwd) > 1: continue   # the whole body names two or more jobs: a digest or chain, no one job
         for a, b in JOBREF_RX.findall(src):
             r = apply_alias(f"C{int(a)}-{int(b)}", text, al)
             if r in jobs: return r, r != f"C{int(a)}-{int(b)}"
@@ -280,6 +282,11 @@ def unknown_refs(messages, links, jobs, aliases):
                 if r not in jobs and (mid, r, where) not in seen:
                     seen.add((mid, r, where)); out.append(dict(message_id=mid, ref=r, where_found=where))
     return out
+
+def attachments_done(mid, names, attachments, cache):
+    """True when a job email's attachments need no pass: each has its rows in attachments, or was cached by the normal path.
+    Text the unmatched path cached (an "unm:" marker) has no rows yet, so mail linked by rule 1a later still gets them (no download)."""
+    return bool(names) and all(f"att:{mid}/{n}" in attachments or (f"att:{mid}/{n}" in cache and f"unm:att:{mid}/{n}" not in cache) for n in names)
 
 ATT_TYPES = (".pdf", ".docx", ".xlsx", ".xlsm")
 def unmatched_attachment_plan(store, links, cache, today, cap, days=90):
