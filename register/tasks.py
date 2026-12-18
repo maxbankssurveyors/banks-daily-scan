@@ -40,7 +40,7 @@ from register import fees as FEES         # noqa: E402
 from register import rules as RR          # noqa: E402  old step names -> today's (current_name)
 from shared.next_step import (            # noqa: E402,F401  the one resolver; re-exported so callers and tests keep working
     TITLE_MAX, DUE_BY, date_words, card_action, DRAFT_TASK, no_draft, CARD_KINDS, card_kind, NEXT_KINDS, next_kind,
-    SETUP_STEP, SIGNED_TERMS, rules_chain, reached, chain_step, card_fresh, resolve)
+    SETUP_STEP, SIGNED_TERMS, rules_chain, reached, chain_step, card_fresh, resolve, day, num, rows)
 
 CFG = ROOT / "config"
 JOBREF = re.compile(r"\bC?\s?(\d{1,3})\s?-\s?(\d{1,3})\b", re.I)
@@ -56,24 +56,7 @@ def ref(s):
     m = JOBREF.search(str(s or ""))
     return f"C{int(m.group(1))}-{int(m.group(2))}" if m else None
 
-def day(v):
-    if isinstance(v, dt.datetime): return v.date()
-    if isinstance(v, dt.date): return v
-    m = ISO.search(str(v or ""))
-    try: return dt.date.fromisoformat(m.group(1)) if m else None
-    except ValueError: return None
-
-def num(v):
-    try: return float(v)
-    except (TypeError, ValueError): return FEES.money(v)
-
-
-# ---------------------------------------------------------------- reading
-def rows(wb, tab):
-    if tab not in wb.sheetnames: return []
-    it = wb[tab].iter_rows(values_only=True)
-    head = [str(h).strip() if h is not None else "" for h in next(it, [])]
-    return [dict(zip(head, r)) for r in it if any(v not in (None, "") for v in r)]
+# day, num and rows have one copy, in shared/next_step.py (imported above)
 
 def read_xero(path):
     """Xero sales invoices export -> list of {job, date, net, total, number, status, due}."""

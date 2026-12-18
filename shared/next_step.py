@@ -10,7 +10,7 @@ TITLE_MAX = 72                     # a title stays short; a longer line is kept 
 ISO = re.compile(r"(\d{4}-\d{2}-\d{2})")
 
 
-def _day(v):
+def day(v):
     if isinstance(v, dt.datetime): return v.date()
     if isinstance(v, dt.date): return v
     m = ISO.search(str(v or ""))
@@ -18,11 +18,11 @@ def _day(v):
     except ValueError: return None
 
 
-def _num(v):
+def num(v):
     try: return float(v)
     except (TypeError, ValueError): return FEES.money(v)
 
-def _rows(wb, tab):
+def rows(wb, tab):
     if tab not in wb.sheetnames: return []
     it = wb[tab].iter_rows(values_only=True)
     head = [str(h).strip() if h is not None else "" for h in next(it, [])]
@@ -76,11 +76,12 @@ DRAFT_TASK = re.compile(
     r"(?:(?:in|from)\s+(?:the\s+|[A-Z][a-z]+['’]s\s+)?drafts(?:\s+folder)?\s+)?(?:to|for)\s+(?P<who>.+?)"
     r"(?:\s+(?:about|on|re|regarding|asking (?:for|about))\s+(?P<what>.+?))?(?:,?\s+because\s+(?P<why>.+))?$", re.I)
 
-# Wider net than DRAFT_TASK, used only to reject: wording with no "to/for {who}" still tells a person to handle an
-# unsent draft, which no one but its owner can do. no_draft() rewrites only what DRAFT_TASK matches.
+# Wider net than DRAFT_TASK, used only to reject steps that handle an EXISTING unsent draft, which no one but its
+# owner can do: a handling verb then "draft", or any mention of the Drafts folder. Never a step that starts "Draft ...".
 DRAFT_WORDING = re.compile(
-    r"\bdrafts?\b.*\b(email|reply|message|folder)\b|^(send|check|review|finish)\s+(the\s+)?draft\b|"
-    r"^(finish|complete|check|review|approve|finali[sz]e)\s+(off\s+)?(the\s+)?drafted\b", re.I)
+    r"^(?:send|check|review|finish(?:\s+off)?|complete|approve|look over|tidy up|finali[sz]e|sign off)\s+"
+    r"(?:(?:the|your|a|an|\S+['’]s)\s+)?(?:unsent\s+)?draft(?:ed)?\b|"
+    r"\bdrafts\s+folder\b|\bin\s+(?:(?:the|\S+['’]s)\s+)?drafts\b", re.I)
 
 def is_draft_task(text):
     """True for a step that tells someone to send, check or finish an unsent draft."""
@@ -121,9 +122,9 @@ SIGNED_TERMS = re.compile(r"\bchase (the )?signed terms\b|\bwait for the client 
 def rules_chain(wb):
     """{(service, step lower): (task no., following step)} from the Rules tab."""
     out = {}
-    for r in _rows(wb, "Rules"):
+    for r in rows(wb, "Rules"):
         sv, step = str(r.get("Service (standard)") or "").strip(), str(r.get("Task (do this)") or "").strip()
-        if sv and step: out[(sv, step.lower())] = (_num(r.get("Task no.")), str(r.get("Then next task") or "").strip())
+        if sv and step: out[(sv, step.lower())] = (num(r.get("Task no.")), str(r.get("Then next task") or "").strip())
     return out
 
 def reached(job):
@@ -156,9 +157,9 @@ def card_fresh(job, card):
     evidence date counts as old), and its Confidence is not low or fallback. Job first, card as the fallback place
     for each field."""
     pick = lambda k: job.get(k) if job.get(k) not in (None, "") else (card or {}).get(k)
-    checked = _day(pick("Last deep check"))
+    checked = day(pick("Last deep check"))
     if not checked: return False
-    evidence = _day(pick("Last evidence update"))
+    evidence = day(pick("Last evidence update"))
     if evidence and checked < evidence: return False
     return str(pick("Confidence") or "").strip().lower() not in ("low", "fallback")
 
