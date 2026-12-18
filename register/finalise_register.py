@@ -235,8 +235,11 @@ def finalise(built: Path, live: Path | None, out_dir: Path, cfg_dir: Path, gen_f
     table_tab(wb, "Email links to check", ["Message id", "date", "subject", "frm", "client_ref", "link_rule", "link_confidence", "Correct job ref"], el, [14, 11, 60, 30, 9, 30, 10, 14], GREY, before)
     table_tab(wb, "Calls to check", CALL_COLS, call_rows(out_dir), [14, 16, 14, 14, 9, 60, 12, 12, 40, 10, 14, 14, 30], GREY, before)
     table_tab(wb, "Monday updates", ["job_ref", "client_ref", "date", "author", "item_name", "text", "board", "item_id", "update_id", "reply_to"], rows("monday_updates.csv"), [10, 9, 18, 18, 30, 100, 12, 12, 12, 12], GREY, before)
-    dg_ = {r_["job_ref"]: {"trimmed": {"events_dropped": r_.get("events_dropped"), "emails_cut": r_.get("emails_cut")}} for r_ in rows("digest_trimmed.csv") if r_.get("job_ref")}
-    mr = missed.missed_rows(rows("messages_index.csv"), rows("files_index.csv"), rows("monday_updates.csv"), dg_, rows("unknown_refs.csv"), rows("link_override_rejects.csv"))
+    try:   # a bad row must not stop the finalise: an empty Missed tab is better than no master
+        dg_ = {r_["job_ref"]: {"trimmed": {"events_dropped": r_.get("events_dropped"), "emails_cut": r_.get("emails_cut")}} for r_ in rows("digest_trimmed.csv") if r_.get("job_ref")}   # last run's: cards run after this step
+        mr = missed.missed_rows(rows("messages_index.csv"), rows("files_index.csv"), rows("monday_updates.csv"), dg_, rows("unknown_refs.csv"), rows("link_override_rejects.csv"))
+    except Exception as e_:
+        print(f"Missed tab left empty: {type(e_).__name__}: {e_}"); mr = []
     table_tab(wb, "Missed", missed.COLS, mr, [30, 70, 8, 16, 12], GREY, before)   # key: Kind + Item
     q = rows("change_queue.csv")
     table_tab(wb, "Change Queue", ["run_date", "job_ref", "what_changed", "status", "processed_date"], q, [11, 10, 90, 10, 12], GREY, before)

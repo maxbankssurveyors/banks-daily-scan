@@ -43,8 +43,8 @@ r = of(M.missed_rows([], [], [], {}, [], [dict(message_id="m1", job_ref="C900-99
 check("rejects: listed with reason", len(r) == 1 and "C900-99" in r[0]["Item"] and "no such job" in r[0]["Item"])
 
 r = of(M.missed_rows([], [], [], {"C900-1": {"trimmed": {"events_dropped": 3, "emails_cut": 2}}, "C900-2": {"trimmed": {"events_dropped": 0, "emails_cut": 0}},
-                                  "C900-3": {}}, []), "Card trimmed")
+                                  "C900-3": {}}, []), "Card trimmed (last run)")
 check("trimmed: only jobs that lost something", len(r) == 1 and r[0]["Item"].startswith("C900-1") and r[0]["Count"] == 5)
-check("trimmed: csv strings accepted", M.missed_rows([], [], [], {"C900-4": {"trimmed": {"events_dropped": "2", "emails_cut": ""}}}, [])[0]["Count"] == 2)
+check("trimmed: csv strings accepted", M.missed_rows([], [], [], {"C900-4": {"trimmed": {"events_dropped": "2", "emails_cut": "x"}}}, [])[0]["Count"] == 2)
 check("nothing missing, nothing crashes", M.missed_rows([], [], [], {}, []) == [] and M.missed_rows(None, None, None, None, None) == [])
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

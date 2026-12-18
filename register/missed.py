@@ -1,11 +1,17 @@
 """missed.py - what the pipeline failed to link to a job, for the grey "Missed" tab on the master.
 Pure: rows in, rows out. No network."""
-import collections, re
+import collections, re, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from mail_layer import NOISE_ADDR
 
 COLS = ["Kind", "Item", "Count", "Role", "Example date"]
-NOISE = re.compile(r"no-?reply|noreply|donotreply|do-not-reply|notification|newsletter|mailer|marketing|receipt|orders?@|news@|"
-                   r"accounts\.google|microsoft|linkedin|facebook|amazon|paypal|ebay|rightmove|zoopla|onthemarket|mailer-daemon|postmaster", re.I)
+NOISE = re.compile(r"mailer-daemon|postmaster", re.I)   # on top of mail_layer.NOISE_ADDR
 TOP_SENDERS = 50
+
+def _int(v):
+    s = str(v if v is not None else "").strip()
+    return int(s) if s.isdigit() else 0
 
 def _row(kind, item, count, role="", date=""):
     return {"Kind": kind, "Item": item, "Count": count, "Role": role, "Example date": date}
@@ -22,7 +28,7 @@ def missed_rows(msg_rows, files, monday_updates, digests, unknown_refs, rejects=
     for m in msg_rows or []:
         if (m.get("link_confidence") or "") != "unmatched" or (m.get("direction") or "") != "in": continue
         frm = (m.get("frm") or "").strip().lower()
-        if not frm or NOISE.search(frm) or (m.get("role") or "") in ("internal", "junk"): continue
+        if not frm or NOISE_ADDR.search(frm) or NOISE.search(frm) or (m.get("role") or "") == "internal": continue
         senders[frm].append(m.get("date") or ""); roles[frm] = m.get("role") or ""
     for frm, ds in sorted(senders.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:TOP_SENDERS]:
         n, last = _top(ds); out.append(_row("Sender with no job", frm, n, roles[frm], last))
@@ -48,6 +54,6 @@ def missed_rows(msg_rows, files, monday_updates, digests, unknown_refs, rejects=
     # cards whose evidence was cut
     for ref in sorted(digests or {}):
         t = (digests[ref] or {}).get("trimmed") or {}
-        ed, ec = int(t.get("events_dropped") or 0), int(t.get("emails_cut") or 0)
-        if ed or ec: out.append(_row("Card trimmed", f"{ref} ({ed} events dropped, {ec} emails cut)", ed + ec))
+        ed, ec = _int(t.get("events_dropped")), _int(t.get("emails_cut"))
+        if ed or ec: out.append(_row("Card trimmed (last run)", f"{ref} ({ed} events dropped, {ec} emails cut)", ed + ec))
     return out
