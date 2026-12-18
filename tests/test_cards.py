@@ -90,5 +90,40 @@ check("staff note puts a job near the front", run_cards.change_size(dict(photos,
 check("only a current-format card counts as written (older AI cards and basic cards come out of the folders)",
       run_cards.current_format({"Evidence hash": f"v{digest.CARD_FORMAT}-abc"}) and not run_cards.current_format({"Evidence hash": "0123456789abcdef"})
       and not run_cards.current_format({"Evidence hash": ""}) and not run_cards.current_format(None))
+# 5. Context File, validator and fallback cards use the shared next-step resolver (fictional data)
+from shared.next_step import resolve
+SVC = "Planning - Test service"
+CH = {(SVC, "chase signed terms"): (1, "Draw the site plan"), (SVC, "draw the site plan"): (2, "")}
+TD = dt.date(2026, 12, 18)
+jb = {"Job ref": "C900-1", "Service (standard)": SVC, "Next action": "Draw the site plan",
+      "Next action (specific)": "1. Ann: Phone the council about access. (by 20 Dec 2026)",
+      "Last deep check": "2026-12-01", "Last evidence update": "2026-12-15", "Confidence": "high"}
+crow = {"Job ref": "C900-1", "Next steps (Context File)": "Phone the council about access ¦ The council asked ¦ 20 Dec 2026 ¦ Ring the planning officer · Note the call ¦ Done when the call is noted"}
+stale = render._next_step(crow, jb, CH, TD)
+check("PDF step matches the board when the card is stale", stale[0] == resolve(jb, crow, CH, TD)["text"] == "Draw the site plan"
+      and stale[1] == "From the job's standard steps." and stale[3] == [])
+fresh_job = dict(jb, **{"Last deep check": "2026-12-16"})
+fresh = render._next_step(crow, fresh_job, CH, TD)
+check("a fresh card keeps its rich detail in the PDF", fresh[0] == "Phone the council about access" and fresh[3] == ["Ring the planning officer", "Note the call"]
+      and fresh[4].startswith("Done when"))
+check("a staff override shows its source note", render._next_step(dict(crow, **{"Override: next action": "Call the client"}), jb, CH, TD)[1] == "Set by staff on the master spreadsheet.")
+check("no Jobs row: the card row alone is used", render._next_step(crow, None, CH, TD)[0] == "Phone the council about access")
+
+# validator: no draft step, no step led by a staff name from config/staff.csv
+import copy
+tmp = tempfile.mkdtemp()
+with open(os.path.join(tmp, "staff.csv"), "w", encoding="utf-8") as f: f.write("name,role\nAlex,surveying\nSam,admin\n")
+fic = validate.staff_names(tmp)
+check("staff names read from a staff file", fic == {"alex", "sam"})
+def with_action(a): return dict(copy.deepcopy(card), next_steps=[{"who": "surveyor", "action": a, "by": "", "cites": ["E1"]}])
+def wording(a): return [p for p in validate.check(with_action(a), dg, None, fic)[1] if "next step" in p and p.startswith("wording:")]
+check("validate rejects a draft step", any("draft" in p for p in wording("Check the draft in Drafts")) and any("draft" in p for p in wording("Send the draft")))
+check("validate rejects a step led by a person's name", any("staff name" in p for p in wording("Alex to phone the council")))
+check("validate accepts a clean step", not wording("Send the council an email about the wildlife report because they asked for it"))
+check("validate accepts a draft document step", not wording("Draft the wildlife report"))
+
+fb2 = to_register.fallback_cells(dict(dgx, facts=dict(dgx["facts"], register_waiting_on="client", register_next_action="Chase", stage_auto="x", internal_deadline="")),
+                                 dt.date(2026, 12, 3), "Basic card only")
+check("fallback cells carry Confidence 'fallback'", fb2["Confidence"] == "fallback")
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

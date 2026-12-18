@@ -120,7 +120,7 @@ def fallback_cells(dg, today, why):
     return {"Job in short": "", "In plain English": "", "Waiting on": (f["register_waiting_on"] or "UNCLEAR").upper(), "Waiting on (why)": "",
             "Where it's at": NOT_YET, "Steps": "", "What we've done so far": "", "Next action": f["register_next_action"],
             "Deadline note": f["internal_deadline"], "Watch out": "", "Card timeline": "", "Who's who": "", "Terms explained": "",
-            "Reference numbers": "", "Checks": why, "Confidence": "", "Card updated": today, "Evidence hash": "", "Card PDF": None}
+            "Reference numbers": "", "Checks": why, "Confidence": "fallback", "Card updated": today, "Evidence hash": "", "Card PDF": None}
 
 def write(wb, entries, live_cards, glossary, today, run_note=None):
     """entries: {ref: dict(dg=digest, cells=dict of AI cells or None)}. live_cards: {ref: previous row dict}."""

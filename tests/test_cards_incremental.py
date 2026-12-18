@@ -120,7 +120,8 @@ rows = {REF: row}
 real = (run_cards.card_rows, run_cards.render.card_pdf, run_cards.WORK)
 work = Path(tempfile.mkdtemp())
 run_cards.card_rows = lambda x: (rows, {})
-run_cards.render.card_pdf = lambda r, c, p: Path(p).write_bytes(b"%PDF " + json.dumps(r, default=str).encode())
+run_cards.step_inputs = lambda x: ({}, {})
+run_cards.render.card_pdf = lambda r, c, p, job=None, chain=None: Path(p).write_bytes(b"%PDF " + json.dumps(r, default=str).encode())
 run_cards.WORK = work
 try:
     cfg = {"WRITE_CARDS_TO_SHAREPOINT": "yes"}; sp = SP(); m = work / "pdf_manifest.json"; quiet = lambda s: None

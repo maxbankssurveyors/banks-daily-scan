@@ -8,8 +8,11 @@ Two kinds of check:
 - readability (the reader is a newcomer on their first day): no abbreviation left unexplained, no very long sentences,
   and the sections a newcomer needs are filled in.
 """
-import re, json, datetime as dt
-from common import d
+import re, sys, csv, json, datetime as dt
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # shared/ lives at the repo root
+from common import d, CFG
+from shared.next_step import is_draft_task
 
 PARTIES = {"US", "CLIENT", "COUNCIL", "THIRD PARTY", "UNCLEAR"}
 MONEY = re.compile(r"£\s?([\d,]+(?:\.\d{1,2})?)")
@@ -24,6 +27,14 @@ INITIALS = re.compile(r"\b(?:[A-Z]\.?\s?){1,3}(?=[A-Z][a-z])")
 MAX_WORDS = 30
 STAFF = re.compile(r"\b(Luke|Jessica|Jess|Josh|Maxwell)\b")
 NO_RECORD = re.compile(r"(check|review|confirm|decide|consider|look into|look at|think about|monitor|keep an eye|wait)\b", re.I)
+
+def staff_names(cfg_dir=CFG):
+    """Lower-case first names from config/staff.csv (the same read as register/tasks.py staff_names)."""
+    try:
+        with open(Path(cfg_dir) / "staff.csv", encoding="utf-8") as f:
+            return {str(r.get("name") or "").strip().lower() for r in csv.DictReader(f)} - {""}
+    except OSError:
+        return set()
 
 def _num(s):
     try: return f"{float(s.replace(',', '')):.2f}"
@@ -64,8 +75,9 @@ def glossary_names(glossary):
             if n: out |= set(ABBR.findall(n)) | {n.upper()}
     return out
 
-def check(card, dg, glossary=None):
+def check(card, dg, glossary=None, staff=None):
     problems = []
+    staff = staff_names() if staff is None else {str(n).lower() for n in staff}
     # the previous card's own words are not evidence: an amount or name it got wrong must not pass the checks
     blob = json.dumps({k: v for k, v in dg.items() if k != "previous_card"}, ensure_ascii=False)
     nums_in_digest = {_num(m) for m in MONEY.findall(blob)} | {_num(m) for m in re.findall(r"(?<![\d/])(\d{2,3}(?:,\d{3})*(?:\.\d{2})?|\d{3,7}(?:\.\d{2})?)(?![\d/])", blob)}
@@ -102,6 +114,13 @@ def check(card, dg, glossary=None):
         said = " ".join([str(s_.get("action") or ""), str(s_.get("context") or ""), " ".join(str(h) for h in s_.get("how") or []), str(s_.get("done_when") or "")])
         m_ = STAFF.search(said)
         if m_: problems.append(f"wording: the next step names a member of staff ({m_.group(1)}): {said[max(0, m_.start() - 30):m_.end() + 30]}")
+        else:
+            lead = re.match(r"\s*([A-Za-z]+)", str(s_.get("action") or ""))
+            if lead and lead.group(1).lower() in staff:
+                problems.append(f"wording: the next step starts with a staff name ({lead.group(1)}): {str(s_.get('action'))[:80]!r}")
+        # an unsent-draft step is never a next step: it is "Send {who} an email about {what} because {why}"
+        if is_draft_task(str(s_.get("action") or "")):
+            problems.append(f"wording: the next step is about an unsent draft: {str(s_.get('action'))[:80]!r}")
         # a step names a role and leaves a record the daily scan can see (Maxwell, 18 Dec 2026)
         if str(s_.get("who") or "").strip().lower() not in ("surveyor", "admin", "client"):
             problems.append(f"wording: the next step's who is not a role (surveyor, admin or client): {s_.get('who')!r}")

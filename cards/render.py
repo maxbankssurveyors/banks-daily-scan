@@ -3,7 +3,9 @@ render.py - Context File PDFs ("C12-3 Context File.pdf") from the Job cards tab 
   card_pdf(row, client, path)        one Context File (the file saved in the job folder)
   pack_pdf(rows, clients, path, ...)  a grouped pack like the backlog review: cover, at a glance, then the cards
 """
-import re, datetime as dt
+import re, sys, datetime as dt
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # shared/ lives at the repo root
 from xml.sax.saxutils import escape
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
@@ -11,6 +13,7 @@ from reportlab.lib.units import mm
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, KeepTogether, CondPageBreak
 from common import d, uk, money
+from shared.next_step import resolve
 
 NAVY = colors.HexColor("#1F3864"); GREYBG = colors.HexColor("#F2F2F2"); LINE = colors.HexColor("#BFBFBF")
 YEL = colors.HexColor("#FFF2CC"); REDBG = colors.HexColor("#F8CBAD")
@@ -185,18 +188,30 @@ def _timeline(row):
     return out
 
 
-def _next_step(row):
+SOURCE_NOTE = {"staff": "Set by staff on the master spreadsheet.", "next": "From the job's standard steps.", "monday": "From the job's standard steps."}
+
+def _next_step(row, job, chain, today):
     """-> (action, context, by, [how], done_when) or None: the ONE next step (after it we normally wait for someone).
-    A staff override wins; format 2 cards (no Next steps column) fall back to "Next action" with the name taken off."""
+    The shared resolver decides it (the same step the board shows). Only when the job card leads does the card's own
+    detail (context, how, done when) show; any other step is the resolver's text with a note saying where it came from.
+    With no Jobs row (job is None) the card row alone is used, as before."""
+    if job is None: return _card_step(row)
+    r = resolve(job, row, chain or {}, today)
+    if not r["text"]: return None
+    if r["source"] == "card": return _card_step(row, r["text"])
+    return (r["text"], SOURCE_NOTE.get(r["source"], ""), "", [], "")
+
+def _card_step(row, action=None):
+    """The card's own rich step. A format 2 card (no Next steps column) falls back to "Next action" with the name taken off."""
     if row.get("Override: next action"): return (str(row["Override: next action"]), "Set by staff on the master spreadsheet.", "", [], "")
     detail = _lines(row.get("Next steps (Context File)"))
     if detail:
         a, c, b, h, dw = (detail[0].split(" ¦ ") + [""] * 5)[:5]
-        return a, c, b, [x.strip() for x in h.split(" · ") if x.strip()], dw
+        return (action or a), c, b, [x.strip() for x in h.split(" · ") if x.strip()], dw
     for l in _lines(row.get("Next action"))[:1]:
         m = re.match(r"^\d+\.\s*([^:]{1,40}):\s*(.*?)(?:\s*\(by ([^)]+)\))?$", l)
-        return (m.group(2), "", m.group(3) or "", [], "") if m else (l, "", "", [], "")
-    return None
+        return (action or m.group(2), "", m.group(3) or "", [], "") if m else (action or l, "", "", [], "")
+    return (action, "", "", [], "") if action else None
 
 
 class Num(Flowable):
@@ -308,7 +323,7 @@ def _section_head(title, right=None):
                                 ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]), Spacer(1, 3)]
 
 
-def card_flow(row, client):
+def card_flow(row, client, job=None, chain=None):
     ref = str(row.get("Job ref") or "")
     today = d(row.get("Card updated")) or dt.date.today()
     out = []
@@ -336,7 +351,7 @@ def card_flow(row, client):
         if row.get("Where it's at"): out += [Spacer(1, 6), _x(row["Where it's at"], "ctx")]
     # 3. WHAT WE NEED TO DO NEXT: one step, as a card. Navy top with the step itself and its due date; then
     # "Why now" beside a numbered "How" checklist; then a tan strip with "Done when" and the key date.
-    nxt = _next_step(row)
+    nxt = _next_step(row, job, chain, today)
     key = str(row.get("Deadline note") or "")
     if nxt:
         a, c_, b, how, done_when = nxt
@@ -447,12 +462,12 @@ def _file_header(ref):
     return draw
 
 
-def card_pdf(row, client, path):
+def card_pdf(row, client, path, job=None, chain=None):
     ref = row.get("Job ref")
     doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=24 * mm, bottomMargin=15 * mm,
                             title=f"{ref} Context File", author="Banks Chartered Surveyors")
     hdr = _file_header(ref)
-    doc.build(card_flow(row, client), onFirstPage=hdr, onLaterPages=hdr)
+    doc.build(card_flow(row, client, job, chain), onFirstPage=hdr, onLaterPages=hdr)
 
 GROUPS = [("1. Overdue and in our court", "Past the deadline and waiting on us. These carry the most risk to client relationships."),
           ("2. Our court: work to progress", "Waiting on us, not yet past a deadline."),
@@ -467,7 +482,14 @@ def group_of(row, today):
     if p in ("CLIENT", "COUNCIL", "THIRD PARTY"): return 2
     return 3
 
-def pack_pdf(rows, clients, path, title=None, today=None):
+def _overview_step(row, jobs, chain, today):
+    """The At a glance line: the same step the card shows."""
+    job = (jobs or {}).get(str(row.get("Job ref") or ""))
+    if job is None: return row.get("Override: next action") or row.get("Next action")
+    n = _next_step(row, job, chain, today)
+    return n[0] if n else ""
+
+def pack_pdf(rows, clients, path, title=None, today=None, jobs=None, chain=None):
     today = today or dt.date.today()
     title = title or f"Job cards – {uk(today)}"
     grouped = [[] for _ in GROUPS]
@@ -483,7 +505,7 @@ def pack_pdf(rows, clients, path, title=None, today=None):
     for gi, (name, _) in enumerate(GROUPS):
         if not grouped[gi]: continue
         data = [head] + [[P(r.get("Job ref"), "small"), P(r.get("Client"), "small"), P(r.get("Service") or r.get("Job"), "small"), P(money(r.get("Fee £")) or "–", "small"),
-                          P(r.get("Override: next action") or r.get("Next action"), "small")] for r in grouped[gi]]
+                          P(_overview_step(r, jobs, chain, today), "small")] for r in grouped[gi]]
         flow += [P(name, "h2"), Table(data, colWidths=[W * 0.09, W * 0.18, W * 0.2, W * 0.08, W * 0.45], repeatRows=1,
                                       style=[("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.25, LINE)])]
     for gi, (name, blurb) in enumerate(GROUPS):
@@ -491,7 +513,7 @@ def pack_pdf(rows, clients, path, title=None, today=None):
         flow += [PageBreak(), P(name, "h1"), P(blurb, "sub"), Spacer(1, 6)]
         for i, r in enumerate(grouped[gi]):
             if i: flow += [CondPageBreak(120 * mm), Spacer(1, 10)]
-            flow += card_flow(r, clients.get(str(r.get("Job ref") or "").split("-")[0], {}))
+            flow += card_flow(r, clients.get(str(r.get("Job ref") or "").split("-")[0], {}), (jobs or {}).get(str(r.get("Job ref") or "")), chain)
     doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=20 * mm, bottomMargin=14 * mm,
                             title=title, author="Banks Chartered Surveyors")
     hdr = _header(title)

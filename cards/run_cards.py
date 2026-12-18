@@ -12,6 +12,7 @@ import sys, csv, json, re, time, shutil, hashlib, datetime as dt
 from pathlib import Path
 from urllib.parse import quote
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # shared/ lives at the repo root
 from common import OUT, CFG, WORK, HERE, CARD_FILE, OLD_CARD_FILES, settings, read_sheet, norm_ref, d, uk, save_json, load_json
 import digest, ai_step, validate, to_register, render
 
@@ -185,6 +186,20 @@ def card_rows(xlsx):
     _, rows = read_sheet(wb, "Job cards"); _, cl = read_sheet(wb, "Clients")
     return {norm_ref(str(r.get("Job ref") or "")): r for r in rows}, {str(c.get("Client ref") or ""): c for c in cl}
 
+def step_inputs(xlsx):
+    """-> ({job ref: Jobs row}, Rules chain): what the shared next-step resolver needs beside the Job cards row.
+    Fails soft: a missing tab or a bad Rules tab gives empty inputs and the PDF falls back to the card row alone."""
+    try:
+        from openpyxl import load_workbook
+        from shared.next_step import rules_chain
+        wb = load_workbook(xlsx, read_only=True)
+        _, jobs = read_sheet(wb, "Jobs")
+        jobs = {norm_ref(str(r.get("Job ref") or "")): r for r in jobs}
+        return jobs, rules_chain(wb)
+    except Exception as e:
+        print(f"  next-step inputs unavailable, Context File uses the card alone: {str(e)[:120]}", flush=True)
+        return {}, {}
+
 # Columns of a Job cards row that change every run without the card's text changing: not part of the PDF fingerprint.
 NOT_READER = {"Card updated", "Evidence hash", "Days late", "Days since activity", "Checks", "Confidence"}
 PDF_MANIFEST = WORK / "pdf_manifest.json"   # {ref: fingerprint of the card text last saved to SharePoint}; kept by the state
@@ -198,6 +213,7 @@ def publish_pdfs(xlsx, refs, cfg, sp, log, manifest_path=None):
     """Render the changed cards and (if WRITE_CARDS_TO_SHAREPOINT=yes) save each into its job folder.
     A card whose text is the same as the copy last saved to SharePoint is not uploaded again (manifest in output/)."""
     rows, clients = card_rows(xlsx)
+    jobs, chain = step_inputs(xlsx)
     pdir = WORK / "pdf"; pdir.mkdir(exist_ok=True)
     write = cfg.get("WRITE_CARDS_TO_SHAREPOINT", "no").lower() == "yes" and sp is not None
     clients_path = cfg.get("CLIENTS_PATH", "Banks Chartered surveyors/Clients")
@@ -210,7 +226,7 @@ def publish_pdfs(xlsx, refs, cfg, sp, log, manifest_path=None):
         if not row or not row.get("Evidence hash"): continue   # no PDF until the job's card has been written
         n_made += 1
         p = pdir / CARD_FILE.format(ref=r)
-        render.card_pdf(row, clients.get(r.split("-")[0], {}), p)
+        render.card_pdf(row, clients.get(r.split("-")[0], {}), p, jobs.get(r), chain)
         link = str(row.get("Card PDF") or "")
         if write and link:
             h = reader_hash(row, link)
@@ -258,11 +274,12 @@ def remove_basic_pdfs(remove, cfg, sp, log):
 
 def make_pack(xlsx, refs, title=None, today=None):
     rows, clients = card_rows(xlsx)
+    jobs, chain = step_inputs(xlsx)
     sel = [rows[r] for r in refs if r in rows]
     (WORK / "packs").mkdir(exist_ok=True)
     today = today or dt.date.today()
     out = WORK / "packs" / f"Job cards {today:%Y-%m-%d} ({len(sel)} jobs).pdf"
-    render.pack_pdf(sel, clients, out, title=title, today=today)
+    render.pack_pdf(sel, clients, out, title=title, today=today, jobs=jobs, chain=chain)
     return out
 
 def make_sp(cfg, log):
