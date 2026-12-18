@@ -315,7 +315,7 @@ def link_message(msg, ctx):
     if r: return r, r.split("-")[0], "1 job ref" + (" (alias)" if aliased else ""), "high"
     # 1a a job ref only in the text of an attachment (read on unmatched recent mail): medium, the file is not the email's own words
     r = attachment_ref_job(msg, ctx)
-    if r: return r, r.split("-")[0], "1a attachment ref", "medium" if takes_mail(jobs[r], ctx.get("today")) else "low"
+    if r: return (r, r.split("-")[0], "1a attachment ref", "medium") if takes_mail(jobs[r], ctx.get("today")) else (r, r.split("-")[0], "1a attachment ref (quiet job)", "low")
     # 2 known external refs (a ref on two or more jobs picks none: it falls through to the address rules)
     hits = collections.Counter()
     for typ, v in extract_refs(text):
@@ -348,7 +348,7 @@ def link_message(msg, ctx):
                 nm = named_jobs(text, grp, ctx)   # the contact also works on a sibling job: only a job the email names
                 if len(nm) == 1:
                     k = nm.pop()
-                    return k, jobs[j]["client"], "3 job contact + named", ("medium" if takes_mail(jobs[k], ctx.get("today")) else "low")
+                    return (k, jobs[j]["client"], "3 job contact + named", "medium") if takes_mail(jobs[k], ctx.get("today")) else (k, jobs[j]["client"], "3 job contact + named (quiet job)", "low")
                 return "", jobs[j]["client"], "3 job contact (client-level, job unclear)", "low"
         if a in ctx["addr_client"]: cl = ctx["addr_client"][a]; break
     rule = "3 client address" if cl else None
@@ -357,7 +357,7 @@ def link_message(msg, ctx):
         low = text.lower()
         wh = {j for w, j in ctx["word_job"].items() if w in low and re.search(r"\b" + re.escape(w) + r"\b", low)}   # whole words only
         if len(wh) == 1:
-            j = wh.pop(); return j, jobs[j]["client"], "4 property name", "medium" if takes_mail(jobs[j], ctx.get("today")) else "low"
+            j = wh.pop(); return (j, jobs[j]["client"], "4 property name", "medium") if takes_mail(jobs[j], ctx.get("today")) else (j, jobs[j]["client"], "4 property name (quiet job)", "low")
         up = text.upper()   # once, not once per postcode
         for pc, c in ctx["postcode_client"].items():
             if pc in up: cl = c; rule = "4 postcode"; break

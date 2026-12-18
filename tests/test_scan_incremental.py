@@ -164,7 +164,7 @@ check(lk[0] == "C900-1" and lk[2] == "1a attachment ref" and lk[3] == "medium", 
 jobs8["C900-5"] = dict(client="C900", service="Planning", stage="", status="Complete", last_activity="2026-06-01", files=[], words=set(), known_refs=[])
 m_c = msg("c1", "x@example.com", ["staff@" + OWN], "Documents", "See attached.", "2026-12-10T09:00:00Z", has_attachments=True, attachments=["scan.pdf"], att_refs="C900-5")
 lc = ML.link_message(m_c, ctx8)
-check(lc[0] == "C900-5" and lc[2] == "1a attachment ref" and lc[3] == "low", "1a ref to a Complete job older than 90 days links low")
+check(lc[0] == "C900-5" and lc[2] == "1a attachment ref (quiet job)" and lc[3] == "low", "1a ref to a Complete job older than 90 days links low")
 # the plan: recent unmatched mail is read, old mail, junk senders, drafts and linked mail are not; cached mail costs no download; cap holds
 pm = {"p1": msg("p1", "x@example.com", [], "a", "", "2026-12-10T09:00:00Z", has_attachments=True, attachments=["a.pdf"]),
       "p2": msg("p2", "x@example.com", [], "b", "", "2026-08-01T09:00:00Z", has_attachments=True, attachments=["b.pdf"]),
