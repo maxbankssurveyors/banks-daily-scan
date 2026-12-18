@@ -110,11 +110,12 @@ class Sources:
         self.contacts = by_job(rows("job_contacts.csv"))
         self.background = by_job(rows("job_background.csv"))
         self.invoices = by_job(rows("invoices.csv"))
-        self.mupdates = by_job(rows("monday_updates.csv"))
+        mu = rows("monday_updates.csv")
+        self.mupdates = by_job(mu)
         self.mextra = by_job(rows("monday_extra.csv"))
         # Monday updates on a client's item or board with no job ref: shown on each Active job of that client, marked client-level
         self.mclient = collections.defaultdict(list)
-        for r in rows("monday_updates.csv"):
+        for r in mu:
             if not norm_ref(r.get("job_ref") or "") and (r.get("client_ref") or "").strip(): self.mclient[r["client_ref"].strip()].append(r)
         # what the scan read out of each job's documents (facts.csv, grant_docs.csv); a missing file means no DOC events
         self.docfacts, self.docgrant = by_job(rows("facts.csv")), by_job(rows("grant_docs.csv"))
@@ -363,10 +364,11 @@ def build(src, ref, today):
         for r in sorted(getattr(src, "mclient", {}).get(cref, []), key=lambda r: r.get("date") or "")[-CLIENT_UPDATES:]:
             add("M", r.get("date"), "MONDAY", f"client-level update (not tied to one job) {r.get('author')}: {clip(r.get('text'), MONDAY_CHARS)}")
     docs = collections.OrderedDict()   # file -> (date, [what the scan read from it])
-    for r in getattr(src, "docfacts", {}).get(ref, []):
+    job_doc = lambda r: not (r.get("file") or "").startswith(("email:", "attachment:"))   # only job-folder documents: emails and attachments are E/A events
+    for r in filter(job_doc, getattr(src, "docfacts", {}).get(ref, [])):
         dd = docs.setdefault(r.get("file") or "", [r.get("modified") or "", []])
         dd[1].append(f"{r.get('kind')}: {r.get('value')}" + (f" ({clip(r.get('evidence'), 150)})" if r.get("evidence") else ""))
-    for r in getattr(src, "docgrant", {}).get(ref, []):
+    for r in filter(job_doc, getattr(src, "docgrant", {}).get(ref, [])):
         dd = docs.setdefault(r.get("file") or "", [r.get("modified") or "", []])
         dd[1].append("; ".join(f"{k}: {v}" for k, v in r.items() if v and k not in GRANT_SKIP))
     for fn, (dte, bits) in sorted(docs.items(), key=lambda kv: kv[1][0], reverse=True)[:DOC_PER_JOB]:
@@ -397,7 +399,7 @@ def build(src, ref, today):
         first = next((e["date"] for e in ev if re.match(r"\d{4}-\d\d-\d\d", e["date"] or "")), "")
         facts["client_since"] = f"not on the master; earliest evidence on this job is {first}" if first else ""
     recent = (today - dt.timedelta(days=150)).isoformat()
-    important = lambda e: e["kind"] in ("D", "X", "I", "P") or e["date"] >= recent   # "undated" sorts after every real date
+    important = lambda e: e["kind"] in ("D", "X", "I", "P") or (e["date"] >= recent and not (e["kind"] == "DOC" and e["date"] == "undated"))   # "undated" sorts after every real date
     keep_ev = [e for e in ev if important(e)][-45:]
     older = [e for e in ev if e not in keep_ev]
     keep_ev = sorted(older[:4] + [e for e in older[4:] if e["kind"] in ("E", "N", "M")][-10:] + keep_ev, key=lambda e: (e["date"], e["kind"]))

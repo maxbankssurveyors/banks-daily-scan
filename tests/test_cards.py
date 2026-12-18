@@ -177,7 +177,7 @@ sd = doc_src()
 for i in range(7):
     sd.docfacts["C900-1"].append(dict(client_ref="C900", job_ref="C900-1", kind="fee", value=f"{i}00", evidence="Fee agreed " + "x" * 900,
                                       file=f"C900/C900-1/doc{i}.docx", modified=f"2026-12-0{i + 1}"))
-sd.docgrant["C900-1"].append(dict(client_ref="C900", job_ref="C900-1", file="attachment: agreement.pdf", modified="2026-12-07", agreement_no="AG900", sbi="", start=""))
+sd.docgrant["C900-1"].append(dict(client_ref="C900", job_ref="C900-1", file="C900/C900-1/agreement.pdf", modified="2026-12-07", agreement_no="AG900", sbi="", start=""))
 ev = digest.build(sd, "C900-1", T)["events"]
 docs = [e for e in ev if e["id"].startswith("DOC")]
 check("digest includes up to 5 DOC events, newest first", len(docs) == 5 and docs[-1]["date"] == "2026-12-07" and "AG900" in docs[-1]["text"])
@@ -186,9 +186,21 @@ check("no facts.csv rows: no DOC events, no crash", not [e for e in digest.build
 sd2 = doc_src()
 for i in range(60): sd2.mupdates["C900-1"].append(dict(date=f"2026-12-{i % 7 + 1:02d}", author="A", text=f"update {i}"))
 for i in range(3): sd2.docfacts["C900-1"].append(dict(kind="fee", value="1", evidence="", file=f"d{i}", modified="2026-12-07"))
-# the cap is 45 recent events plus at most 4 + 10 older ones (existing rule); DOC events share it, they do not add to it
-n2 = digest.build(sd2, "C900-1", T)["events"]
-check("DOC events count toward the 45-event cap", len(n2) <= 45 + 14 and len(n2) < 63)
+# DOC events share the 45 cap: 3 DOC rows dated before 50 newer updates are pushed out of the recent 45
+sd2 = doc_src()
+for i in range(50): sd2.mupdates["C900-1"].append(dict(date="2026-12-07", author="A", text=f"update {i}"))
+for i in range(3): sd2.docfacts["C900-1"].append(dict(kind="fee", value="1", evidence="", file=f"d{i}", modified="2026-12-01"))
+n2 = digest.build(sd2, "C900-1", T)
+check("DOC events count toward the 45 cap: older DOC pushed out", sum(1 for e in n2["events"] if e["id"].startswith("M")) >= 45
+      and n2["older_not_shown"].get("DOC", 0) + sum(1 for e in n2["events"] if e["id"].startswith("DOC")) == 3
+      and sum(1 for e in n2["events"] if e["id"].startswith("M")) + n2["older_not_shown"].get("M", 0) == 50)
+sd3 = doc_src()
+for i in range(50): sd3.mupdates["C900-1"].append(dict(date="2026-12-07", author="A", text=f"update {i}"))
+sd3.docfacts["C900-1"].append(dict(kind="fee", value="1", evidence="", file="d", modified=""))
+check("undated DOC row is trimmed like the oldest", not [e for e in digest.build(sd3, "C900-1", T)["events"] if e["id"].startswith("DOC")])
+se = doc_src(); se.docfacts["C900-1"].append(dict(kind="fee", value="1", evidence="e", file="email: Re plans", modified="2026-12-05"))
+se.docgrant["C900-1"].append(dict(file="attachment: a.pdf", modified="2026-12-05", agreement_no="AG1"))
+check("facts/grant rows from emails and attachments make no DOC event", not [e for e in digest.build(se, "C900-1", T)["events"] if e["id"].startswith("DOC")])
 
 sc = doc_src()
 for i in range(8): sc.mclient["C900"].append(dict(job_ref="", client_ref="C900", date=f"2026-12-0{i + 1}", author="Pat", text=f"client note {i}"))
