@@ -54,7 +54,7 @@ def old_hash(row):
     """True for an AI card in today's format whose evidence hash was taken the old way (whole facts dict, before 8 Dec
     2026: "v2-" + hex, no "k"). Such a hash can never match again, so without the switch below every card is rewritten."""
     h = str((row or {}).get("Evidence hash") or "")
-    return current_format(row) and not h.startswith(digest.HASH_PREFIX)
+    return current_format(row) and not h.startswith(digest.HASH_PREFIX) and h != digest.REFUSED_HASH   # a refused card is re-asked, never restamped
 
 def prune_cache(cache, digests):
     """Drop cached AI cards of the jobs processed today whose evidence hash is not today's: they can never be used

@@ -10,6 +10,7 @@ import re, datetime as dt
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 from common import uk, money, d, norm_ref
+import digest   # REFUSED_HASH
 
 # Same order as the card: what the job is, where it's up to, what we've done, who we wait for, what happens next, then detail.
 # "In plain English" holds "What this job is" (the name is kept so older formulas and the Jobs tab link still work).
@@ -110,7 +111,7 @@ def ai_cells(dg, card, problems, glossary, today):
             "Terms explained": glossary_lookup(glossary, card.get("terms"), [reader_text(card)]),
             "Reference numbers": "\n".join(f"{r.get('what')}: {r.get('ref')}" for r in card.get("references") or [] if r.get("ref")),
             "Card timeline": "\n".join(tl),
-            "Checks": "\n".join(problems), "Confidence": card.get("confidence") or "", "Card updated": today, "Evidence hash": "" if refused else dg["hash"]}
+            "Checks": "\n".join(problems), "Confidence": card.get("confidence") or "", "Card updated": today, "Evidence hash": digest.REFUSED_HASH if refused else dg["hash"]}
 
 NOT_YET = "Full card not written yet – due in the next few days."
 

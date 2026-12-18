@@ -33,6 +33,7 @@ ROUNDUP = re.compile(r"week ahead|planning monitor|debtors|weekly|round-?up", re
 # Evidence hash format: "v2-k" + 16 hex. The "k" (never a hex digit) marks the evidence-only hash (8 Dec 2026); a card
 # whose hash is "v2-" + hex was hashed the old way (whole facts dict) - see run_cards.cards_step for the one-off switch.
 HASH_PREFIX = f"v{CARD_FORMAT}-k"
+REFUSED_HASH = f"v{CARD_FORMAT}-refused"   # a refused card: current format (its PDF still renders) but never a real digest hash, so it is re-asked next run
 DAYCOUNT = re.compile(r"\d+\s*(?:day|week)s?(?:\(s\))?", re.I)   # "342 days late", "3 day(s)", "2 weeks": change daily
 HASH_FACTS = ("service", "monday_stage", "deadline", "fee")         # the only register facts the card's story needs
 ATT_PER_JOB, ATT_CHARS = 5, 1500   # attachment events per job (newest first) and characters of text from each

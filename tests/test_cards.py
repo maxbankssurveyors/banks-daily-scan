@@ -127,12 +127,19 @@ check("validate accepts a draft document step", not wording("Draft the wildlife 
 bad_c, bad_p = validate.check(with_action("Check the draft in Drafts"), dg, None, fic)
 rc_ = to_register.ai_cells(dgx, bad_c, bad_p, [], dt.date(2026, 12, 18))
 check("refused card: next step blanked, Checks keeps the problem, hash blanked",
-      rc_["Next action"] == "" and rc_["Next steps (Context File)"] == "" and "next step refused" in rc_["Checks"] and rc_["Evidence hash"] == ""
+      rc_["Next action"] == "" and rc_["Next steps (Context File)"] == "" and "next step refused" in rc_["Checks"] and rc_["Evidence hash"] == digest.REFUSED_HASH
       and rc_["Job in short"] == bad_c.get("job_title") and rc_["Action owner"] == "")
 ok_c, ok_p = validate.check(with_action("Send the council an email about the wildlife report because they asked"), dg, None, fic)
 check("a clean card keeps its hash and step", to_register.ai_cells(dgx, ok_c, ok_p, [], dt.date(2026, 12, 18))["Evidence hash"] == "h")
 import run_cards
-check("a blank hash makes the job a candidate again next run", str(rc_["Evidence hash"]) != "h" and not run_cards.current_format(rc_))
+dg_real = "v%d-kabc" % digest.CARD_FORMAT
+rrow = dict(rc_, **{"Job ref": "C1-1", "Card PDF": "x"})
+import tempfile as _tf
+check("a refused card is current format, so its PDF renders and publishes", run_cards.current_format(rrow) and not run_cards.old_hash(rrow))
+_pd = os.path.join(_tf.mkdtemp(), "r.pdf"); render.card_pdf(rrow, {}, _pd, dict(jb, **{"Next action (specific)": ""}), CH)
+check("the refused card's PDF is made, next step from the chain", os.path.getsize(_pd) > 2000
+      and render._next_step(rrow, dict(jb, **{"Next action (specific)": ""}), CH, TD)[0] == "Draw the site plan")
+check("a refused card is a candidate next run (its hash never equals a real digest hash)", rc_["Evidence hash"] != dgx["hash"] and rc_["Evidence hash"] != dg_real)
 
 fb2 = to_register.fallback_cells(dict(dgx, facts=dict(dgx["facts"], register_waiting_on="client", register_next_action="Chase", stage_auto="x", internal_deadline="")),
                                  dt.date(2026, 12, 3), "Basic card only")
