@@ -191,5 +191,13 @@ n = len(sent); res = step(dt.datetime(2027, 1, 19, 6, tzinfo=dt.timezone.utc))
 check("terms signed: no more terms chases", CLIENT not in sent[n:])
 check("after the launch window: no run cap", res["held"] == 0)
 
+# the board keeps its chase tasks until live chasing starts: auto_chase=on before the start date counts as dry-run
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from register import tasks as _T
+_d = Path(tempfile.mkdtemp()); (_d / "settings.csv").write_text("setting,value\nauto_chase,on\nchase_start_date,2027-01-01\n", encoding="utf-8")
+check("board: auto_chase on before the start date keeps chase tasks", _T.chaser_mode(_d, dt.date(2026, 12, 20)) == "dry-run")
+check("board: from the start date the Chaser covers its chases", _T.chaser_mode(_d, dt.date(2027, 1, 4)) == "on")
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
+

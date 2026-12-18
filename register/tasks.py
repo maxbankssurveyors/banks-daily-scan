@@ -101,14 +101,21 @@ def cadences(cfg_dir=CFG):
     with open(Path(cfg_dir) / "chase_cadence.csv", encoding="utf-8") as f:
         return {r["role"].strip().lower(): float(r["days"]) for r in csv.DictReader(f)}
 
-def chaser_mode(cfg_dir=CFG):
-    """The Settings tab's auto_chase (off | dry-run | on), as the run copied it into config/settings.csv."""
+def chaser_mode(cfg_dir=CFG, today=None):
+    """The Settings tab's auto_chase (off | dry-run | on), as the run copied it into config/settings.csv.
+    "on" before the chase start date counts as dry-run: the Chaser sends nothing yet, so the board keeps its chase tasks."""
     p = Path(cfg_dir) / "settings.csv"
     if not p.exists(): return "dry-run"
+    s = {}
     with open(p, encoding="utf-8") as f:
         for r in csv.DictReader(f):
-            if (r.get("setting") or "").strip() == "auto_chase": return (r.get("value") or "dry-run").strip().lower()
-    return "dry-run"
+            k = (r.get("setting") or "").strip()
+            if k: s[k] = (r.get("value") or "").strip()
+    mode = (s.get("auto_chase") or "dry-run").lower()
+    if mode == "on":
+        from chasing import config as CC
+        if (today or dt.date.today()) < CC.start_date(s): return "dry-run"
+    return mode
 
 CLIENT_PARTIES = ("client", "client?")
 
