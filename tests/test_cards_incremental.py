@@ -188,5 +188,27 @@ names = {p["name"] for p in digest.build(s, REF, T1)["people"]}
 check("a CC'd address shows up as a person on the card", "Cara Copied" in names)
 check("a contact with no email is not shown, and an uninvolved other is not shown", "No Email" not in names and "Not Involved" not in names)
 
+# ---- the daily limit takes the oldest cards first (three changed jobs, a limit of two) ----
+def step_many(cards_by_ref, cfg):
+    wb = Workbook(); wb.active.title = "Jobs"; wb["Jobs"].append(["Job ref"])
+    ws = wb.create_sheet("Job cards"); ws.append(["Job ref", "Evidence hash", "Card updated", "Where it's at"])
+    for r, upd in cards_by_ref.items():
+        wb["Jobs"].append([r]); ws.append([r, digest.HASH_PREFIX + "stale", upd, "Plans drawn."])
+    p = Path(tempfile.mkdtemp()) / "new.xlsx"; wb.save(p)
+    sent = []
+    saved = (digest.Sources, run_cards.ai_step.run, run_cards.WORK)
+    fs = fake_src()
+    for r in cards_by_ref:
+        if r != REF: fs.jobs[r] = [dict(fs.jobs[REF][0], **{"Job ref": r})]
+    digest.Sources = lambda wb, wl=None: fs
+    run_cards.ai_step.run = lambda dgs, cfg, log: (sent.extend(d["ref"] for d in dgs), ({}, {"calls": 0}))[1]
+    run_cards.WORK = p.parent
+    try: run_cards.cards_step(p, None, cfg, lambda s: None, only_refs=list(cards_by_ref), today=T1)
+    finally: digest.Sources, run_cards.ai_step.run, run_cards.WORK = saved
+    return sent
+sent = step_many({"C901-2": dt.datetime(2026, 12, 5), "C901-1": dt.datetime(2026, 11, 1), "C901-3": dt.datetime(2026, 12, 1)},
+                 {"cards_ai_per_run": "2"})
+check("deferred_oldest_first: the two oldest cards are done first", sent == ["C901-1", "C901-3"])
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
