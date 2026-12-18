@@ -287,11 +287,14 @@ def link_message(msg, ctx):
         if a in ctx["contact_job"]:
             j = ctx["contact_job"][a]
             if j in jobs:
-                if not live(jobs[j], ctx.get("today")): return j, jobs[j]["client"], "3 job contact (quiet job)", "low"   # weak link: never reopens it
                 grp = same_work(j, ctx)
-                if len(grp) == 1: return j, jobs[j]["client"], "3 job contact", "medium"
+                if len(grp) == 1:
+                    if not live(jobs[j], ctx.get("today")): return j, jobs[j]["client"], "3 job contact (quiet job)", "low"   # weak link: never reopens it
+                    return j, jobs[j]["client"], "3 job contact", "medium"
                 nm = named_jobs(text, grp, ctx)   # the contact also works on a sibling job: only a job the email names
-                if len(nm) == 1: return nm.pop(), jobs[j]["client"], "3 job contact + named", "medium"
+                if len(nm) == 1:
+                    k = nm.pop()
+                    return k, jobs[j]["client"], "3 job contact + named", ("medium" if live(jobs[k], ctx.get("today")) else "low")
                 return "", jobs[j]["client"], "3 job contact (client-level, job unclear)", "low"
         if a in ctx["addr_client"]: cl = ctx["addr_client"][a]; break
     rule = "3 client address" if cl else None
@@ -321,8 +324,8 @@ def link_message(msg, ctx):
     # that never changes its status, days since activity or task timing
     quiet = [j for j, d in jobs.items() if d["client"] == cl and not live(d, ctx.get("today"))]
     qpick = [j for j in quiet if svc and jobs[j].get("service") == svc]
+    if len(cands) == 1: return cands[0], cl, rule + " + only live job", "medium"   # live jobs win over a quiet one
     if len(qpick) == 1: return qpick[0], cl, rule + " + service (quiet job)", "low"
-    if len(cands) == 1: return cands[0], cl, rule + " + only live job", "medium"
     if not cands and len(quiet) == 1: return quiet[0], cl, rule + " + only job (quiet)", "low"
     return "", cl, rule + " (client-level, job unclear)", "low"
 

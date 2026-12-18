@@ -126,6 +126,7 @@ def quiet_jobs():
         "C8-1": dict(client="C8", service=PLAN, stage="", status="Dormant (no activity 12 months+)", names=["C8-1 - Planning"], words=set(), known_refs=[], files=[], row={}),
         "C8-2": dict(client="C8", service="Valuation", stage="", status="Complete", last_activity="2026-06-01", names=["C8-2 - Valuation"], words=set(), known_refs=[], files=[], row={}),
         "C8-3": dict(client="C8", service="Grants - FETF", stage="", status="Active", names=["C8-3 - FETF"], words=set(), known_refs=[], files=[], row={}),
+        "C8-4": dict(client="C8", service="Grants - FETF", stage="", status="Active", names=["C8-4 - FETF"], words=set(), known_refs=[], files=[], row={}),   # two live jobs, neither matches: the quiet job may take it
     }
 c8 = {"C8": dict(emails={"owner@farm.example.com"}, postcode="", row={"ref": "C8"})}
 O8 = "owner@farm.example.com"
@@ -140,7 +141,35 @@ check(L8["k"][0] == "C8-2" and L8["k"][3] == "low", "a contact of a quiet job li
 fl = r8["fields"]
 check(all(not fl.get(j, {}).get("last_inbound") and not fl.get(j, {}).get("ball_in_court") for j in ("C8-1", "C8-2")),
       "test_low_link_does_not_reopen_complete_job: a low link is not the job's last inbound or whose court")
+# status and days come from daily_scan's timeline, which keeps only high/medium links (not reachable from here), so the
+# check below is the proxy: no high/medium link reaches a quiet job
 check(not any(r["job_ref"] in ("C8-1", "C8-2") and r["link_confidence"] in ("high", "medium") for r in r8["messages"]),
       "no high or medium link reaches a quiet job, so the scan's timeline (status, days) is unchanged")
 check(any(r["job_ref"] == "C8-1" and r["link_confidence"] == "low" for r in r8["messages"]), "the low link is still recorded in the messages index")
+
+# ---- 8 live jobs win over quiet ones, with the real classifier (job_rules.json services)
+import re as _re
+_SV = [(n, _re.compile(p, _re.I)) for n, p in json.load(open(R / "job_rules.json", encoding="utf-8"))["services"]]
+def real_classify(t):
+    for n, p in _SV:
+        if p.search(t): return n.replace(" (early)", "")
+LT = "Landlord & tenant"
+def jobs7():
+    return {"C7-1": dict(client="C7", service=PLAN, stage="", status="Active", names=["C7-1 - Planning"], words=set(), known_refs=[], files=[], row={}),
+            "C7-2": dict(client="C7", service=LT, stage="", status="Complete", last_activity="2026-06-01", names=["C7-2 - Lease"], words=set(), known_refs=[], files=[], row={}),
+            "C7-3": dict(client="C7", service=PLAN, stage="", status="Active", names=["C7-3 - Planning Barn"], words={"hawthorn"}, known_refs=[], files=[], row={}),
+            "C7-4": dict(client="C7", service=PLAN, stage="", status="Complete", last_activity="2026-06-01", names=["C7-4 - Planning Old Mill"], words=set(), known_refs=[], files=[], row={})}
+c7 = {"C7": dict(emails={"owner@farm.example.com"}, postcode="", row={"ref": "C7"})}
+O7 = "owner@farm.example.com"
+cfg7 = dict(config, classify=real_classify, contact_job={"agent@agency.example.com": "C7-4"})
+m7 = {"d": msg("d", O7, [US], "Drawings", "Please find the drawings attached.")}
+j7 = jobs7(); del j7["C7-3"], j7["C7-4"]
+l7 = ML.process(m7, j7, c7, cfg7, TODAY)["links"]["d"]
+check(l7[0] == "C7-1" and l7[3] == "medium", "ordinary mail (classifier says L&T) goes medium to the only live job, not low to a quiet job")
+m7c = {"s": msg("s", "agent@agency.example.com", [US], "Barn", "About the Hawthorn plans."),
+       "u": msg("u", "agent@agency.example.com", [US], "Hello", "Thanks")}
+l7c = ML.process(m7c, jobs7(), c7, cfg7, TODAY)["links"]
+check(l7c["s"][0] == "C7-3" and l7c["s"][3] == "medium", "a quiet job's contact naming a live job goes to that live job")
+check(l7c["u"][0] == "", "quiet contact: never a medium link to the quiet job")
+check(l7c["u"][3] == "low", "quiet contact naming nothing stays low")
 print("all job status checks passed")
