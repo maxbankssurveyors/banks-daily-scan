@@ -397,7 +397,8 @@ def run():
     CONF = dict(own_domain=OWN, aliases=[(r["from_ref"], r["to_ref"], r.get("only_if_text_contains", "")) for r in cfg("ref_aliases")],
                 keywords=[(r["category"], r["phrase"]) for r in cfg("keywords")], roles=[(r["domain_pattern"], r["role"]) for r in cfg("domain_roles")],
                 cadence={r["role"]: int(r["days"]) for r in cfg("chase_cadence")}, deep_check_per_run=int(SET.get("deep_check_per_run", 15)),
-                rules=RULES["rules"], classify=lambda t: classify(t))
+                rules=RULES["rules"], classify=lambda t: classify(t),
+                link_overrides={r["message_id"]: r["job_ref"] for r in cfg("link_overrides") if r.get("message_id") and r.get("job_ref")})
     # ---- mail store: every message in every folder of each mailbox, full history, updated incrementally ----
     MS = OUT / "messages.jsonl"; store = {}
     if MS.exists():
@@ -823,6 +824,7 @@ def run():
         cols = cols or list(dict.fromkeys(k for r_ in rows_ for k in r_))
         with open(OUT / name, "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore"); w.writeheader(); w.writerows(rows_)
+    wcsv("link_override_rejects.csv", res["override_rejects"], ["message_id", "job_ref", "reason"])   # staff corrections naming no job on the master
     wcsv("messages_index.csv", res["messages"]); wcsv("email_findings.csv", res["findings"]); wcsv("drafts.csv", res["drafts"])
     wcsv("unread_important.csv", res["unread"], ["job_ref", "mailbox", "date", "frm", "role", "subject"]); wcsv("job_contacts.csv", res["contacts"])
     wcsv("curated_notes.csv", res["curated"], ["job_ref", "date", "source", "line"]); wcsv("keyword_hits.csv", res["keywords"])
