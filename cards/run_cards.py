@@ -110,8 +110,8 @@ def cards_step(new_xlsx, live_xlsx, cfg, log, only_refs=None, force=False, today
     dirty = [r for r in dirty if r not in restamp]
     raw_limit = str(cfg.get("cards_ai_per_run") or "0").strip()   # 0 or blank: every job that changed gets a new card today
     limit = int(raw_limit) if raw_limit.isdigit() and int(raw_limit) > 0 else len(refs)   # a number: at most that many AI cards this run
-    size = {r: change_size(digests[r], live_cards.get(r) or {}, today) for r in dirty}
-    dirty.sort(key=lambda r: (r not in (only_refs or ()), -size[r], -src.priority(r)))   # biggest change first, then priority
+    card_day = {r: str((live_cards.get(r) or {}).get("Card updated") or "")[:10] for r in dirty}   # never carded = blank = first
+    dirty.sort(key=lambda r: (r not in (only_refs or ()), card_day[r], -src.priority(r)))   # oldest card first, then priority
     # cache: a card already made for exactly this evidence (an earlier run that could not save, or a retry after someone
     # saved the register) costs nothing, so every cached card is used and does not count towards the daily limit
     cache = WORK / "ai_cache"; cache.mkdir(exist_ok=True)
@@ -123,7 +123,7 @@ def cards_step(new_xlsx, live_xlsx, cfg, log, only_refs=None, force=False, today
     log(f"  job cards: {len(refs)} jobs, {len(dirty)} changed since their last card, {len(cards)} from the cache (free), {len(todo)} sent to the AI"
         + (f", {len(restamp)} unchanged cards moved to the evidence-only hash (no AI)" if restamp else "")
         + (f", {len(waiting)} wait for the next run (daily limit {limit})" if waiting else ""))
-    if todo: log("  biggest changes first: " + ", ".join(f"{r} ({size[r]})" for r in todo[:10]) + (f" ... smallest sent {size[todo[-1]]}" if len(todo) > 10 else ""))
+    if todo: log("  oldest cards first: " + ", ".join(f"{r} (card {card_day[r] or 'none'})" for r in todo[:10]) + (f" ... last sent card {card_day[todo[-1]] or 'none'}" if len(todo) > 10 else ""))
     new, usage = ai_step.run([digests[r] for r in todo], cfg, log) if todo else ({}, {"calls": 0})
     for r, c in new.items(): save_json(cache / f"{r}-{digests[r]['hash']}.json", c)
     cards.update(new)
