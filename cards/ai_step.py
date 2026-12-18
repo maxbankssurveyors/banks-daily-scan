@@ -55,7 +55,7 @@ def run(digests, cfg, log):
     lock, stop = threading.Lock(), threading.Event()
     def one(b):   # one batch of jobs -> one `claude -p` call (one retry)
         refs = [dg["ref"] for dg in b]
-        payload = "DIGESTS:\n" + json.dumps([{k: v for k, v in dg.items() if k not in ("hash", "today")} | {"today": dg["today"]} for dg in b], ensure_ascii=False)
+        payload = "DIGESTS:\n" + json.dumps([{k: v for k, v in dg.items() if k not in ("hash", "today", "trimmed")} | {"today": dg["today"]} for dg in b], ensure_ascii=False)
         args = [exe, "-p", "--model", model, "--effort", effort, "--tools", "", "--strict-mcp-config", "--setting-sources", "",
                 "--system-prompt-file", str(sysprompt), "--no-session-persistence", "--output-format", "json"]
         for attempt in range(2):

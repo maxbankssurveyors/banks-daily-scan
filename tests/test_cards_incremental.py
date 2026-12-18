@@ -188,5 +188,12 @@ names = {p["name"] for p in digest.build(s, REF, T1)["people"]}
 check("a CC'd address shows up as a person on the card", "Cara Copied" in names)
 check("a contact with no email is not shown, and an uninvolved other is not shown", "No Email" not in names and "Not Involved" not in names)
 
+# ---- trim counts, for the Missed tab ----
+check("a small job: nothing trimmed", digest.build(fake_src(), REF, T1)["trimmed"] == {"events_dropped": 0, "emails_cut": 0})
+s = fake_src(); s.mupdates[REF] = [{"date": f"2026-12-{1 + i % 7:02d}", "author": "Luke", "text": f"Update number {i}."} for i in range(60)]
+tr = digest.build(s, REF, T1)["trimmed"]
+g = digest.build(s, REF, T1)
+check("more than 45 recent events: the ones left out are counted", tr["events_dropped"] >= 1 and tr["events_dropped"] == 61 - len(g["events"]) and tr["emails_cut"] == 0)
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

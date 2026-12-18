@@ -51,3 +51,4 @@ jobs:
           python tests/test_board_list.py
           python tests/test_briefs.py
           python tests/test_board_timeline.py
+          python tests/test_missed.py
