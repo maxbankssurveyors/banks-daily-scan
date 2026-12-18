@@ -119,4 +119,28 @@ check("days_since_client_contact" not in p1["script_fields"] and p1["script_fiel
       "pack carries the date of last client contact, not a day count")
 check(not any(k in p1["job"] for k in ML.PACK_MOVING) and p1["job"].get("stage") == "x", "pack's register row drops day counts and run dates")
 check(ML.pack_json(p2, ML.pack_json(p1)) is None, "the next day's pack for an unchanged job is not rewritten")
+
+# ---- 7 quiet jobs take mail at low confidence without reopening
+def quiet_jobs():
+    return {
+        "C8-1": dict(client="C8", service=PLAN, stage="", status="Dormant (no activity 12 months+)", names=["C8-1 - Planning"], words=set(), known_refs=[], files=[], row={}),
+        "C8-2": dict(client="C8", service="Valuation", stage="", status="Complete", last_activity="2026-06-01", names=["C8-2 - Valuation"], words=set(), known_refs=[], files=[], row={}),
+        "C8-3": dict(client="C8", service="Grants - FETF", stage="", status="Active", names=["C8-3 - FETF"], words=set(), known_refs=[], files=[], row={}),
+    }
+c8 = {"C8": dict(emails={"owner@farm.example.com"}, postcode="", row={"ref": "C8"})}
+O8 = "owner@farm.example.com"
+cfg8 = dict(config, contact_job={"agent@agency.example.com": "C8-2"}, classify=lambda t: next((v for k, v in dict(SVC, valuation="Valuation").items() if k in t.lower()), None))
+m8 = {"p": msg("p", O8, [US], "Planning query", "Any news on the planning?"),
+      "v": msg("v", O8, [US], "Valuation query", "Is the valuation ready?"),
+      "k": msg("k", "agent@agency.example.com", [US], "Hello", "Thanks")}
+r8 = ML.process(m8, quiet_jobs(), c8, cfg8, TODAY); L8 = r8["links"]
+check(L8["p"][0] == "C8-1" and L8["p"][3] == "low", "test_dormant_job_gets_low_link: Dormant job takes client mail as a low link")
+check(L8["v"][0] == "C8-2" and L8["v"][3] == "low", "an older Complete job takes mail as a low link too")
+check(L8["k"][0] == "C8-2" and L8["k"][3] == "low", "a contact of a quiet job links low, not medium")
+fl = r8["fields"]
+check(all(not fl.get(j, {}).get("last_inbound") and not fl.get(j, {}).get("ball_in_court") for j in ("C8-1", "C8-2")),
+      "test_low_link_does_not_reopen_complete_job: a low link is not the job's last inbound or whose court")
+check(not any(r["job_ref"] in ("C8-1", "C8-2") and r["link_confidence"] in ("high", "medium") for r in r8["messages"]),
+      "no high or medium link reaches a quiet job, so the scan's timeline (status, days) is unchanged")
+check(any(r["job_ref"] == "C8-1" and r["link_confidence"] == "low" for r in r8["messages"]), "the low link is still recorded in the messages index")
 print("all job status checks passed")
