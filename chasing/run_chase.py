@@ -10,11 +10,14 @@ Settings tab "auto_chase":  off      nothing is sent (the Jobs column still show
                             dry-run  nothing is sent; the Chase log tab lists what would have been sent today
                             on       chases are sent (only from the GitHub run, or a machine with
                                      CHASE_SEND_FROM_THIS_MACHINE=yes in settings.env)
-Nothing is sent at weekends or on England and Wales bank holidays.
+Nothing is sent at weekends or on England and Wales bank holidays, or before the start date (config.CHASE_START,
+Settings chase_start_date). For the first 10 working days from it, at most chase_daily_cap chases are sent a run.
+Settings tab "chase_terms" on: unsigned terms of business on BanksSign are chased too, to the pending signer only
+(candidates.find_terms), read from output/banksign_agreements.json - see README "Unsigned terms".
 
 By hand (never sends):  python chasing/run_chase.py [--live path\\to\\register.xlsx]
 """
-import csv, os, sys, datetime as dt
+import csv, json, os, sys, datetime as dt
 from pathlib import Path
 HERE = Path(__file__).resolve().parent; ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
@@ -72,6 +75,17 @@ def read_master(live):
     log = [{k: _s(v) for k, v in r.items()} for r in _tab(wb, "Chase log")]
     return dict(jobs=jobs, timeline=timeline, contacts=contacts, names=names, log=log)
 
+def read_agreements(out_dir):
+    """BanksSign's agreements for the terms chase: output/banksign_agreements.json, the answer of the desk Worker's
+    GET /api/agreements?status=all ({agreements: [Envelope]}). None when the file is missing or unreadable."""
+    p = Path(out_dir) / C.TERMS_FEED
+    if not p.exists(): return None
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        return d.get("agreements") if isinstance(d, dict) else d if isinstance(d, list) else None
+    except (OSError, ValueError):
+        return None
+
 def bank_holidays():
     try:
         import requests
@@ -106,16 +120,25 @@ def chase_step(out_dir, cfg_dir, live, cfg, token_fn, log, now=None, allow_send=
         mailboxes = [m.strip() for m in cfg.get("MAILBOXES", "").split(",") if m.strip()]
         due, status, skipped = candidates.find(master, C.cadence(cfg_dir), s, mailboxes, today, cfg.get("OWN_DOMAIN", "banks-surveyors.co.uk"),
                                                dnc, holidays, extra_log=local_log)
-    send, held = candidates.apply_caps(due, s)
+        if (s.get("chase_terms") or "off").strip().lower() == "on":
+            ags = read_agreements(out_dir)
+            if ags is None:
+                log(f"  chasing terms: on, but no BanksSign feed ({C.TERMS_FEED}): no terms chased")
+            else:
+                t_due, t_status, t_skipped = candidates.find_terms(master, ags, s, mailboxes, today, cfg.get("OWN_DOMAIN", "banks-surveyors.co.uk"),
+                                                                   dnc, holidays, extra_log=local_log)
+                due = sorted(due + t_due, key=lambda d: (-d["priority"], d["first_unanswered"])); skipped += t_skipped
+                for k, v in t_status.items(): status.setdefault(k, []).extend(v)
     wording_rows, sender_rows = C.dict_rows(cfg_dir, "chase_wording"), C.dict_rows(cfg_dir, "chase_senders")
-    try: start = dt.date.fromisoformat((s.get("chase_start_date") or "2027-01-01").strip()[:10])
-    except ValueError: start = dt.date(2027, 1, 1)
+    start = C.start_date(s)
     started = today >= start
     really = mode == "on" and started and allow_send and working and master is not None
+    cap = C.run_cap(s, today, holidays, live=really)
+    send, held = candidates.apply_caps(due, s, cap=cap)
     why_not = ("" if really else "auto_chase is off" if mode == "off" else "dry run" if mode != "on" else
                f"dry run until {start:%d %B %Y}" if not started else
                "not a working day" if not working else "master spreadsheet not read" if master is None else "sending is only done from the GitHub run")
-    log(f"  chasing: {len(due)} due, {len(send)} this run, {len(held)} held by the caps; " + ("SENDING" if really else f"not sending ({why_not})"))
+    log(f"  chasing: {len(due)} due, {len(send)} this run (cap {cap or 'none'}), {len(held)} held by the caps; " + ("SENDING" if really else f"not sending ({why_not})"))
     at = send_time(now, int(s.get("chase_send_hour") or 9))
     # Read-only check of each thread even in a dry run (when Graph can be reached), so the dry run shows the real chase:
     # our own questions quoted back, and any chase the before-send check would drop.
@@ -130,7 +153,8 @@ def chase_step(out_dir, cfg_dir, live, cfg, token_fn, log, now=None, allow_send=
             except Exception as e:
                 if really: skip = "thread could not be read: " + str(e)[:200]
         text, html = wording.render(d, wording_rows, sender_rows)
-        row = dict(run_at=run_at, job_ref=d["job_ref"], mailbox=d["mailbox"], to=d["to"], role=d["role"], chase_no=f"{d['chase_no']} of {d['max_chases']}",
+        nth = f"{d['chase_no']} of {d['max_chases']}" if d.get("max_chases") else str(d["chase_no"])
+        row = dict(run_at=run_at, job_ref=d["job_ref"], mailbox=d["mailbox"], to=d["to"], role=d["role"], chase_no=nth,
                    first_unanswered=d["first_unanswered"], send_at=(at or now).strftime("%Y-%m-%d %H:%M GMT"), subject=d["subject"], text=text,
                    chased_message_id=d["chased_message_id"], note="")
         if skip:
@@ -140,7 +164,8 @@ def chase_step(out_dir, cfg_dir, live, cfg, token_fn, log, now=None, allow_send=
         else:
             try:
                 row["chase_message_id"] = g.send(d["mailbox"], d, html, at, checked=checked); row["mode"] = "sent"
-                status.setdefault(d["job_ref"], []).append(f"Chase {d['chase_no']} of {d['max_chases']} sent to {d['who']} {today.isoformat()}")
+                for r in d.get("status_refs") or [d["job_ref"]]:
+                    status.setdefault(r, []).append(f"Chase {nth} sent to {d['who']} {today.isoformat()}")
             except SkipChase as e:
                 row["mode"] = "not sent"; row["note"] = str(e)
             except PermissionError as e:
@@ -151,7 +176,9 @@ def chase_step(out_dir, cfg_dir, live, cfg, token_fn, log, now=None, allow_send=
         if row["mode"] in KEEP_MODES:   # written straight away: a crash later in the run must not lead to a second chase
             write_csv(out_dir / "chase_log.csv", LOG_COLS, history + new_rows)
     for d in held:
-        status.setdefault(d["job_ref"], []).append(f"Chase {d['chase_no']} of {d['max_chases']} due to {d['who']} (held to tomorrow by the daily cap)")
+        nth = f"{d['chase_no']} of {d['max_chases']}" if d.get("max_chases") else str(d["chase_no"])
+        for r in d.get("status_refs") or [d["job_ref"]]:
+            status.setdefault(r, []).append(f"Chase {nth} due to {d['who']} (held to tomorrow by the daily cap)")
     write_csv(out_dir / "chase_log.csv", LOG_COLS, history + new_rows)
     write_csv(out_dir / "chase_status.csv", ["job_ref", "chasing"], [dict(job_ref=k, chasing=" | ".join(v)) for k, v in sorted(status.items()) if v])
     write_csv(out_dir / "chase_skipped.csv", ["job_ref", "reason"], [dict(job_ref=a, reason=b) for a, b in skipped])

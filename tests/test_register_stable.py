@@ -7,6 +7,8 @@ import sys, csv, re, shutil, tempfile, datetime as dt, runpy, importlib.util
 from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 REG = HERE / "register"
+if not (REG / "data" / "sla.tsv").exists():   # gitignored: only on a PC with the firm's data
+    print("SKIP register/data/sla.tsv not here (gitignored)"); sys.exit(0)
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(REG))
 from openpyxl import Workbook, load_workbook
 

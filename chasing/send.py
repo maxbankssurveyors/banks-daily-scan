@@ -9,6 +9,9 @@ Each chase is a reply in the same thread, from the mailbox on the master's Timel
      the chase text goes above the quote, in the sender's own font and signature, with the logo attached inline
   3. hold it in the Outbox until the send hour (deferred delivery), then send
 Nothing else in the mailbox is changed. A draft left behind by a failure is deleted.
+
+Unsigned terms (candidates.find_terms) have no Timeline email: the email replied to is the newest "Please sign: {title}"
+(or its RE:) in the sender's Sent Items that went to the signer, found with a read-only search; then as above.
 """
 import base64, time, datetime as dt
 import requests
@@ -48,9 +51,22 @@ class Graph:
         d = self._call("GET", f"/users/{mailbox}/messages", params={"$filter": f"conversationId eq '{conversation_id}'", "$select": sel, "$top": "100"})
         return d.get("value", [])
 
+    def signing_email(self, mailbox, d):
+        """Unsigned terms: our newest email in the BanksSign signing thread to the signer -> its message id."""
+        subj = (d.get("subject") or "").replace("'", "''")
+        flt = f"subject eq '{subj}' or subject eq 'RE: {subj}' or subject eq 'Re: {subj}'"
+        ms = self._call("GET", f"/users/{mailbox}/mailFolders/sentitems/messages",
+                        params={"$filter": flt, "$select": "id,subject,toRecipients,sentDateTime", "$top": "50"}).get("value", [])
+        to = (d.get("to") or "").lower()
+        ms = [m for m in ms if any(((r.get("emailAddress") or {}).get("address") or "").lower() == to for r in m.get("toRecipients") or [])]
+        if not ms: raise SkipChase("BanksSign signing email to the signer not found in Sent Items")
+        return max(ms, key=lambda m: m.get("sentDateTime") or "")["id"]
+
     def check(self, mailbox, d):
         """The email on the master's Timeline that we reply to. Raises SkipChase if it can no longer be opened, or if
         anything is newer in its thread (a reply, an email of ours, a chase waiting in the Outbox) or a draft is open."""
+        if d.get("kind") == "terms" and not d.get("chased_message_id"):
+            d["chased_message_id"] = self.signing_email(mailbox, d)
         try:
             msg = self._call("GET", f"/users/{mailbox}/messages/{d['chased_message_id']}", headers={"Prefer": 'outlook.body-content-type="text"'},
                              params={"$select": "id,conversationId,sentDateTime,subject,uniqueBody,body"})

@@ -203,13 +203,13 @@ check("not_found has fallback reason", "never buy" in rep2["reason"])
 
 # CLI end to end on an invented PDF
 tmp = Path(tempfile.mkdtemp(prefix="test_title_reader_"))
-try:
-    import pymupdf as fitz
-except ImportError:
-    import fitz
-pdf = fitz.open(); page = pdf.new_page()
-page.insert_text((40, 40), REGISTER.replace("£", "GBP ").replace("–", "-"), fontsize=6)
-pdf.save(str(tmp / "Official Copy (Register) - ZZ123456.pdf")); pdf.close()
+from reportlab.pdfgen import canvas   # in requirements.txt, so CI can build the PDF (pymupdf is optional)
+from reportlab.lib.pagesizes import A4
+c = canvas.Canvas(str(tmp / "Official Copy (Register) - ZZ123456.pdf"), pagesize=A4); y = A4[1] - 30
+for line in REGISTER.replace("£", "GBP ").replace("–", "-").splitlines():
+    if y < 20: c.showPage(); y = A4[1] - 30
+    c.setFont("Helvetica", 6); c.drawString(30, y, line); y -= 8
+c.save()
 out = tmp / "out.json"
 rc = T.main([str(tmp), "--out", str(out)])
 data = json.loads(out.read_text(encoding="utf-8"))

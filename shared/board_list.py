@@ -334,7 +334,7 @@ def page_task(t, brief=None):
     if brief: out.update({k: v for k, v in brief.items() if k not in ("id", "kind", "job_ref", "score")})
     text = json.dumps(out, ensure_ascii=False, default=str)
     if len(text) > TASK_JSON_MAX:         # far longer than any brief should be: keep the card, drop the steps
-        out["steps"] = ["[check] The written steps were too long to save. Ask Maxwell."]
+        out["steps"] = ["[check] The written steps were too long to save. Ask the system admin."]
         text = json.dumps(out, ensure_ascii=False, default=str)
     return text
 

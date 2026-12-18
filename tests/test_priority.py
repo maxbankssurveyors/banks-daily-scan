@@ -286,6 +286,7 @@ check("admin work is for Admin, even when the card names Luke", T.who_does("bill
 check("surveying work is for the Surveyor; a name the card gives is ignored", T.who_does("respond", "", roles) == "Surveyor"
       and T.who_does("build", "Josh", roles) == "Surveyor" and T.who_does("review", "Jessica", roles) == "Surveyor"
       and T.who_does("respond", "Luke", {}) == "Surveyor")
+check("a role the card line names is used", T.who_does("respond", "Admin", roles) == "Admin" and T.who_does("chase", "surveyor", roles) == "Surveyor")
 check("every task carries a role, never a name", all(x.get("person") in ("Admin", "Surveyor") for x in tasks3))
 
 # the Chaser (Maxwell, 14 Dec 2026): it emails councils, the RPA and every other third party by itself; clients are
@@ -302,7 +303,7 @@ def chase_master(auto):
     return w
 cfg = tmp / "cfg"; shutil.copytree(HERE / "config", cfg)
 def set_mode(m):
-    (cfg / "settings.csv").write_text("setting,value\nauto_chase," + m + "\n", encoding="utf-8")
+    (cfg / "settings.csv").write_text("setting,value\nchase_start_date,2026-12-01\nauto_chase," + m + "\n", encoding="utf-8")
 COVER = "Waiting on council (Testville) (planning@example.com): chase 2 of 3 due 2026-12-20"
 set_mode("on")
 tk, _ = T.build_tasks(chase_master(COVER), today2, [], cfg_dir=cfg)

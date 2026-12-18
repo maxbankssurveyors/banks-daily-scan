@@ -8,8 +8,9 @@ Where tasks come from (the master spreadsheet is the truth):
 - The job's next task, from the first of these that has one (source in the task id):
   1. "staff": "Override: next action" on the Job cards tab;
   2. "card": the job card's "Next action (specific)", first line, when "Last deep check" is within 14 days
-     and Confidence is not low ("1. Luke: Do this. (by 8 Dec 2026)" -> task "Do this", due 8 Dec; the task's person is
-     the role, Surveyor or Admin, never the name the card gives);
+     and Confidence is not low ("1. Surveyor: Do this. (by 8 Dec 2026)" -> task "Do this", due 8 Dec). The task's
+     person is a role, Surveyor or Admin: a role the card line names is used; a person's name there (older cards,
+     "1. <name>: Do this") is read but ignored, and the role comes from the kind of work;
   3. "next": the Rules chain's "Next action": raise a fee account (bill), write or draw something (build), send or
      submit (admin), and so on. A step that only sets up the job ref or folder is skipped for a job already on the
      master with a ref, and "Chase signed terms" is skipped when "Stages reached" shows it or a later step:
@@ -100,14 +101,21 @@ def cadences(cfg_dir=CFG):
     with open(Path(cfg_dir) / "chase_cadence.csv", encoding="utf-8") as f:
         return {r["role"].strip().lower(): float(r["days"]) for r in csv.DictReader(f)}
 
-def chaser_mode(cfg_dir=CFG):
-    """The Settings tab's auto_chase (off | dry-run | on), as the run copied it into config/settings.csv."""
+def chaser_mode(cfg_dir=CFG, today=None):
+    """The Settings tab's auto_chase (off | dry-run | on), as the run copied it into config/settings.csv.
+    "on" before the chase start date counts as dry-run: the Chaser sends nothing yet, so the board keeps its chase tasks."""
     p = Path(cfg_dir) / "settings.csv"
     if not p.exists(): return "dry-run"
+    s = {}
     with open(p, encoding="utf-8") as f:
         for r in csv.DictReader(f):
-            if (r.get("setting") or "").strip() == "auto_chase": return (r.get("value") or "dry-run").strip().lower()
-    return "dry-run"
+            k = (r.get("setting") or "").strip()
+            if k: s[k] = (r.get("value") or "").strip()
+    mode = (s.get("auto_chase") or "dry-run").lower()
+    if mode == "on":
+        from chasing import config as CC
+        if (today or dt.date.today()) < CC.start_date(s): return "dry-run"
+    return mode
 
 CLIENT_PARTIES = ("client", "client?")
 
@@ -190,8 +198,11 @@ def staff_roles(cfg_dir=CFG):
     return out
 
 def who_does(kind, suggested=None, roles=None):
-    """The role that picks the task up: "Admin" for bills, admin, chases and checks, else "Surveyor". Never a
-    person's name: a name the card suggests is ignored, and so are `suggested` and `roles` (kept for callers)."""
+    """The role that picks the task up. A role the card line names ("Admin: ..." or "Surveyor: ...") is used;
+    otherwise "Admin" for bills, admin, chases and checks, else "Surveyor". Never a person's name: a name the
+    card suggests is ignored (`roles` is kept for callers)."""
+    role = str(suggested or "").strip().lower()
+    if role in ("admin", "surveyor"): return role.capitalize()
     return "Admin" if kind in ADMIN_KINDS else "Surveyor"
 
 
@@ -314,7 +325,7 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
     billed, by_client, xj = invoiced(inv, xero or [])
     since = today - dt.timedelta(days=3 * 365)
     client_value = {c: sum(v for d, v in xs if d and d >= since) for c, xs in by_client.items()}
-    cad, out, mode = cadences(cfg_dir), [], chaser_mode(cfg_dir)
+    cad, out, mode = cadences(cfg_dir), [], chaser_mode(cfg_dir, today)
     staff, chain, roles = staff_names(cfg_dir), rules_chain(wb), staff_roles(cfg_dir)
     cards = {ref(c.get("Job ref")): c for c in rows(wb, "Job cards")}
 

@@ -23,6 +23,9 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+import sys as _sys
+if str(ROOT) not in _sys.path: _sys.path.insert(0, str(ROOT))   # shared/ lives at the repo root
+from shared.status import is_live   # noqa: E402  live = Job status Active only
 CFG = ROOT / "config"
 PREFIX = "_report|"
 LIVE = "_reports"
@@ -153,7 +156,7 @@ def packs(wb, rows, ref, templates=None, triggers=None):
     out = {}
     for j in rows(wb, "Jobs"):
         jr = ref(j.get("Job ref"))
-        if not jr or _txt(j.get("Job status")) != "Active": continue
+        if not jr or not is_live(j.get("Job status")): continue
         types = wanted(j, triggers, files.get(jr, []))
         if not types: continue
         visit = visit_date(timeline, ref, jr)

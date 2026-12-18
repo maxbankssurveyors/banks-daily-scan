@@ -56,9 +56,9 @@ check(not ML.may_close("2026-01-01", TODAY, deadline="2026-12-20 "), "a deadline
 check(ML.may_close("2026-01-01", TODAY, deadline="2026-02-01"), "a past deadline does not hold a job open")
 
 # ---- 3 live()
-check(ML.live(dict(status="Active")) and ML.live(dict(status="")) and not ML.live(dict(status="Dormant")), "Active/blank live, Dormant not")
-check(ML.live(dict(status="Complete", last_activity="2026-10-01"), TODAY), "Complete with activity 68 days ago is live")
-check(not ML.live(dict(status="Complete", last_activity="2026-08-01"), TODAY) and not ML.live(dict(status="Complete")), "Complete and quiet for 90+ days is not")
+check(ML.takes_mail(dict(status="Active")) and ML.takes_mail(dict(status="")) and not ML.takes_mail(dict(status="Dormant")), "Active/blank live, Dormant not")
+check(ML.takes_mail(dict(status="Complete", last_activity="2026-10-01"), TODAY), "Complete with activity 68 days ago is live")
+check(not ML.takes_mail(dict(status="Complete", last_activity="2026-08-01"), TODAY) and not ML.takes_mail(dict(status="Complete")), "Complete and quiet for 90+ days is not")
 
 # ---- 4 and 5 linking
 def msg(mid, frm, to, subject, body, conv=None, **kw):

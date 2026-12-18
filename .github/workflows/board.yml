@@ -30,12 +30,14 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python packages
+        id: packages
         run: pip install -r requirements.txt
 
       - name: Install Claude Code (writes the board's cards on the firm's Claude plan)
         run: npm install -g @anthropic-ai/claude-code
 
       - name: Settings from the SETTINGS_ENV, CLAUDE_CODE_OAUTH_TOKEN and XERO_ENV secrets
+        id: settings
         env:
           SETTINGS_ENV: ${{ secrets.SETTINGS_ENV }}
           CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -65,12 +67,15 @@ jobs:
 
       # The state holds the newest Xero token and the board's Timeline file; it is saved again at the end.
       - name: Restore the state from SharePoint
+        id: state_pull
         run: python state_sync.py pull
 
       - name: Copy the live master (read only)
+        id: master_copy
         run: python -m register.fetch_master output/register/board_master.xlsx
 
       - name: Read Xero invoices (read only)
+        id: xero
         continue-on-error: true
         run: python -m shared.xero fetch
 
@@ -89,6 +94,7 @@ jobs:
 
       # Saves the rotated Xero token. RUN_OK=false: this run never marks the day's daily run as done.
       - name: Save the state to SharePoint
+        id: state_push
         if: ${{ !cancelled() }}
         env:
           RUN_OK: "false"
@@ -97,3 +103,15 @@ jobs:
       - name: Remove settings
         if: always()
         run: rm -f settings.env
+
+      # Last: one short Teams message if any step failed (shared/alert.py, TEAMS_WEBHOOK_URL from SETTINGS_ENV).
+      # Plain bash, not ci_quiet.py: it prints only "Teams alert sent" or a warning, never client data.
+      - name: Alert Teams if the run failed
+        if: failure()
+        shell: bash
+        env:
+          SETTINGS_ENV: ${{ secrets.SETTINGS_ENV }}
+          STEPS_JSON: ${{ toJSON(steps) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WORKFLOW: ${{ github.workflow }}
+        run: python3 -m shared.alert --workflow "$WORKFLOW" --url "$RUN_URL" --steps-json "$STEPS_JSON"

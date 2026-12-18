@@ -9,4 +9,4 @@ invoice,Minter,off,on event,billing_point.reached;approval.given,invoice.drafted
 marketing,Herald,off,weekly,job.completed;round.opening;listing.added;approval.given,post.drafted;approval.needed;agent.run,"Social posts, newsletter and case study drafts for approval"
 research,Scout,off,weekly,,call_for_sites.opened;opportunity.found;agent.run,"Calls for sites and local plan news matched against clients' land"
 grant,Steward,off,on event,round.opening,round.opening;agent.run,"Grant Hub: rounds, checks, applications and claims"
-finance,Treasurer,off,weekly Monday 07:00,invoice.paid;invoice.drafted,brief.sent;agent.run,"Weekly brief to Luke: billed against target, aged debt, unbilled work"
+finance,Treasurer,off,weekly Monday 07:00,invoice.paid;invoice.drafted,brief.sent;agent.run,"Weekly brief to the surveyor in charge: billed against target, aged debt, unbilled work"

@@ -20,6 +20,9 @@ import csv
 import datetime as dt
 import re
 from pathlib import Path
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # shared/ lives at the repo root
+from shared.status import is_live   # noqa: E402  live = Job status Active only
 
 CFG = Path(__file__).resolve().parent.parent / "config"
 NEW_FEES_FROM = dt.date(2026, 11, 15)
@@ -83,7 +86,7 @@ def fee_columns(jobs, facts, starts, table=None):
     table = table if table is not None else load_table()
     aw, out = awards(facts), {}
     for j in jobs:
-        if str(j.get("Job status") or "").strip() != "Active" or money(j.get("Fee / value £")): continue
+        if not is_live(j.get("Job status")) or money(j.get("Fee / value £")): continue
         ref = j.get("Job ref")
         amt, basis, _ = estimate(j.get("Service (standard)"), starts.get(ref), aw.get(ref), table)
         out[ref] = (amt, basis)

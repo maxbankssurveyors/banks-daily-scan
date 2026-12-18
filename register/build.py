@@ -1,5 +1,9 @@
-import os
+import os,sys
 import json,re,collections,datetime
+from pathlib import Path
+_root=os.environ.get('EMAILSYNC_ROOT') or ('__file__' in globals() and str(Path(__file__).resolve().parents[1]))
+if _root: sys.path.insert(0,_root)   # run_all runs this in a work folder and says where the repo is
+from shared.status import is_live   # live = master Job status Active only, never monday Stage
 from openpyxl import Workbook
 from openpyxl.styles import Font,PatternFill,Alignment
 from openpyxl.utils import get_column_letter
@@ -73,7 +77,7 @@ byname=collections.defaultdict(list)
 for r,fs in folders.items():
     for f in fs: byname[re.sub(r'[^a-z]','',f.lower())].append(r)
 for n,rs in byname.items():
-    if len(rs)>1: exc.append(('Same name, two refs',', '.join(f'C{x}' for x in sorted(rs)),folders[rs[0]][0],'Same person or duplicate? Decide with Luke'))
+    if len(rs)>1: exc.append(('Same name, two refs',', '.join(f'C{x}' for x in sorted(rs)),folders[rs[0]][0],'Same person or duplicate? Decide with the surveyor'))
 def norm(s): return re.sub(r'[^a-z]','',(s or '').lower())
 for r in allrefs:
     if folders.get(r) and clients.get(r):
@@ -81,7 +85,8 @@ for r in allrefs:
         if norm(fn)!=norm(mn) and norm(fn) not in norm(mn) and norm(mn) not in norm(fn) and fn.split()[-1].lower()!=mn.split()[-1].lower():
             exc.append(('Name differs folder vs monday',f'C{r}',f'{fn}  /  {mn}','Both are probably right (person vs business); confirm and record both'))
 for j in jobs:
-    is_lead = (j['stage'] in ('Quote',None) or j['group']=='Quote / Enquiry') and j['stage'] not in ('Live','Waiting','To invoice','Done')
+    # a lead is a monday enquiry/quote that the master does not show as live (Job status Active); monday Stage never makes a job live
+    is_lead = (j['stage'] in ('Quote',None) or j['group']=='Quote / Enquiry') and not is_live(JP.get(j['ref'] or '',{}).get('status'))
     j['is_lead']=is_lead
     if not j['ref'] and not is_lead: exc.append(('Instructed job without client ref',j['name'],f"{j['jtype'] or ''} / {j['stage'] or ''}",'Work has started - issue / add the C-ref'))
     if j['ref'] and j['jn'] is None: exc.append(('Job ref has no job number',j['ref'],j['name'],'Should be C#-# so it maps to a job folder'))
@@ -135,7 +140,7 @@ header(wc,cols,[10,30,26,22,20,36,10,40,30,16,40,12,11,26,30,20,22,18,18,20,12,3
 rn=2
 for r in allrefs:
     f=folders.get(r,[]); c=clients.get(r,[]); c0=c[0] if c else {}
-    js=jobs_by_client.get(r,[]); live=sum(1 for j in js if (j['stage'] or '') in ('Live','Waiting','To invoice','Quote'))
+    js=jobs_by_client.get(r,[]); live=sum(1 for p_ in JP.values() if p_.get('client_ref')==f'C{r}' and is_live(p_.get('status')))   # master Job status Active, not monday Stage
     flag=[]
     if len(f)>1: flag.append('dup folder')
     if len(c)>1: flag.append('dup monday')
@@ -167,7 +172,7 @@ for r in allrefs:
     elif phone and phone_fill.get(r): other.extend('alt phone: '+p for p in phone_fill[r][:2] if norm(p) not in norm(phone))
     pcv=postcode(addr) or pc_fill.get(r)
     _gj=[p_ for jr_,p_ in JP.items() if p_['client_ref']==f'C{r}' and (p_['service'] or '').startswith('Grants')]
-    gs=[p_ for p_ in _gj if p_['status'] in ('Active','Quiet (3-12 months)')]; nd=None
+    gs=[p_ for p_ in _gj if is_live(p_.get('status'))]; nd=None   # 'Grant jobs: active/total': live = Active only
     if r in inv_addr and not (c0.get('address') or b.get('addr')): srcs.append('fee account invoice')
     if addr_src: srcs.append(addr_src)
     ivs=inv_by_ref.get(r,[]); tot_inv=round(sum(x['total'] or 0 for x in ivs),2) if ivs else None
@@ -303,7 +308,7 @@ style_rows(wr,in_cols=(4,5,6,7,8,9))
 rn+=1
 B=Font(name='Arial',bold=True)
 wr.cell(row=rn,column=1,value='PRIORITY - action base scores (edit the numbers)').font=B; rn+=1
-for at,sc,note in [('build',100,'Reports, statements, forms, drawings, applications'),('respond',90,'A reply came in that needs an answer or decision'),('new instruction',85,'First 2 days only, then it is a build'),('review',70,'Luke review of a draft'),('chase',50,'A wait past its party cadence'),('admin',30,'Invoice, filing, close-out'),('wait (within cadence)',0,"Not on anyone's list")]:
+for at,sc,note in [('build',100,'Reports, statements, forms, drawings, applications'),('respond',90,'A reply came in that needs an answer or decision'),('new instruction',85,'First 2 days only, then it is a build'),('review',70,'Surveyor review of a draft'),('chase',50,'A wait past its party cadence'),('admin',30,'Invoice, filing, close-out'),('wait (within cadence)',0,"Not on anyone's list")]:
     for ci,v in enumerate([at,sc,note],1): wr.cell(row=rn,column=ci,value=v).font=F
     rn+=1
 rn+=1
