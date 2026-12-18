@@ -135,6 +135,38 @@ def role_of(addr, roles, client_emails, own):
     if dom in FREEMAIL: return "client?"   # private address, probably the client or family
     return "other"
 
+_ADDR_RX = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+NOISE_ADDR = re.compile(r"no-?reply|noreply|donotreply|do-not-reply|notification|newsletter|mailer|marketing|receipt|orders?@|news@|"
+                        r"accounts\.google|microsoft|linkedin|facebook|amazon|paypal|ebay|rightmove|zoopla|onthemarket", re.I)
+
+def tab_client_emails(client_rows, own, taken=()):
+    """Clients tab rows ("Client ref", "Email") -> {address: client ref}. An address on two clients, one of ours, a
+    no-reply sender or one already mapped to a client (taken) is left out: existing entries win."""
+    seen = collections.defaultdict(set)
+    for r in client_rows:
+        ref = str(r.get("Client ref") or "").strip()
+        for a in _ADDR_RX.findall(str(r.get("Email") or "")):
+            a = a.lower()
+            if ref and not a.endswith("@" + own) and not NOISE_ADDR.search(a) and a not in taken: seen[a].add(ref)
+    return {a: next(iter(cs)) for a, cs in seen.items() if len(cs) == 1}
+
+def learned_contacts(msg_rows, own="", taken=()):
+    """Last run's messages index rows -> {address: {job refs}}. An external address that sends in a conversation where
+    a message is linked high to exactly one job belongs to that job. Left out: our own domain, no-reply senders, and
+    addresses in taken. An address seen on two or more jobs keeps all of them, so the caller can drop it."""
+    conv = collections.defaultdict(list)
+    for r in msg_rows:
+        conv[r.get("conversation_id") or r.get("message_id")].append(r)
+    out = collections.defaultdict(set)
+    for rows in conv.values():
+        jobs_ = {r["job_ref"] for r in rows if r.get("job_ref") and r.get("link_confidence") == "high"}
+        if len(jobs_) != 1: continue
+        for r in rows:
+            a = (r.get("frm") or "").strip().lower()
+            if not a or "@" not in a or (own and a.endswith("@" + own)) or NOISE_ADDR.search(a) or a in taken: continue
+            out[a] |= jobs_
+    return dict(out)
+
 # ---------------------------------------------------------------- linking
 JOBREF_RX = re.compile(r"\bC\s?(\d{1,3})\s?-\s?(\d{1,2})\b", re.I)
 CLIREF_RX = re.compile(r"\bC(\d{1,3})\b")
