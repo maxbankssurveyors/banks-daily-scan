@@ -100,6 +100,16 @@ def cards_step(new_xlsx, live_xlsx, cfg, log, only_refs=None, force=False, today
     refs = [r for r in refs if r in src.jobs or r in src.files or r in live_cards]   # a job folder with no register row still gets a card
     src.preload(refs)
     digests = {r: digest.build(src, r, today) for r in refs}
+    try:   # what the trim left out, for the Missed tab; never stops the cards. A partial run (only_refs) must not overwrite the full list
+        if only_refs: raise StopIteration
+        import csv as _csv
+        with open(OUT / "digest_trimmed.csv", "w", newline="", encoding="utf-8") as f_:
+            w_ = _csv.writer(f_); w_.writerow(["job_ref", "events_dropped", "emails_cut"])
+            for r_ in refs:
+                t_ = digests[r_].get("trimmed") or {}
+                if t_.get("events_dropped") or t_.get("emails_cut"): w_.writerow([r_, t_.get("events_dropped", 0), t_.get("emails_cut", 0)])
+    except StopIteration: pass
+    except Exception as e_: log(f"  digest_trimmed.csv not written: {e_}")
     dirty = [r for r in refs if force or str((live_cards.get(r) or {}).get("Evidence hash") or "") != digests[r]["hash"]]
     redo = {r for r in refs if wording_redo(live_cards.get(r))}   # flagged before the tighter rules: rewrite once
     dirty += [r for r in sorted(redo) if r not in dirty]

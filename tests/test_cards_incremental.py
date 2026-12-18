@@ -209,6 +209,12 @@ def step_many(cards_by_ref, cfg):
 sent = step_many({"C901-2": dt.datetime(2026, 12, 5), "C901-1": dt.datetime(2026, 11, 1), "C901-3": dt.datetime(2026, 12, 1)},
                  {"cards_ai_per_run": "2"})
 check("deferred_oldest_first: the two oldest cards are done first", sent == ["C901-1", "C901-3"])
+# ---- trim counts, for the Missed tab ----
+check("a small job: nothing trimmed", digest.build(fake_src(), REF, T1)["trimmed"] == {"events_dropped": 0, "emails_cut": 0})
+s = fake_src(); s.mupdates[REF] = [{"date": f"2026-12-{1 + i % 7:02d}", "author": "Sam", "text": f"Update number {i}."} for i in range(60)]
+tr = digest.build(s, REF, T1)["trimmed"]
+g = digest.build(s, REF, T1)
+check("more than 45 recent events: the ones left out are counted", tr["events_dropped"] >= 1 and tr["events_dropped"] == 61 - len(g["events"]) and tr["emails_cut"] == 0)
 
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

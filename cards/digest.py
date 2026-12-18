@@ -405,7 +405,7 @@ def build(src, ref, today):
     keep_ev = sorted(older[:4] + [e for e in older[4:] if e["kind"] in ("E", "N", "M")][-10:] + keep_ev, key=lambda e: (e["date"], e["kind"]))
     dropped = collections.Counter(e["kind"] for e in ev if e not in keep_ev)
     n_e = sum(1 for e in keep_ev if e["kind"] == "E")
-    count = collections.Counter()
+    count = collections.Counter(); emails_cut = 0
     for i, e in enumerate(keep_ev):
         count[e["kind"]] += 1; e["id"] = f"{e['kind']}{count[e['kind']]}"
         if e["kind"] == "E":   # newest emails get more of their text
@@ -413,7 +413,9 @@ def build(src, ref, today):
             raw = e.pop("body")
             if e.pop("internal", False):   # a round-up email to ourselves: only its lines about this job
                 raw = " / ".join(l.strip() for l in raw.splitlines() if l.strip() and about_this_job(l))
-            body = body_text(raw, 600 if rank < 8 else 180)
+            lim = 600 if rank < 8 else 180
+            body = body_text(raw, lim)
+            if len(body_text(raw, 10 ** 9)) > lim: emails_cut += 1
             if body: e["text"] += " | " + body
     events = [{k: e[k] for k in ("id", "date", "src", "text") if k in e} for e in keep_ev]
     c = src.cards.get(ref, {})
@@ -429,7 +431,8 @@ def build(src, ref, today):
         previous.update({k: str(c.get(k) or "") for k in PREVIOUS_TEXT})
         previous["keep_wording"] = KEEP_WORDING
     dg = {"ref": ref, "facts": facts, "people": people, "events": events,
-          "older_not_shown": {k: v for k, v in dropped.items()}, "human": human, "previous_card": previous}
+          "older_not_shown": {k: v for k, v in dropped.items()}, "human": human,
+          "trimmed": {"events_dropped": sum(dropped.values()), "emails_cut": emails_cut}, "previous_card": previous}
     dg["hash"] = evidence_hash(facts, people, ev_key, human)
     dg["today"] = today.isoformat()
     return dg
