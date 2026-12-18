@@ -199,14 +199,34 @@ def _day(iso):
     except ValueError: return None
 
 
+# Task ids were once `job|kind|source` (source: court, chaser, chaser2, card, staff, next, deadline, service) and are
+# now `job|kind|subject`. A row saved under an old id still holds people's done, snooze, claim and notes.
+_OLD_SOURCE = re.compile(r"^(court|chaser\d*|card|staff|next|deadline|service|monday)$")
+
+
+def legacy_id(task_id):
+    """An old `job|kind|source` id -> its `job|kind` prefix; anything else (a new id, a staff item) -> None."""
+    parts = str(task_id or "").split("|")
+    return "|".join(parts[:2]) if len(parts) == 3 and _OLD_SOURCE.match(parts[2]) else None
+
+
 def carry_over(tasks, existing, today):
     """Split today's open tasks by what people did on the board.
     -> (candidates, pinned, claimed, changes): candidates, pinned and claimed (claimed, not pinned) are the tasks
        that may go on today's board; changes = {TaskId: fields} to write back (done more than 7 days ago but still
-       open, or a done mark that cannot be read)."""
+       open, or a done mark that cannot be read).
+    A task with no row of its own takes the state of one old-format row for the same job and kind, once (the first
+    such task); the change is written to that row."""
     cands, pinned, claimed, changes = [], [], [], {}
+    now_ids = {t["id"] for t in tasks}
+    old = {}                                       # "job|kind" -> old-format row ids not yet used
+    for tid in existing:
+        pre = legacy_id(tid)
+        if pre and tid not in now_ids: old.setdefault(pre, []).append(tid)
     for t in tasks:
-        st = state_of(existing.get(t["id"], {}))
+        sid = t["id"]
+        if sid not in existing and old.get(f"{t['job']}|{t['kind']}"): sid = old[f"{t['job']}|{t['kind']}"].pop(0)
+        st = state_of(existing.get(sid, {}))
         done = st["done"]
         if done:
             when = _day(done.get("at")) if isinstance(done, dict) else None
@@ -217,7 +237,7 @@ def carry_over(tasks, existing, today):
             else:
                 text = "Marked done, but the done mark could not be read and the master still shows it open: check."
             note = {"by": "Board", "at": now_iso(), "text": text}
-            changes[t["id"]] = {"Done": "", "Notes": json.dumps(st["notes"] + [note], ensure_ascii=False)}
+            changes[sid] = {"Done": "", "Notes": json.dumps(st["notes"] + [note], ensure_ascii=False)}
         snooze = _day(st["snoozed_until"]) if st["snoozed_until"] else None
         if snooze and snooze > today: continue
         (pinned if st["pinned"] else claimed if st["claimed_by"] else cands).append(t)

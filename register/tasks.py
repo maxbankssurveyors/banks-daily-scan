@@ -40,7 +40,7 @@ from register import fees as FEES         # noqa: E402
 from register import rules as RR          # noqa: E402  old step names -> today's (current_name)
 from shared.next_step import (            # noqa: E402,F401  the one resolver; re-exported so callers and tests keep working
     TITLE_MAX, DUE_BY, date_words, card_action, DRAFT_TASK, no_draft, CARD_KINDS, card_kind, NEXT_KINDS, next_kind,
-    SETUP_STEP, SIGNED_TERMS, rules_chain, reached, chain_step, card_fresh, resolve, day, num, rows)
+    SETUP_STEP, SIGNED_TERMS, rules_chain, reached, chain_step, card_fresh, resolve, step_key, day, num, rows)
 
 CFG = ROOT / "config"
 JOBREF = re.compile(r"\bC?\s?(\d{1,3})\s?-\s?(\d{1,3})\b", re.I)
@@ -341,8 +341,10 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
         extra = {"person": person or ""}
         if step["detail"]: extra["detail"] = step["detail"]
 
-        def add(kind, text, source, **kw):
-            t = dict(base, kind=kind, task=text, source=source, id=f"{jr}|{kind}|{source}")
+        def add(kind, text, source, subject, **kw):
+            # the id is the job, the kind and what the task is about, never where it came from: a card, staff or chain
+            # step that says the same thing keeps one id (and so its done, snooze and notes) when the source changes
+            t = dict(base, kind=kind, task=text, source=source, id=step_key(jr, kind, subject))
             t.update(kw)
             t.setdefault("value", unbilled)
             t["person"] = who_does(kind, t.get("person"), roles)
@@ -356,24 +358,25 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
         names = who_for(j, who, party, staff, fresh) if who else []
         if who == "us":
             if waited > pol["wait_cap_days"]:
-                add("check", titled(lambda n: f"Check a reply to {n} is still owed ({int(waited)} days)", names), "court",
+                add("check", titled(lambda n: f"Check a reply to {n} is still owed ({int(waited)} days)", names), "court", party,
                     value=max(unbilled, fee), waited=waited, party=party,
                     reason=f"No activity for {int(waited)} days, so this may be out of date")
             else:
-                add("respond", titled(lambda n: f"Reply to {n}", names), "court", waited=waited, party=party)
+                add("respond", titled(lambda n: f"Reply to {n}", names), "court", party, waited=waited, party=party)
         elif who == "them":
             c = cadence_for(party, cad)
             if waited > c and is_client(party):
                 # clients are never chased by the Chaser: a person phones them and follows up by email
-                add("chase", titled(lambda n: f"Call and email {n}: no reply in {int(waited)} days", names), "court",
+                add("chase", titled(lambda n: f"Call and email {n}: no reply in {int(waited)} days", names), "court", party,
                     waited=waited, cadence=c, party=party)
             elif waited > c and not chaser_covers(j, party, mode):
-                add("chase", titled(lambda n: f"Chase {n}: no reply in {int(waited)} days", names), "court",
+                add("chase", titled(lambda n: f"Chase {n}: no reply in {int(waited)} days", names), "court", party,
                     waited=waited, cadence=c, party=party)
         for i, u in enumerate(chaser_urgent(j)):
             # every automatic chase went unanswered: a person phones them
             m = re.match(r"URGENT: phone (\S+)", u)
-            add("chase", short(u.replace("URGENT: phone", "Phone", 1)), "chaser" + (str(i + 1) if i else ""), waited=waited,
+            add("chase", short(u.replace("URGENT: phone", "Phone", 1)), "chaser" + (str(i + 1) if i else ""),
+                "chaser-" + (m.group(1) if m else "other") + (str(i + 1) if i else ""), waited=waited,
                 party=m.group(1) if m else "other", reason="The Chaser's emails had no reply")
 
         # 2. the next task, with any due date: the job's deadline first, else the card's "(by ...)" date
@@ -387,12 +390,12 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
             xs = sorted(xj.get(jr, []), key=lambda x: x["date"] or dt.date.min)
             if xs:
                 x = xs[-1]
-                add("check", f"Check if Xero invoice {x['number']} already covers this fee", src, value=fee,
+                add("check", f"Check if Xero invoice {x['number']} already covers this fee", src, x["number"], value=fee,
                     reason=f"Xero has {x['number']} of {_d(x['date'])} for £{x['total']:,.2f}", **extra)
             elif unbilled > 0:
-                add("bill", short(nxt) or "Raise fee account", src, **extra)
+                add("bill", short(nxt) or "Raise fee account", src, "fee-account", **extra)
             else:
-                add("check", "Check a fee account is still due", src, value=fee,
+                add("check", "Check a fee account is still due", src, "fee-account", value=fee,
                     reason="The fee on the master is already billed", **extra)
         elif nk in ("respond", "chase") and src != "next":
             # the card's own words for the reply or chase the court found: one task, not two
@@ -404,20 +407,20 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
             if nk == "chase": kw.setdefault("waited", waited); kw.setdefault("cadence", cadence_for(party or "client", cad))
             else: kw.setdefault("waited", waited if who == "us" else 0)
             kw.setdefault("party", party or "")
-            add(nk, short(nxt), src, **kw, **due_kw, **extra)
+            add(nk, short(nxt), src, nxt, **kw, **due_kw, **extra)
         elif nk in ("build", "admin", "review", "chase", "check"):
             kw = {"waited": waited, "cadence": cadence_for("client", cad)} if nk == "chase" else {}
-            add(nk, short(nxt), src, **kw, **due_kw, **extra)
+            add(nk, short(nxt), src, nxt, **kw, **due_kw, **extra)
         elif dl and not dl[3]:
-            add("admin", f"Check the job is on track for {dl[2]} ({_d(dl[0])})", "deadline",
+            add("admin", f"Check the job is on track for {dl[2]} ({_d(dl[0])})", "deadline", "deadline",
                 due=dl[0], loss=dl[1], due_label=dl[2])
         if dl and dl[3]:
-            add("check", f"Confirm or update {dl[2]}: {_d(dl[0])} has passed", "deadline", value=fee,
+            add("check", f"Confirm or update {dl[2]}: {_d(dl[0])} has passed", "deadline", "deadline", value=fee,
                 reason=f"The date passed {(today - dl[0]).days} days ago")
 
         # 3. no service: the fee estimate and the Rules chain need one
         if not service:
-            add("check", "Set the service for this job (Service column on Jobs)", "service", value=fee,
+            add("check", "Set the service for this job (Service column on Jobs)", "service", "service", value=fee,
                 reason="The fee estimate and the next steps need it")
 
     # client value counts once: on the client's best reply-to-client task

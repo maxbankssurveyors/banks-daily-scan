@@ -244,5 +244,22 @@ check("job notes: the job's page, its tasks' notes and done ticks, oldest first;
       list(got) == ["C901-1"] and [n["text"] for n in got["C901-1"]] == [
           'On the task "Reply to the client": Rang them, waiting on plans', "Visit moved", "Marked done on the board: Reply to the client"])
 
+# --- ids saved before the id change (job|kind|source) carry their state to the new id, once
+TODAYD = dt.date(2027, 1, 11)
+nt = lambda tid, kind="chase": {"id": tid, "job": "C900-1", "kind": kind, "score": 5, "effort": 0.25}
+old_done = {"1": {"TaskId": "C900-1|chase|card", "Done": json.dumps({"by": "Bo", "at": "2027-01-11T09:00:00Z"})}}
+c, p_, cl, ch = BL.carry_over([nt("C900-1|chase|the-council")], {f["TaskId"]: f for f in old_done.values()}, TODAYD)
+check("carry over: an old-format done row keeps today's new-id task off the board", c == [])
+two = [nt("C900-1|chase|the-council"), nt("C900-1|chase|the-client")]
+c, p_, cl, ch = BL.carry_over(two, {"C900-1|chase|card": {"TaskId": "C900-1|chase|card", "Done": json.dumps({"by": "Bo", "at": "2027-01-11T09:00:00Z"})}}, TODAYD)
+check("carry over: the old row's state goes to the first matching task only", [t["id"] for t in c] == ["C900-1|chase|the-client"])
+c, p_, cl, ch = BL.carry_over([nt("C900-1|build|x", "build")], {"C900-1|chase|card": {"Done": json.dumps({"by": "Bo", "at": "2027-01-11T09:00:00Z"})}}, TODAYD)
+check("carry over: a different kind does not take it", len(c) == 1)
+c, p_, cl, ch = BL.carry_over([nt("C900-1|chase|court")], {"C900-1|chase|court": {"Done": json.dumps({"by": "Bo", "at": "2027-01-11T09:00:00Z"})}, "C900-1|chase|card": {}}, TODAYD)
+check("carry over: a row with the task's own id is used directly", c == [])
+check("legacy_id: old ids map to job|kind, new ids and other rows do not",
+      BL.legacy_id("C900-1|chase|card") == "C900-1|chase" and BL.legacy_id("C900-1|chase|chaser2") == "C900-1|chase" and BL.legacy_id("C900-1|chase|the-council") is None
+      and BL.legacy_id("_job|C900-1") is None)
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
