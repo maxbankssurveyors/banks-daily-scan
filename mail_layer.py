@@ -150,7 +150,7 @@ def tab_client_emails(client_rows, own, taken=()):
     return {a: next(iter(cs)) for a, cs in seen.items() if len(cs) == 1}
 
 # ---------------------------------------------------------------- linking
-JOBREF_RX = re.compile(r"\bC\s?(\d{1,3})\s?-\s?(\d{1,2})\b", re.I)
+JOBREF_RX = re.compile(r"\bC\s?(\d{1,3})\s?-\s?(\d{1,3})\b", re.I)
 CLIREF_RX = re.compile(r"\bC(\d{1,3})\b")
 def apply_alias(ref, text, aliases):
     """aliases: [(from, to, only_if_text_contains)] - job- or client-level."""
@@ -187,7 +187,7 @@ def may_close(last_activity, today, unsent_drafts=False, unread_important=False,
 
 # a label that tells two jobs on one farm apart: "Building B", "Unit 3", "Plot 2", "Phase 1"
 LABEL_RX = re.compile(r"\b(?:building|unit|plot|phase|barn|shed|block|lot|field|parcel)\s+(?:[a-z]|\d{1,3})\b", re.I)
-FILEREF_RX = re.compile(r"(?<![A-Za-z0-9])C\s?(\d{1,3})\s?-\s?(\d{1,2})(?!\d)", re.I)   # also finds the ref in "C125x__C125-7 - ..." copies
+FILEREF_RX = re.compile(r"(?<![A-Za-z0-9])C\s?(\d{1,3})\s?-\s?(\d{1,3})(?!\d)", re.I)   # also finds the ref in "C125x__C125-7 - ..." copies
 def job_tokens(j, d, jobs):
     """Words that can name job j in an email: labels from its folder and file names (a file named after another
     job is skipped) and the property words of its folder name."""
@@ -215,16 +215,79 @@ def named_jobs(text, js, ctx):
         if len(on) == 1 and next(iter(on)) in js: out |= on   # a ref on two of the client's jobs never picks one
     return out
 
+def body_refs(raw_body):
+    """Job refs in the whole body before trim_body cuts it (a forward keeps the ref below its "From: ... Sent:" header):
+    a space-separated string, kept on the message because only the trimmed body is stored."""
+    seen = []
+    for a, b in JOBREF_RX.findall((raw_body or "")[:20000]):
+        r = f"C{int(a)}-{int(b)}"
+        if r not in seen: seen.append(r)
+    return " ".join(seen)
+
+def ref_sources(msg):
+    """[(where found, text)] a job ref may be read from, in the order rule 1 tries them."""
+    return [("subject", msg.get("subject") or ""), ("body", (msg.get("body") or "")[:4000]),
+            ("attachment name", " ".join(msg.get("attachments") or [])), ("forwarded text", msg.get("body_refs") or "")]
+
 def explicit_job(msg, ctx):
-    """Rule 1: the first job ref in the subject, then the body, that is a known job -> (job, alias used) or ("", False)."""
+    """Rule 1: the first job ref in the subject, the body, the attachment names, then the forwarded text, that is a known
+    job -> (job, alias used) or ("", False)."""
     jobs, al = ctx["jobs"], ctx["aliases"]
     subj, body = msg.get("subject") or "", msg.get("body") or ""
     text = subj + "\n" + body
-    for src in (subj, body[:4000]):
+    fwd = {apply_alias(f"C{int(a)}-{int(b)}", text, al) for a, b in JOBREF_RX.findall(msg.get("body_refs") or "")} & set(jobs)
+    for where, src in ref_sources(msg):
+        if where == "forwarded text" and len(fwd) > 1: continue   # the whole body names two or more jobs: a digest or chain, no one job
         for a, b in JOBREF_RX.findall(src):
             r = apply_alias(f"C{int(a)}-{int(b)}", text, al)
             if r in jobs: return r, r != f"C{int(a)}-{int(b)}"
     return "", False
+
+def attachment_ref_job(msg, ctx):
+    """Rule 1a: the first job ref found in the text of an attachment (msg["att_refs"], set by the scan on unmatched mail) that is a known job."""
+    for a, b in JOBREF_RX.findall(msg.get("att_refs") or ""):
+        r = apply_alias(f"C{int(a)}-{int(b)}", "", ctx["aliases"])
+        if r in ctx["jobs"]: return r
+    return ""
+
+def unknown_refs(messages, links, jobs, aliases):
+    """Job refs that name no job on the master, never linked: [dict(message_id, ref, where_found)] for the Missed tab.
+    Mail already linked by a job ref (rule 1 or 1a) is skipped."""
+    out, seen = [], set()
+    for mid, m in messages.items():
+        if str(links.get(mid, ("", "", "", ""))[2]).startswith("1"): continue
+        text = (m.get("subject") or "") + "\n" + (m.get("body") or "")
+        srcs = ref_sources(m) + [("attachment text", m.get("att_refs") or "")]
+        for where, src in srcs:
+            for a, b in JOBREF_RX.findall(src):
+                r = apply_alias(f"C{int(a)}-{int(b)}", text, aliases)
+                if r not in jobs and (mid, r, where) not in seen:
+                    seen.add((mid, r, where)); out.append(dict(message_id=mid, ref=r, where_found=where))
+    return out
+
+def attachments_done(mid, names, attachments, cache):
+    """True when a job email's attachments need no pass: each has its rows in attachments, or was cached by the normal path.
+    Text the unmatched path cached (an "unm:" marker) has no rows yet, so mail linked by rule 1a later still gets them (no download)."""
+    return bool(names) and all(f"att:{mid}/{n}" in attachments or (f"att:{mid}/{n}" in cache and f"unm:att:{mid}/{n}" not in cache) for n in names)
+
+ATT_TYPES = (".pdf", ".docx", ".xlsx", ".xlsm")
+def unmatched_attachment_plan(store, links, cache, today, cap, days=90):
+    """Unmatched mail (no high/medium job link) from the last `days` days, with readable attachments, not a draft, not from a
+    no-reply/bulk sender and not in Junk. -> ({message id: refs} for mail whose attachments are all cached, [ids to download],
+    newest first, at most `cap`). The caller reads the ids and keeps the refs on the message as att_refs."""
+    cutoff = (today - dt.timedelta(days=days)).isoformat()
+    cached, to_read = {}, []
+    for mid, lk in sorted(links.items(), key=lambda kv: (store.get(kv[0]) or {}).get("received") or "", reverse=True):
+        m = store.get(mid)
+        if not m or (lk[0] and lk[3] in ("high", "medium")) or not m.get("has_attachments") or m.get("is_draft"): continue
+        if (m.get("received") or m.get("sent") or "")[:10] < cutoff: continue
+        if NOISE_ADDR.search(m.get("frm") or "") or re.search(r"junk", m.get("folder") or "", re.I): continue
+        names = [n for n in (m.get("attachments") or []) if n.lower().endswith(ATT_TYPES)]
+        if not names: continue
+        if all(f"att:{mid}/{n}" in cache for n in names):
+            cached[mid] = body_refs("\n".join(cache[f"att:{mid}/{n}"] or "" for n in names))
+        elif len(to_read) < cap: to_read.append(mid)
+    return cached, to_read
 
 def same_work(j, ctx):
     """Job j plus the client's other live jobs of the same service: the jobs an email could mean."""
@@ -244,6 +307,9 @@ def link_message(msg, ctx):
     # 1 explicit job ref (subject first, then body)
     r, aliased = explicit_job(msg, ctx)
     if r: return r, r.split("-")[0], "1 job ref" + (" (alias)" if aliased else ""), "high"
+    # 1a a job ref only in the text of an attachment (read on unmatched recent mail): medium, the file is not the email's own words
+    r = attachment_ref_job(msg, ctx)
+    if r: return r, r.split("-")[0], "1a attachment ref", "medium"
     # 2 known external refs (a ref on two or more jobs picks none: it falls through to the address rules)
     hits = collections.Counter()
     for typ, v in extract_refs(text):
