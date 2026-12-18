@@ -625,7 +625,7 @@ def unpaid_invoices(invs):
     return sorted(out, key=lambda i: (i["date"], i["number"]))
 
 
-def job_cards(wb, people=None, xero=None):
+def job_cards(wb, people=None, xero=None, today=None):
     """The master -> ({ref: card}, [short rows]) for every job on the Jobs tab: the Job cards row (as on the job's
     PDF), with the job's status, stage, owner and fee from Jobs, the client's contact details from Clients, the
     people seen on the job's emails (people_by_job) and the job's unpaid Xero invoices (xero: {job ref: invoices},
@@ -637,7 +637,7 @@ def job_cards(wb, people=None, xero=None):
     cards_tab = {ref(c.get("Job ref")): c for c in rows(wb, "Job cards")}
     clients = {_txt(c.get("Client ref")): c for c in rows(wb, "Clients")}
     updates = updates_by_job(rows(wb, "Timeline"), ref)
-    chain, today = chain_from_rows(rows(wb, "Rules")), dt.date.today()
+    chain, today = chain_from_rows(rows(wb, "Rules")), today or dt.date.today()
     cards, short = {}, []
     for j in rows(wb, "Jobs"):
         jr = ref(j.get("Job ref"))
@@ -705,7 +705,7 @@ def publish_board(tasks, today, settings_path, force=False, wb=None, jobs_only=F
     def extras():                               # All jobs and report packs: after the board, so research never delays it
         if wb is not None:                          # every job for "All jobs"; a problem here never stops the board
             try:
-                BL.publish_jobs(lst, *job_cards(wb))
+                BL.publish_jobs(lst, *job_cards(wb, today=today))
             except Exception as e:                  # noqa: BLE001
                 print(f"Job board: all jobs not written ({type(e).__name__}: {str(e)[:200]})")
             try:                                    # the report packs for the Reports page (register/report_packs.py)
@@ -742,7 +742,7 @@ def publish_board(tasks, today, settings_path, force=False, wb=None, jobs_only=F
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--master", required=True)
-    ap.add_argument("--out", required=True, help="where to save the copy (never the live master; not saved with --publish)")
+    ap.add_argument("--out", required=True, help="where to save the copy (never the live master; saved without --publish, or when --write-master is set)")
     ap.add_argument("--xero", help="Xero sales invoices export (CSV). Without it, Xero is read live if settings.env has XERO_CLIENT_ID")
     ap.add_argument("--settings", default=str(ROOT / "settings.env"))
     ap.add_argument("--today", help="YYYY-MM-DD (default: today)")
