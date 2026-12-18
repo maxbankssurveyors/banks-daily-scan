@@ -38,6 +38,9 @@ sys.path.insert(0, str(ROOT))
 from shared import priority as P          # noqa: E402
 from register import fees as FEES         # noqa: E402
 from register import rules as RR          # noqa: E402  old step names -> today's (current_name)
+from shared.next_step import (            # noqa: E402,F401  the one resolver; re-exported so callers and tests keep working
+    TITLE_MAX, DUE_BY, date_words, card_action, DRAFT_TASK, no_draft, CARD_KINDS, card_kind, NEXT_KINDS, next_kind,
+    SETUP_STEP, SIGNED_TERMS, rules_chain, reached, chain_step, card_fresh, resolve)
 
 CFG = ROOT / "config"
 JOBREF = re.compile(r"\bC?\s?(\d{1,3})\s?-\s?(\d{1,3})\b", re.I)
@@ -47,8 +50,6 @@ TAB = "All tasks"
 COLS = ["Task id", "Job ref", "Client", "Task", "Kind", "Due", "Score £/h", "Cost of delay £/day", "Effort h",
         "Why", "Source", "Status", "On today's board", "Person"]
 WIDTHS = [30, 9, 26, 60, 9, 11, 10, 12, 8, 90, 14, 10, 10, 10]
-TITLE_MAX = 72                     # a title stays short; a longer card line is kept whole in the task's "detail"
-CARD_FRESH_DAYS = 14               # a job card leads the next task when it was checked this recently
 
 
 def ref(s):
@@ -154,21 +155,6 @@ def team_hours(today, cfg_dir=CFG):
 
 
 # ---------------------------------------------------------------- task kinds
-NEXT_KINDS = [
-    ("none", r"^(wait|await|monitor|receive decision|nothing)"),
-    ("bill", r"\braise\b.*\bfee account\b|raise (the )?invoice|send (the )?invoice"),
-    ("chase", r"^chase"),
-    ("review", r"^(review|check)"),
-    ("build", r"\b(write|draft|draw|prepare|complete|do the|progress the work|inspect|measure|mark items|issue the report|produce)\b"),
-]
-
-def next_kind(text):
-    t = str(text or "").strip().lower()
-    if not t or t in ("-", "—"): return None
-    for kind, pat in NEXT_KINDS:
-        if re.search(pat, t): return kind
-    return "admin"
-
 def court(text):
     """'us (reply owed to client)' -> ('us', 'client'); 'them (council)' -> ('them', 'council')."""
     t = str(text or "").strip().lower()
@@ -306,103 +292,8 @@ def titled(make, names, n=TITLE_MAX):
 
 
 # ---------------------------------------------------------------- the job card's next action
-DUE_BY = re.compile(r"\s*\((?:by|do by|due)\s+([^)]+)\)\s*\.?\s*$", re.I)
-
-def date_words(s):
-    """'8 Dec 2026', '8 December 2026' or '2026-12-08' -> a date, else None."""
-    s = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", str(s or "").strip().rstrip("."))
-    for f in ("%d %b %Y", "%d %B %Y", "%Y-%m-%d", "%d/%m/%Y"):
-        try: return dt.datetime.strptime(s, f).date()
-        except ValueError: pass
-    return None
-
-def card_action(text):
-    """'1. Luke: Open the application. (by 8 Dec 2026)' -> ('Open the application', 'Luke', date(2026, 12, 8)),
-    from the first line. No name or no date -> None for it."""
-    line = next((l for l in str(text or "").splitlines() if l.strip()), "").strip()
-    line = re.sub(r"^(?:\d+\s*[.)]|[-•*])\s*", "", line)
-    due, m = None, DUE_BY.search(line)
-    if m: due, line = date_words(m.group(1)), line[:m.start()]
-    person, m = None, re.match(r"^([A-Z][\w'’.-]*(?:\s+(?:and\s+)?[A-Z][\w'’.-]*){0,2}):\s+(.+)$", line)
-    if m: person, line = m.group(1), m.group(2)
-    return no_draft(line.strip().rstrip(".").strip()), person, due
-
-# A drafted email sits in one person's Outlook, so no one else can finish or check it (Maxwell, 14 Dec 2026).
-# The task is to send the email; the draft is only context, in the brief.
-DRAFT_TASK = re.compile(
-    r"^(?:finish(?:\s+off)?|complete|check|review|approve|look over|tidy up|finali[sz]e|send|sign off)\s+"
-    r"(?:(?:the|your|a|an|[A-Z][a-z]+['’]s)\s+)?(?:unsent\s+)?draft(?:ed)?\s+(?:email|e-mail|reply|response|message|letter)?\s*"
-    r"(?:(?:in|from)\s+(?:the\s+|[A-Z][a-z]+['’]s\s+)?drafts(?:\s+folder)?\s+)?(?:to|for)\s+(?P<who>.+?)"
-    r"(?:\s+(?:about|on|re|regarding|asking (?:for|about))\s+(?P<what>.+?))?(?:,?\s+because\s+(?P<why>.+))?$", re.I)
-
-def no_draft(action):
-    """'Finish the draft reply to Jane Tucker about the access licence' -> 'Send Jane Tucker an email about the access
-    licence'. Anything else comes back as it was."""
-    m = DRAFT_TASK.match(str(action or "").strip())
-    if not m: return action
-    out = f"Send {m.group('who').strip()} an email about {(m.group('what') or 'this job').strip()}"
-    return out + (f" because {m.group('why').strip()}" if m.group("why") else "")
-
-CARD_KINDS = [
-    ("none", r"^(wait|await|monitor|nothing|no action)\b"),
-    ("bill", r"^(raise|send|issue|prepare|draft)\b.*\b(fee account|invoice)"),
-    ("respond", r"^(reply|respond|email|e-mail|answer|write back)\b"),
-    ("chase", r"^(chase|follow up|remind)\b"),
-    ("build", r"^(draft|write|prepare|rewrite|draw|produce)\b"),
-    ("check", r"^check\b"),
-    ("review", r"^review\b"),
-]
-
-def card_kind(text):
-    """The kind of a card or staff action, from its first verb; anything else is admin."""
-    t = str(text or "").strip().lower()
-    if not t or t in ("-", "—"): return None
-    for kind, pat in CARD_KINDS:
-        if re.search(pat, t): return kind
-    return "admin"
-
-def card_fresh(job, today, days=CARD_FRESH_DAYS):
-    """The job card can lead the next task: checked within `days` of today and its Confidence is not low."""
-    d = day(job.get("Last deep check"))
-    if not d or (today - d).days > days: return False
-    return str(job.get("Confidence") or "").strip().lower() != "low"
-
 
 # ---------------------------------------------------------------- the Rules chain
-SETUP_STEP = re.compile(r"\bissue (a |the )?c-?ref\b|\b(create|set up|make) (the |a )?job folder\b", re.I)
-SIGNED_TERMS = re.compile(r"\bchase (the )?signed terms\b|\bwait for the client to sign the terms\b", re.I)
-
-def rules_chain(wb):
-    """{(service, step lower): (task no., following step)} from the Rules tab."""
-    out = {}
-    for r in rows(wb, "Rules"):
-        sv, step = str(r.get("Service (standard)") or "").strip(), str(r.get("Task (do this)") or "").strip()
-        if sv and step: out[(sv, step.lower())] = (num(r.get("Task no.")), str(r.get("Then next task") or "").strip())
-    return out
-
-def reached(job):
-    """Steps in "Stages reached (timeline)": 'A (2026-04-01) > B (2026-05-08)' -> ['a', 'b']."""
-    txt = str(job.get("Stages reached (timeline)") or "")
-    return [re.sub(r"\s*\(\d{4}-\d{2}-\d{2}\)\s*$", "", x).strip().lower() for x in txt.split(">") if x.strip()]
-
-def chain_step(step, service, chain, done):
-    """The Rules chain's next action, moved on past steps already done: one that only sets up the job ref or folder
-    (the job is on the master with a ref), and "Chase signed terms" once Stages reached (`done`) shows it or a later
-    step. -> the step to do, or None if the chain has nothing after it."""
-    seen = set()
-    # the master may still hold a step's old name: today's name, when the Rules tab has that and not the old one
-    fix = lambda x: x if (service, x.lower()) in chain else RR.current_name(x, service)
-    step = fix(step) if step else step
-    done = set(done) | {fix(d).lower() for d in done}
-    while step and step.lower() not in seen:
-        seen.add(step.lower())
-        no = (chain.get((service, step.lower())) or (None,))[0]
-        later = step.lower() in done or (no is not None and any(
-            (chain.get((service, d)) or (None,))[0] is not None and chain[(service, d)][0] >= no for d in done))
-        if not (SETUP_STEP.search(step) or (SIGNED_TERMS.search(step) and later)): return step
-        step = (chain.get((service, step.lower())) or (None, None))[1]
-    return None
-
 def cadence_for(party, cad):
     p = party.lower()
     for k in (p, p.split(" ")[0], "agent/surveyor" if "agent" in p else "", "default"):
@@ -456,23 +347,16 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
                 "service": service, "estimated": not typed, "fee": fee}
         waited = num(j.get("Days since activity")) or 0.0
         who, party = court(j.get("Waiting on / whose court"))
-        fresh = card_fresh(j, today)
+        card = cards.get(jr)
+        fresh = card_fresh(j, card)
 
-        # where the next task comes from: staff override, then a fresh job card, then the Rules chain
-        override = str((cards.get(jr) or {}).get("Override: next action") or "").strip()
-        person = cdue = None
-        if override:
-            src, (nxt, person, cdue) = "staff", card_action(override)
-            nk = card_kind(nxt)
-        elif fresh and str(j.get("Next action (specific)") or "").strip():
-            src, (nxt, person, cdue) = "card", card_action(j.get("Next action (specific)"))
-            nk = card_kind(nxt)
-        else:
-            src, nxt = "next", str(j.get("Next action") or "").strip()
-            if nxt: nxt = chain_step(nxt, service, chain, reached(j)) or ""
-            nk = next_kind(nxt)
+        # where the next task comes from: staff override, a fresh job card, the Rules chain (see shared/next_step.py).
+        # The Monday text is not a task here: only the board's step column shows it.
+        step = resolve(j, card, chain, today)
+        src, nxt, nk, person, cdue = step["source"], step["text"], step["kind"], step["person"], step["due"]
+        if src == "monday": src, nxt, nk, person, cdue = "next", "", None, "", None
         extra = {"person": person or ""}
-        if len(nxt) > TITLE_MAX: extra["detail"] = nxt
+        if step["detail"]: extra["detail"] = step["detail"]
 
         def add(kind, text, source, **kw):
             t = dict(base, kind=kind, task=text, source=source, id=f"{jr}|{kind}|{source}")

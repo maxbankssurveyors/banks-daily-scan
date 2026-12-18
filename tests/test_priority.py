@@ -153,7 +153,7 @@ today2 = D(2026, 12, 7)
 wb3 = openpyxl.Workbook(); wb3.remove(wb3.active)
 JC3 = ["Job ref", "Client (folder)", "Service (standard)", "Fee / value £", "Job status", "Waiting on / whose court",
        "Days since activity", "Next action", "Stage (auto)", "Stages reached (timeline)", "Ball in court (thread)",
-       "Last inbound (date | from | role)", "Waiting on (who + why)", "Next action (specific)", "Confidence", "Last deep check"]
+       "Last inbound (date | from | role)", "Waiting on (who + why)", "Next action (specific)", "Confidence", "Last deep check", "Last evidence update"]
 SV = "Planning - Test service"
 CARD1 = ("1. Ann: Open the application on the council's website and check it shows everything we sent. (by 8 Dec 2026)\n"
          "2. Bob: Update the stage. (by 8 Dec 2026)")
@@ -171,8 +171,8 @@ jobs3 = [
     ["C913-1", "Test Four", SV, 3750, "Active", "us (reply owed to council)", 4, "Issue C-ref and create job folder", "Chase signed terms",
      "Chase signed terms (2026-11-05)", "us (reply owed to council (Testville): Jane Testperson)", "2026-12-03 | Jane Testperson | council (Testville)",
      "COUNCIL – Testville Council: reviewing it.", CARD1, "high", "2026-12-07"],
-    # a card checked too long ago, and a low-confidence card: the chain is used
-    ["C914-1", "Test Five", SV, 1000, "Active", None, 1, "Draw the site plan", None, None, None, None, None, CARD1, "high", "2026-11-01"],
+    # a card checked before the latest evidence, and a low-confidence card: the chain is used
+    ["C914-1", "Test Five", SV, 1000, "Active", None, 1, "Draw the site plan", None, None, None, None, None, CARD1, "high", "2026-11-01", "2026-12-01"],
     ["C915-1", "Test Six", SV, 1000, "Active", None, 1, "Draw the site plan", None, None, None, None, None, CARD1, "low", "2026-12-07"],
     # a staff override on the Job cards tab beats the card
     ["C916-1", "Test Seven", SV, 1000, "Active", None, 1, "Draw the site plan", None, None, None, None, None, CARD1, "high", "2026-12-07"],
