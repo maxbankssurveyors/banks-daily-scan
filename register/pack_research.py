@@ -39,7 +39,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PROMPT = Path(__file__).resolve().parent / "pack_research_prompt.md"
 PHOTO_PROMPT = Path(__file__).resolve().parent / "pack_photos_prompt.md"
-VERSION = 2             # raise to research every pack again
+VERSION = 3             # raise to research every pack again
 CLAUDE_SOURCES = {"evidence", "documents", "public", "past_jobs", "visit_notes", "photos"}   # what Claude reads for a question
 PHOTO_MAX = 12              # photos read a pack
 PHOTO_BYTES = 1_500_000     # each photo sent is smaller than this
@@ -597,6 +597,13 @@ def ask_claude_photos(payload, folder, cfg, log, timeout=600):
 
 
 # ---------------------------------------------------------------- the step
+def kept(q):
+    """True if q's answer is from the master, the job card or the firm's standard answers: it stays when a pack is
+    researched again. Any other answer is research and is redone."""
+    src = str(q.get("source") or "")
+    return bool(q.get("answer")) and (not src or "master spreadsheet" in src or "job card" in src or src.startswith(FIRM))
+
+
 def research(packs, existing, wb, rows, ref, cfg, log=print, cap=40, today=None, workers=4, ask=ask_claude, token_fn=None,
              ask_photos=ask_claude_photos):
     """Fill packs (in place) from earlier research kept in the List, and research up to `cap` packs whose evidence
@@ -665,7 +672,10 @@ def research(packs, existing, wb, rows, ref, cfg, log=print, cap=40, today=None,
         tried = {"evidence": bool(digests.get(p["job_ref"])), "documents": [d["name"] for d in ev["documents"]],
                  "public": public_tried(site, bool(site_key(client))) if needs_site(p) else {"located": False, "failed": {}}}
         extra_sources(p, pid, client, ev, tried, existing, jobs_rows, PS, log)
-        qs = [{k: q[k] for k in ("id", "group", "q", "hint", "answer") if q.get(k)} for q in p["questions"] if to_main(q)]
+        # only answers from the master, the job card or the firm go with a question: one left from earlier research
+        # would be skipped as "already answered", then cleared below, so each new research lost answers
+        qs = [{k: q[k] for k in ("id", "group", "q", "hint", "answer") if q.get(k) and (k != "answer" or kept(q))}
+              for q in p["questions"] if to_main(q)]
         res = ask({"pack": {"report": p["report"], "job": p.get("job"), "questions": qs}, "evidence": ev, "site": site}, cfg, log) \
             if qs else {"answers": []}
         if res is None: return pid, None
@@ -686,8 +696,7 @@ def research(packs, existing, wb, rows, ref, cfg, log=print, cap=40, today=None,
         for pid, res in pool.map(one, todo):
             if res is None: continue
             for q in packs[pid]["questions"]:         # start again from the master's answers, then add the new research
-                if q.get("source") and "master spreadsheet" not in q["source"] and "job card" not in q["source"] \
-                        and not q["source"].startswith(FIRM):
+                if q.get("source") and not kept(q):
                     q.pop("answer", None); q.pop("source", None)
             apply(packs[pid], res); got += 1; current.add(pid)
     log(f"Report packs: researched {got} of {len(todo)} packs this run")

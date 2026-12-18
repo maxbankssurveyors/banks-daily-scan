@@ -55,6 +55,12 @@ PR.digests_for = lambda refs, wb, today, log: {r: {"ref": r, "hash": "h2", "even
 packs3 = {"C1-1|sales_particulars": pack()}
 PR.research(packs3, {"_report|C1-1|sales_particulars": item}, None, rows, ref, {}, log=lambda *_: None, ask=fake_ask)
 check("new evidence: researched again", len(calls) == 1)
+sent = {x["id"]: x for x in calls[0]["pack"]["questions"]}
+check("new evidence: earlier research answers are not sent (they would be skipped as answered, then lost)",
+      "answer" not in sent.get("acres", {}) and "answer" not in sent["tenure"] and sent["vendor"]["answer"] == "Example Farms")
+q3 = {x["id"]: x for x in packs3["C1-1|sales_particulars"]["questions"]}
+check("new evidence: the answers come back from the new research", q3["acres"]["answer"] == "42 acres"
+      and q3["tenure"]["answer"] == "[check] Freehold")
 
 PR.digests_for = lambda refs, wb, today, log: {}
 packs4 = {"C1-1|sales_particulars": pack()}
