@@ -36,6 +36,9 @@ HASH_PREFIX = f"v{CARD_FORMAT}-k"
 REFUSED_HASH = f"v{CARD_FORMAT}-refused"   # a refused card: current format (its PDF still renders) but never a real digest hash, so it is re-asked next run
 DAYCOUNT = re.compile(r"\d+\s*(?:day|week)s?(?:\(s\))?", re.I)   # "342 days late", "3 day(s)", "2 weeks": change daily
 HASH_FACTS = ("service", "monday_stage", "deadline", "fee")         # the only register facts the card's story needs
+DOC_PER_JOB, DOC_CHARS = 5, 800     # document-text events per job (newest first) and characters of each
+MONDAY_CHARS, CLIENT_UPDATES = 1500, 6   # one clip for a Monday update; client-level updates added to each Active job
+GRANT_SKIP = ("client_ref", "job_ref", "file", "modified")
 ATT_PER_JOB, ATT_CHARS = 5, 1500   # attachment events per job (newest first) and characters of text from each
 CLIENT_CALLS = 6   # newest client-level phone calls (job not certain) added to each of that client's cards
 
@@ -109,6 +112,12 @@ class Sources:
         self.invoices = by_job(rows("invoices.csv"))
         self.mupdates = by_job(rows("monday_updates.csv"))
         self.mextra = by_job(rows("monday_extra.csv"))
+        # Monday updates on a client's item or board with no job ref: shown on each Active job of that client, marked client-level
+        self.mclient = collections.defaultdict(list)
+        for r in rows("monday_updates.csv"):
+            if not norm_ref(r.get("job_ref") or "") and (r.get("client_ref") or "").strip(): self.mclient[r["client_ref"].strip()].append(r)
+        # what the scan read out of each job's documents (facts.csv, grant_docs.csv); a missing file means no DOC events
+        self.docfacts, self.docgrant = by_job(rows("facts.csv")), by_job(rows("grant_docs.csv"))
         self.mtasks = collections.defaultdict(list)
         for r in rows("monday_tasks.csv"):
             k = norm_ref(r.get("ref") or "") or norm_ref(r.get("name") or "")
@@ -349,7 +358,19 @@ def build(src, ref, today):
     for r in src.invoices.get(ref, []):
         add("I", r.get("date"), "FILE", f"Invoice {r.get('invoice_no')} £{r.get('total_gbp') or r.get('total') or ''} to {r.get('billed_to')}")
     for r in src.mupdates.get(ref, []):
-        add("M", r.get("date"), "MONDAY", f"{r.get('author')}: {clip(r.get('text'), 500)}")
+        add("M", r.get("date"), "MONDAY", f"{r.get('author')}: {clip(r.get('text'), MONDAY_CHARS)}")
+    if any(str(x.get("Job status") or "") == "Active" for x in all_rows):
+        for r in sorted(getattr(src, "mclient", {}).get(cref, []), key=lambda r: r.get("date") or "")[-CLIENT_UPDATES:]:
+            add("M", r.get("date"), "MONDAY", f"client-level update (not tied to one job) {r.get('author')}: {clip(r.get('text'), MONDAY_CHARS)}")
+    docs = collections.OrderedDict()   # file -> (date, [what the scan read from it])
+    for r in getattr(src, "docfacts", {}).get(ref, []):
+        dd = docs.setdefault(r.get("file") or "", [r.get("modified") or "", []])
+        dd[1].append(f"{r.get('kind')}: {r.get('value')}" + (f" ({clip(r.get('evidence'), 150)})" if r.get("evidence") else ""))
+    for r in getattr(src, "docgrant", {}).get(ref, []):
+        dd = docs.setdefault(r.get("file") or "", [r.get("modified") or "", []])
+        dd[1].append("; ".join(f"{k}: {v}" for k, v in r.items() if v and k not in GRANT_SKIP))
+    for fn, (dte, bits) in sorted(docs.items(), key=lambda kv: kv[1][0], reverse=True)[:DOC_PER_JOB]:
+        add("DOC", dte, "FILE", f"Document '{fn.split('/')[-1]}': {clip(' | '.join(bits), DOC_CHARS)}")
     for r in src.mextra.get(ref, []):
         cols = json.loads(r.get("columns") or "{}")
         label = {"todo_lb": "Luke's old To Do list", "todo_jb": "Jessica's old To Do list", "todo_ms": "MS old To Do list"}.get(r["board"], "Monday " + r["board"].replace("_", " "))
