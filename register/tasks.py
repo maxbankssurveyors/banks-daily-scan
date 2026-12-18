@@ -8,8 +8,9 @@ Where tasks come from (the master spreadsheet is the truth):
 - The job's next task, from the first of these that has one (source in the task id):
   1. "staff": "Override: next action" on the Job cards tab;
   2. "card": the job card's "Next action (specific)", first line, when "Last deep check" is within 14 days
-     and Confidence is not low ("1. Luke: Do this. (by 8 Dec 2026)" -> task "Do this", due 8 Dec; the task's person is
-     the role, Surveyor or Admin, never the name the card gives);
+     and Confidence is not low ("1. Surveyor: Do this. (by 8 Dec 2026)" -> task "Do this", due 8 Dec). The task's
+     person is a role, Surveyor or Admin: a role the card line names is used; a person's name there (older cards,
+     "1. <name>: Do this") is read but ignored, and the role comes from the kind of work;
   3. "next": the Rules chain's "Next action": raise a fee account (bill), write or draw something (build), send or
      submit (admin), and so on. A step that only sets up the job ref or folder is skipped for a job already on the
      master with a ref, and "Chase signed terms" is skipped when "Stages reached" shows it or a later step:
@@ -190,8 +191,11 @@ def staff_roles(cfg_dir=CFG):
     return out
 
 def who_does(kind, suggested=None, roles=None):
-    """The role that picks the task up: "Admin" for bills, admin, chases and checks, else "Surveyor". Never a
-    person's name: a name the card suggests is ignored, and so are `suggested` and `roles` (kept for callers)."""
+    """The role that picks the task up. A role the card line names ("Admin: ..." or "Surveyor: ...") is used;
+    otherwise "Admin" for bills, admin, chases and checks, else "Surveyor". Never a person's name: a name the
+    card suggests is ignored (`roles` is kept for callers)."""
+    role = str(suggested or "").strip().lower()
+    if role in ("admin", "surveyor"): return role.capitalize()
     return "Admin" if kind in ADMIN_KINDS else "Surveyor"
 
 

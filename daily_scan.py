@@ -584,6 +584,7 @@ def run():
         elif t.get("event") == "draft": prior[t["job_ref"]]["draft"] = True
     jobs_ml = {}
     xero_paid = PAID.load()   # Complete needs every invoice fully paid in Xero (shared/paid.py)
+    fees_typed = PAID.human_fees(OUT / "register" / "live.xlsx")   # the human-typed "Fee / value £": invoices must cover it
     old_inv = collections.defaultdict(list)
     for v in invoices.values():
         if v.get("job_ref"): old_inv[v["job_ref"].replace(" ", "")].append((v.get("invoice_no") or "", v.get("date") or ""))
@@ -601,7 +602,7 @@ def run():
                                         (pr_.get("external_deadline") or "").split("|")[0])
         if final and not closed and last_act: days_f = (TODAY - dt.date.fromisoformat(last_act)).days
         jobs_ml[jr] = dict(client=j["client"], service=j["service"], stage=rules_[top]["stage"] if top is not None and rules_ else "",
-                           status=(PAID.payment_state(jr, xero_paid, old_inv.get(jr, []))[0] if closed else "Active" if days_f <= 90 else "Quiet (3-12 months)" if days_f <= 365 else "Dormant"),
+                           status=(PAID.payment_state(jr, xero_paid, old_inv.get(jr, []), fees_typed.get(jr), pr_.get("status"))[0] if closed else "Active" if days_f <= 90 else "Quiet (3-12 months)" if days_f <= 365 else "Dormant"),
                            last_activity=last_act, names=sorted(j["names"]), files=j["files"], words=j["words"], known_refs=[("learned", r_) for r_ in j["refs"]], row=prev_rows.get(jr, {}),
                            timeline=sorted([dict(date=f["modified"], event="file", detail=f["name"]) for f in j["files"]], key=lambda e: e["date"])[-80:]
                                     + [dict(date=v.get("date", ""), event="invoice", detail=f"Invoice {v.get('invoice_no', '')} £{v.get('total', '')} to {v.get('billed_to', '')}")
@@ -954,7 +955,7 @@ def run():
         fl_ = res["fields"].get(jr, {})   # Complete only once quiet: not with recent activity, drafts, unread mail or a deadline to come
         closed = bool(cur and cur is rules[-1]) and "NOT_READY_TO_CLOSE" not in (fl_.get("script_flags") or "") and ML.may_close(
             last, TODAY, any(t["event"] == "draft" for t in ev) or bool(fl_.get("unsent_drafts")), bool(fl_.get("unread_important")), (fl_.get("external_deadline") or "").split("|")[0])
-        pay_status, pay_action = PAID.payment_state(jr, xero_paid, old_inv.get(jr, [])) if closed else ("", "")   # paid in full, or what the money waits on
+        pay_status, pay_action = PAID.payment_state(jr, xero_paid, old_inv.get(jr, []), fees_typed.get(jr), prev_rows.get(jr, {}).get("status")) if closed else ("", "")   # paid in full, or what the money waits on
         status = (pay_status if closed else "Dormant (no activity 12 months+)" if days != "" and days > 365 else "Active" if days != "" and days <= 90 else "Quiet (3-12 months)" if days != "" else "Unknown")
         open_drafts = [t for t in ev if t["event"] == "draft"]
         rows.append(dict(job_ref=jr, client_ref=j["client"], folder_name=" | ".join(sorted(j["names"])), service=j["service"] or "", file_count=len(j["files"]),

@@ -286,6 +286,7 @@ check("admin work is for Admin, even when the card names Luke", T.who_does("bill
 check("surveying work is for the Surveyor; a name the card gives is ignored", T.who_does("respond", "", roles) == "Surveyor"
       and T.who_does("build", "Josh", roles) == "Surveyor" and T.who_does("review", "Jessica", roles) == "Surveyor"
       and T.who_does("respond", "Luke", {}) == "Surveyor")
+check("a role the card line names is used", T.who_does("respond", "Admin", roles) == "Admin" and T.who_does("chase", "surveyor", roles) == "Surveyor")
 check("every task carries a role, never a name", all(x.get("person") in ("Admin", "Surveyor") for x in tasks3))
 
 # the Chaser (Maxwell, 14 Dec 2026): it emails councils, the RPA and every other third party by itself; clients are
