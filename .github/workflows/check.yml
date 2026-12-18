@@ -48,6 +48,7 @@ jobs:
           python tests/test_rules_sync.py
           python tests/test_fees.py
           python tests/test_xero.py
+          python tests/test_link_overrides.py
           python tests/test_board_list.py
           python tests/test_briefs.py
           python tests/test_board_timeline.py

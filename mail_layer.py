@@ -303,6 +303,12 @@ def link_message(msg, ctx):
 
 def link_all(messages, ctx):
     links = {mid: link_message(m, ctx) for mid, m in messages.items()}
+    # a person corrected this link on the "Email links to check" tab: it stands at high. A ref that is not a job on the
+    # master is ignored (the normal link stays) and listed in ctx["override_rejects"] for the Missed tab.
+    for mid, ref in (ctx.get("overrides") or {}).items():
+        if mid not in links: continue
+        if ref in ctx["jobs"]: links[mid] = (ref, ctx["jobs"][ref]["client"], "0 staff correction", "high")
+        else: ctx.setdefault("override_rejects", []).append(dict(message_id=mid, job_ref=ref, reason="not a job on the master"))
     # thread inheritance: best link in a conversation applies to weaker / unmatched messages in it
     best = {}
     rank = {"high": 3, "medium": 2, "low": 1, "none": 0}
@@ -365,7 +371,8 @@ def process(messages, jobs, clients, config, today, prev_queue=None, run_changes
         if len(js) == 1 and len(w) >= 6 and len(w.split()) >= 2 and not ORG_WORDS.search(w): word_job[w] = next(iter(js))
     postcode_client = {d["postcode"].upper(): c for c, d in clients.items() if d.get("postcode")}
     ctx = dict(jobs=jobs, clients=clients, aliases=config["aliases"], ref_index=ref_index, contact_job=config.get("contact_job", {}),
-               addr_client=addr_client, word_job=word_job, postcode_client=postcode_client, classify=config.get("classify"), today=today)
+               addr_client=addr_client, word_job=word_job, postcode_client=postcode_client, classify=config.get("classify"), today=today,
+               overrides=config.get("link_overrides", {}), override_rejects=[])
     ctx["tokens"] = functools.lru_cache(maxsize=None)(lambda j: frozenset(job_tokens(j, jobs[j], jobs)))
     # learn refs only from emails that name one job by its job ref (rule 1), never from address, postcode or thread links,
     # then link (rule 1 does not use the ref index, so one linking pass sees everything learned)
@@ -560,7 +567,7 @@ def process(messages, jobs, clients, config, today, prev_queue=None, run_changes
                         monday_updates=sorted(d.get("monday_updates", []), key=lambda u: u["date"])[-40:],
                         script_fields=sf, previous_deep_check=d.get("claude_fields", {}))
     return dict(learn_from=learn, messages=msg_rows, links=links, findings=findings, drafts=drafts, unread=unread, contacts=list(contacts.values()), curated=curated,
-                keywords=kw_rows, deadlines=dl_rows, references=ref_out, fields=fields, queue=queue + queued_now, packs=packs)
+                keywords=kw_rows, deadlines=dl_rows, references=ref_out, fields=fields, queue=queue + queued_now, packs=packs, override_rejects=ctx["override_rejects"])
 
 # columns of the job's register row that change every day without news (counts of days, run dates): left out of packs
 PACK_MOVING = ("days_since_activity", "days_since_client_contact", "last_refreshed", "last_evidence_update")

@@ -10,6 +10,7 @@ tests/test_cases.py
 __pycache__/
 *.pyc
 config/ref_aliases.csv
+config/link_overrides.csv
 settings_for_github.txt
 token_check.txt
 token_out.txt

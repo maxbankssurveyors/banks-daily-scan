@@ -230,7 +230,8 @@ def finalise(built: Path, live: Path | None, out_dir: Path, cfg_dir: Path, gen_f
     table_tab(wb, "Job contacts", ["job_ref", "name", "email", "phone", "organisation", "role", "first_seen", "last_seen", "source"], rows("job_contacts.csv"), [10, 22, 30, 14, 22, 24, 11, 11, 26], GREY, before)
     table_tab(wb, "Curated notes", ["job_ref", "date", "source", "line"], rows("curated_notes.csv"), [10, 11, 30, 100], GREY, before)
     table_tab(wb, "Unread important", ["job_ref", "mailbox", "date", "frm", "role", "subject"], rows("unread_important.csv"), [10, 26, 11, 30, 20, 60], GREY, before)
-    el = [dict(r, **{"Message id": r["message_id"], "Correct job ref": ""}) for r in rows("email_findings.csv")]
+    kept_links = load_link_overrides(cfg_dir)   # a correction typed earlier stays on the tab
+    el = [dict(r, **{"Message id": r["message_id"], "Correct job ref": kept_links.get(r["message_id"], {}).get("job_ref", "")}) for r in rows("email_findings.csv")]
     table_tab(wb, "Email links to check", ["Message id", "date", "subject", "frm", "client_ref", "link_rule", "link_confidence", "Correct job ref"], el, [14, 11, 60, 30, 9, 30, 10, 14], GREY, before)
     table_tab(wb, "Calls to check", CALL_COLS, call_rows(out_dir), [14, 16, 14, 14, 9, 60, 12, 12, 40, 10, 14, 14, 30], GREY, before)
     table_tab(wb, "Monday updates", ["job_ref", "client_ref", "date", "author", "item_name", "text", "board", "item_id", "update_id", "reply_to"], rows("monday_updates.csv"), [10, 9, 18, 18, 30, 100, 12, 12, 12, 12], GREY, before)
@@ -329,10 +330,40 @@ def export_live_tables(live: Path, cfg_dir: Path, out_dir: Path, today=None):
                 with open(qp, "w", newline="", encoding="utf-8") as f:
                     w = csv.DictWriter(f, fieldnames=["run_date", "job_ref", "what_changed", "status", "processed_date"]); w.writeheader(); w.writerows(q)
                 done.append("change queue statuses")
+    if "Email links to check" in lw.sheetnames:   # staff correct an email's job: kept in config/link_overrides.csv (state, never git)
+        read_link_overrides(list(lw["Email links to check"].iter_rows(values_only=True)), cfg_dir, today)
+        done.append("link corrections")
     if "Calls to check" in lw.sheetnames:   # staff say which job / client a call belongs to: every answer is kept for good
         read_call_answers(list(lw["Calls to check"].iter_rows(values_only=True)), out_dir, today)
         done.append("call answers")
     return done
+
+LINK_OVERRIDE_FIELDS = ["message_id", "job_ref", "set_on"]
+def load_link_overrides(cfg_dir: Path):
+    p = Path(cfg_dir) / "link_overrides.csv"
+    return {r["message_id"]: r for r in csv.DictReader(open(p, encoding="utf-8"))} if p.exists() else {}
+
+def read_link_overrides(rs, cfg_dir: Path, today=None):
+    """Merge the Email links to check tab's "Correct job ref" answers (header row first) into config/link_overrides.csv
+    (message_id, job_ref, set_on). Earlier corrections stay (the tab only lists the current findings); a blank cell
+    changes nothing; a newer answer replaces the old and moves set_on to today. Text that is not a job ref is kept
+    as typed, so the scan flags it as naming no job instead of dropping it unseen."""
+    today = today or dt.date.today().isoformat()
+    kept = load_link_overrides(cfg_dir)
+    if not rs or not rs[0]: return kept
+    h = [norm(c) for c in rs[0]]
+    if "Message id" not in h or "Correct job ref" not in h: return kept
+    mi, ji = h.index("Message id"), h.index("Correct job ref")
+    for r in rs[1:]:
+        mid = norm(r[mi]) if mi < len(r) else ""; typed = norm(r[ji]) if ji < len(r) else ""
+        if not mid or not typed: continue
+        ref = norm_job_ref(typed) or typed
+        old = kept.get(mid)
+        kept[mid] = {"message_id": mid, "job_ref": ref, "set_on": today if not old or old["job_ref"] != ref else old.get("set_on", "") or today}
+    Path(cfg_dir).mkdir(parents=True, exist_ok=True)
+    with open(Path(cfg_dir) / "link_overrides.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=LINK_OVERRIDE_FIELDS); w.writeheader(); w.writerows(kept.values())
+    return kept
 
 def read_call_answers(rs, out_dir: Path, today=None):
     """Merge the Calls to check tab's answers (header row first) into output/call_answers.csv. Earlier answers stay;
