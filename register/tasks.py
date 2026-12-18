@@ -325,7 +325,7 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
     billed, by_client, xj = invoiced(inv, xero or [])
     since = today - dt.timedelta(days=3 * 365)
     client_value = {c: sum(v for d, v in xs if d and d >= since) for c, xs in by_client.items()}
-    cad, out, mode = cadences(cfg_dir), [], chaser_mode(cfg_dir)
+    cad, out, mode = cadences(cfg_dir), [], chaser_mode(cfg_dir, today)
     staff, chain, roles = staff_names(cfg_dir), rules_chain(wb), staff_roles(cfg_dir)
     cards = {ref(c.get("Job ref")): c for c in rows(wb, "Job cards")}
 

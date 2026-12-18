@@ -303,7 +303,7 @@ def chase_master(auto):
     return w
 cfg = tmp / "cfg"; shutil.copytree(HERE / "config", cfg)
 def set_mode(m):
-    (cfg / "settings.csv").write_text("setting,value\nauto_chase," + m + "\n", encoding="utf-8")
+    (cfg / "settings.csv").write_text("setting,value\nchase_start_date,2026-12-01\nauto_chase," + m + "\n", encoding="utf-8")
 COVER = "Waiting on council (Testville) (planning@example.com): chase 2 of 3 due 2026-12-20"
 set_mode("on")
 tk, _ = T.build_tasks(chase_master(COVER), today2, [], cfg_dir=cfg)
