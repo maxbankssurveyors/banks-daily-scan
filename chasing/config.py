@@ -6,11 +6,21 @@ CSV shipped in the repo never reaches the cloud run. ensure_config() therefore a
 is missing (new tabs, new columns, new rows, new settings) from the defaults below, and never changes a value
 someone has already set on the register.
 """
-import csv
+import csv, datetime as dt
 from pathlib import Path
 
+# The one start date for live chasing. Nothing is sent before it, whatever auto_chase says (dry run until then).
+# The Settings tab can move it (chase_start_date); start_date() is the only place it is read.
+CHASE_START = "2027-01-01"
+LAUNCH_WORKING_DAYS = 10   # the first 10 working days from CHASE_START send at most chase_daily_cap a run
+# Unsigned terms of business: the one client chase (Maxwell, 18 Dec 2026). Only the signer whose turn it is, fixed
+# wording, every chase_terms_days working days, and never once the terms are signed, declined or withdrawn.
+TERMS_ROLE = "client (terms)"
+TERMS_FEED = "banksign_agreements.json"   # in the output folder: GET /api/agreements?status=all's answer (see README)
+
 # role -> (days, auto_chase, max_chases). Roles are matched in full first ("council (Fylde)"), then by the part
-# before " (" ("council"), then "default". Clients are never chased automatically (Maxwell, 3 Dec 2026).
+# before " (" ("council"), then "default". Clients are never chased automatically (Maxwell, 3 Dec 2026), except unsigned
+# terms of business (TERMS_ROLE, Maxwell 18 Dec 2026), which candidates.find_terms() handles on its own.
 CADENCE = [
     ("client", 7, "no", 0), ("client?", 7, "no", 0),
     ("council", 14, "yes", 3), ("RPA", 28, "yes", 3), ("RPW", 28, "yes", 3),
@@ -22,12 +32,16 @@ CADENCE = [
 
 SETTINGS = [
     ("auto_chase", "dry-run"),          # off | dry-run | on. "off" stops all chasing on the next run.
-    ("chase_daily_cap", "25"),          # most chase emails in one run, across all mailboxes
+    ("chase_daily_cap", "5"),           # most chase emails sent in one run during the first 10 working days from the start date
+    ("chase_daily_cap_after", "0"),     # most chase emails sent in one run after that; 0 = no limit (also used by the dry run)
     ("chase_per_recipient_per_day", "3"),
     ("chase_send_hour", "9"),           # chases sent before this hour (GMT) wait in the Outbox until then
     ("chase_lookback_days", "120"),     # an unanswered email older than this is not chased
-    ("chase_start_date", "2027-01-01"),  # nothing is sent before this date, whatever auto_chase says (dry run until then)
+    ("chase_start_date", CHASE_START),  # nothing is sent before this date, whatever auto_chase says (dry run until then)
+    ("chase_terms", "off"),             # on: also chase unsigned terms of business (BanksSign), to the pending signer only
+    ("chase_terms_days", "2"),          # working days between terms chases
 ]
+OLD_DAILY_CAP = "25"   # the shipped chase_daily_cap before the launch cap; a register still on it moves to the launch cap
 
 # Plain text, in each sender's own voice (from their Sent Items, 14 Dec 2026). Rows: (mailbox, role, chase_no, text).
 # A blank mailbox is the wording for any other mailbox. {greeting} is the sender's greeting (Chase senders tab).
@@ -74,6 +88,13 @@ WORDING = [
     ("", "default", "3", "{greeting}\n\nI am sorry to chase again about my email of {date_sent} regarding {topic}. If I have not heard from you by "
                          "{phone_by}, I will give you a call to discuss.\n\nMany thanks."),
 ]
+# Unsigned terms of business: fixed wording for any sender. A Chase wording row with role "terms" (this sender's, then a
+# blank mailbox) wins; {title} is what was sent for signing, {date_sent} when the signing email went, {link} the signer's
+# own signing link. It is a reply in the BanksSign "Please sign" thread, so the original email is quoted below it.
+TERMS_WORDING = ("{greeting}\n\nI hope you are well. I am just following up on the {title} I sent you on {date_sent} for signing. "
+                 "When you have a moment, could you please read and sign it online using your personal link below?\n\n{link}\n\n"
+                 "If anything needs changing, or you have any questions, please just reply to this email.")
+WORDING.append(("", "terms", "1", TERMS_WORDING))
 WORDING_COLS = ["mailbox", "role", "chase_no", "text"]
 # Said instead of the quote when our email asked nothing (e.g. evidence sent with "Please find attached"). On the Chase
 # wording tab, a row with chase_no "ask" for a role does the same and wins over these.
@@ -140,6 +161,10 @@ def ensure_config(cfg_dir):
     h, rows = _read(cfg_dir / "settings.csv")
     if not h: h = ["setting", "value"]
     keys = {r[0].strip() for r in rows if r}
+    if "chase_daily_cap_after" not in keys:   # a register from before the launch cap: the old shipped 25 becomes the launch cap
+        for r in rows:
+            if len(r) > 1 and r[0].strip() == "chase_daily_cap" and r[1].strip() == OLD_DAILY_CAP:
+                r[1] = dict(SETTINGS)["chase_daily_cap"]; added.append(f"setting chase_daily_cap {OLD_DAILY_CAP} -> {r[1]} (launch cap)")
     for k, v in SETTINGS:
         if k not in keys: rows.append([k, v]); added.append(f"setting {k}={v}")
     _write(cfg_dir / "settings.csv", h, rows)
@@ -181,6 +206,31 @@ def settings(cfg_dir):
     for r in dict_rows(cfg_dir, "settings"):
         if r.get("setting") and r.get("value", "") != "": s[r["setting"]] = r["value"]
     return s
+
+def start_date(s):
+    """The date live chasing starts: the Settings tab's chase_start_date, else CHASE_START."""
+    try: return dt.date.fromisoformat(str(s.get("chase_start_date") or CHASE_START).strip()[:10])
+    except ValueError: return dt.date.fromisoformat(CHASE_START)
+
+def _int(v, default):
+    try: return int(float(str(v).strip()))
+    except (TypeError, ValueError): return default
+
+def in_launch(s, today, holidays=()):
+    """True during the first LAUNCH_WORKING_DAYS working days from the start date (the start date counts if it is one)."""
+    start = start_date(s)
+    if today < start: return False
+    n, d = 0, start
+    while d <= today:
+        if d.weekday() < 5 and d not in holidays: n += 1
+        d += dt.timedelta(days=1)
+    return n <= LAUNCH_WORKING_DAYS
+
+def run_cap(s, today, holidays=(), live=False):
+    """Most chases in this run: chase_daily_cap when sending live in the launch window, otherwise chase_daily_cap_after.
+    0 = no limit. A dry run is never held by the launch cap."""
+    if live and in_launch(s, today, holidays): return max(_int(s.get("chase_daily_cap"), 5), 0)
+    return max(_int(s.get("chase_daily_cap_after"), 0), 0)
 
 def cadence(cfg_dir):
     """-> {role: (days, auto: bool, max_chases)} with the defaults filling any gap."""

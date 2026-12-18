@@ -180,7 +180,7 @@ d = Path(tempfile.mkdtemp())
 C.ensure_config(d)
 cad = C.cadence(d)
 check("cadence keeps the register's 21 days for council", cad["council"] == (21, True, 3) and cad["client"][1] is False)
-check("settings keep auto_chase=on, add the rest", C.settings(d)["auto_chase"] == "on" and C.settings(d)["chase_daily_cap"] == "25")
+check("settings keep auto_chase=on, add the rest", C.settings(d)["auto_chase"] == "on" and C.settings(d)["chase_daily_cap"] == "5")
 check("new tabs and the protected Pause chasing column added", (d / "chase_wording.csv").exists() and "Pause chasing" in (d / "protected_columns.csv").read_text())
 
 

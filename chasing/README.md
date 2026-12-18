@@ -1,6 +1,6 @@
 # Automatic chasing
 
-Every working day the daily run chases third parties who have not answered us. It covers councils, the RPA/RPW, solicitors, agents and surveyors, utilities, and every other third party (the `default` row on Chase cadence). Clients are never chased by it: when we need something from a client, the Job board gives a person a "Call and email" task, with the client's phone number and the how-to `config/howto/chase-client.md` (Maxwell, 14 Dec 2026: clients are phoned and emailed personally).
+Every working day the daily run chases third parties who have not answered us. It covers councils, the RPA/RPW, solicitors, agents and surveyors, utilities, and every other third party (the `default` row on Chase cadence). Clients are never chased by it: when we need something from a client, the Job board gives a person a "Call and email" task, with the client's phone number and the how-to `config/howto/chase-client.md` (Maxwell, 14 Dec 2026: clients are phoned and emailed personally). The one exception is unsigned terms of business on BanksSign (Maxwell, 18 Dec 2026): see "Unsigned terms of business" below. It is off until `chase_terms` is `on`.
 
 No double chasing: once `auto_chase` is `on`, a third-party chase the Chaser is sending comes off the Job board (`register/tasks.py`). In dry-run it stays on the board, because nothing is sent. When all its chases go unanswered, the board gets a "Phone ..." task.
 
@@ -28,7 +28,7 @@ The mailbox is used only to send. Just before sending, Graph opens the Timeline 
 
 After 3 chases with no reply (`max_chases` on the Chase cadence tab), no more emails go. The job's **Internal deadline** then reads "URGENT: phone …" in red.
 
-Limits: at most 25 chases a run, 3 a day to the same address, and one chase per job and party a day. Anything over the limit waits for the next run. Nothing is sent at weekends or on England and Wales bank holidays.
+Limits: for the first 10 working days from the start date, at most `chase_daily_cap` (5) chases are sent a run; after that `chase_daily_cap_after` (0 = no limit). A dry run is never held by the launch cap. Also 3 a day to the same address, and one chase per job and party a day. Anything over the limit waits for the next run. Nothing is sent at weekends or on England and Wales bank holidays.
 
 ## Where to see and change it (master register)
 
@@ -103,7 +103,22 @@ Sending only happens from the GitHub run, so a PC run cannot send a second copy.
 
 ## Dry run is read only
 
-Until `chase_start_date` (2027-01-01) nothing is sent, whatever `auto_chase` says. In a dry run the Graph client is
+Until the start date nothing is sent: `CHASE_START` (2027-01-01) in `config.py`, which the Settings tab's `chase_start_date` can move. `config.start_date()` is the only place it is read. Until then nothing is sent, whatever `auto_chase` says. In a dry run the Graph client is
 read only: any call but a GET is refused before it reaches Microsoft, so no draft is created, no message changed and
 nothing sent in anyone's mailbox. It only reads the chased email and its thread, so the Chase log shows the real text.
 
+
+## Unsigned terms of business (decided by Maxwell, 18 Dec 2026)
+
+The one client chase. Settings `chase_terms` (`off` by default) turns it on; `chase_terms_days` (2) is the working days between chases.
+
+- Only agreements whose title starts "Terms of business", with envelope status `out`. Signed (`completed`), declined or withdrawn (`voided`) terms are never chased, nor a signer who has signed or declined, nor an expired link.
+- To the signer whose turn it is only, at the address on the envelope. No other client address is used. A Banks countersigner is never chased.
+- The job (or, for a client ref like `C379`, one of the client's jobs) must be Active on the master, not paused, and not on Do not chase.
+- It is a reply in the BanksSign "Please sign: {title}" thread in the sender's Sent Items, so only envelopes BanksSign emailed (`notify` = email) from a chasing mailbox. A reply from the signer in that thread stops it.
+- Fixed wording: `TERMS_WORDING` in `config.py`, or a Chase wording row with role `terms`. It carries the signer's own link.
+- First chase 2 working days after the signing email, then every 2 working days, with no maximum until the link expires (30 days).
+
+### The feed it needs (not built yet)
+
+The daily run cannot read BanksSign: its D1 database is only reachable through the desk Worker's staff API, which needs a Microsoft sign-in. The chaser reads `output/banksign_agreements.json`, the same JSON as `GET /api/agreements?status=all` (`{agreements: [Envelope]}` with each signer's `email`, `status`, `emailed_at`, `turn` and `link`). Missing: a desk Worker endpoint the daily run can call with a key (like `/internal/next-signer`), and a step in the daily run that saves its answer to that file before `chase_step()`. Without the file, `chase_terms` on only logs that no feed was found.

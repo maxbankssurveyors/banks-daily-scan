@@ -5,7 +5,7 @@ a line above the name if they use one, their name in bold, their signature lines
 (chasing/banks-logo.png, attached inline as cid:banks-logo by send.py)."""
 import html, re, datetime as dt
 from pathlib import Path
-from config import WORDING, SENDERS, ROLE_ASKS
+from config import WORDING, SENDERS, ROLE_ASKS, TERMS_WORDING
 
 LOGO = Path(__file__).resolve().parent / "banks-logo.png"
 LOGO_CID = "banks-logo"
@@ -37,7 +37,19 @@ def template(wording_rows, role, n, mailbox=""):
     for who in (mb, ""):   # more chases than wording rows: the last one written for this sender, else for anyone
         last = [t for m, rr, nn, t in rows if m == who and rr in (role.split(" (")[0], "default") and nn != "ask" and t.strip()]
         if last: return last[-1]
-    return WORDING[-1][3]
+    return next(t for m, rr, nn, t in reversed(WORDING) if rr == "default")
+
+def terms_template(wording_rows, n, mailbox=""):
+    """Unsigned terms wording: a Chase wording row with role "terms" for this chase number (this sender's, then any
+    sender's), else its chase 1 row, else the built-in TERMS_WORDING. Never a third-party wording."""
+    mb = (mailbox or "").strip().lower()
+    rows = [((r.get("mailbox") or "").strip().lower(), (r.get("role") or "").strip(), str(r.get("chase_no") or "").strip(), r.get("text") or "")
+            for r in wording_rows]
+    for want in (str(n), "1"):
+        for who in (mb, ""):
+            for m, rr, nn, t in rows:
+                if m == who and rr == "terms" and nn == want and t.strip(): return t
+    return TERMS_WORDING
 
 def sender(sender_rows, mailbox):
     """The Chase senders row for this mailbox, any blank cell filled from the built-in row for it."""
@@ -109,6 +121,7 @@ def role_ask(wording_rows, role, mailbox=""):
     return ROLE_ASKS.get(role) or ROLE_ASKS.get(role.split(" (")[0], "")
 
 def _ask_block(d, s):
+    if d.get("kind") == "terms": return "", []   # fixed wording only: nothing quoted from the signing email
     items = asks(d.get("our_text", ""))
     if not items: return "", ""
     intro = s.get("ask_intro") or "For reference, my email said:"
@@ -125,14 +138,18 @@ def render(d, wording_rows, sender_rows):
     ask_text, ask_items = _ask_block(d, s)
     fields = _Safe(greeting=greeting, first_name=name, date_sent=uk_date(d["first_unanswered"], today), subject=d.get("subject", ""),
                    topic=tp, ask=ASK_MARK, job_ref=d.get("job_ref", ""), phone_by=uk_date(d["phone_by"], today, weekday=True),
-                   chase_no=d.get("chase_no", ""))
-    tpl = template(wording_rows, d.get("role", ""), d["chase_no"], d["mailbox"]).replace("\\n", "\n")
+                   chase_no=d.get("chase_no", ""), title=d.get("title", ""), link=d.get("link", ""))
+    terms = d.get("kind") == "terms"
+    tpl = (terms_template(wording_rows, d["chase_no"], d["mailbox"]) if terms else
+           template(wording_rows, d.get("role", ""), d["chase_no"], d["mailbox"])).replace("\\n", "\n")
+    if terms and not d.get("link"):   # no link known: the quoted signing email below still has it
+        tpl = re.sub(r"\s*\{link\}\s*", "\n\n", tpl).replace("using your personal link below", "using the link in my email below")
     if not tp: tpl = tpl.replace(" regarding {topic}", "").replace("{topic}", "")
     if "{ask}" not in tpl:   # our questions go straight after the paragraph that says which email we are following up
         paras = tpl.split("\n\n"); at = next((i for i, p in enumerate(paras) if "{date_sent}" in p), len(paras) - 1)
         tpl = "\n\n".join(paras[:at + 1] + ["{ask}"] + paras[at + 1:])
     body = tpl.format_map(fields).strip()
-    fixed = "" if ask_items else role_ask(wording_rows, d.get("role", ""), d["mailbox"])
+    fixed = "" if ask_items or terms else role_ask(wording_rows, d.get("role", ""), d["mailbox"])
     if fixed: body = body.replace(ASK_MARK, fixed)
     elif not ask_items: body = re.sub(r"\s*" + ASK_MARK, "", body)
     text = body.replace(ASK_MARK, ask_text) + "\n\n" + signature(sender_rows, d["mailbox"])
@@ -150,7 +167,10 @@ def render(d, wording_rows, sender_rows):
             out.append(div("".join(f'<div style="margin:2px 0">{html.escape(x)}</div>' for x in ask_items),
                            "; padding-left:10px; border-left:3px solid rgb(200,200,200); font-style:italic"))
             continue
-        out.append(div(html.escape(para).replace("\n", "<br>")))
+        h = html.escape(para).replace("\n", "<br>")
+        if d.get("link") and html.escape(d["link"]) in h:   # the signing link, clickable
+            u = html.escape(d["link"], quote=True); h = h.replace(html.escape(d["link"]), f'<a href="{u}" style="color:rgb(5,99,193)">{u}</a>')
+        out.append(div(h))
     out += [blank, div(html.escape(s["sign_off"])), blank]
     if s.get("line", "").strip().lower().startswith("y"):
         out.append('<hr style="text-align:left; margin:0; width:350px">')
