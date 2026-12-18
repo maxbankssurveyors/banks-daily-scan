@@ -30,14 +30,14 @@ SCRIPT_COLS = [("Last inbound (date | from | role)", "last_inbound"), ("Last out
                ("Days since client contact", "days_since_client_contact"), ("Next chase due", "next_chase_due"), ("External deadline (date | source)", "external_deadline"),
                ("Linked refs", "linked_refs"), ("Unsent drafts (count | oldest)", "unsent_drafts"), ("Unread important", "unread_important"),
                ("Script flags", "script_flags"), ("Cross-reference detail", "cross_reference_detail"), ("Client email differs", "client_email_differs"),
-               ("Evidence pack", "evidence_pack"), ("Last evidence update", "last_evidence_update"),
-               ("Next step", "next_step"), ("Next step source", "next_step_source")]   # filled by register/tasks.py --write-master
+               ("Evidence pack", "evidence_pack"), ("Last evidence update", "last_evidence_update")]
+# "Next step" and "Next step source" return here with the live-master write (register/tasks.py --write-master)
 CLAUDE_COLS = ["Verified stage", "Waiting on (who + why)", "Next action (specific)", "Action owner", "Corrections / contradictions",
                "Plain-English summary", "Confidence", "Needs human check", "Last deep check"]
 KEYS = {"Clients": ["Client ref"], "Jobs": ["Job ref", "Monday link", "Instruction name"], "Timeline": ["Message id", "Job ref", "Date", "Event", "Detail"],
         "Grants": ["Client ref", "Job ref", "Scheme (standard service)"], "Exceptions": ["Type", "Ref", "Detail"], "Rules": ["Service (standard)", "Task no."],
         "Email findings to check": ["Ref", "Field", "Value"], "Unmatched correspondents": ["Address"], "Email links to check": ["Message id"],
-        "Calls to check": ["Call id"]}
+        "Calls to check": ["Call id"], "Missed": ["Kind", "Item"]}
 CONFIG_TABS = [("Ref aliases", "ref_aliases"), ("Keywords", "keywords"), ("Domain roles", "domain_roles"), ("Chase cadence", "chase_cadence"),
                ("Settings", "settings"), ("Protected columns", "protected_columns"), ("Glossary", "glossary"),   # Glossary: plain meanings used on job cards
                ("Chase wording", "chase_wording"), ("Chase senders", "chase_senders"), ("Do not chase", "do_not_chase")]   # automatic chasing (chasing/)

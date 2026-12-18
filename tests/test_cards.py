@@ -153,6 +153,9 @@ check("test_digest_keeps_medium_freemail_client", "a" in kept)
 check("test_digest_drops_noise", "b" not in kept)
 check("a high weak link with no party address is kept", "d" in kept)
 check("low links are still dropped", "e" not in kept)
+srcx.msgs = {"C900-1": [_m("q", "someone@example.com", rule="3 client address (quiet job)", conf="low"), _m("r", "someone@example.com", rule="3 client address", conf="low")]}
+kq = {m["message_id"]: m for m in srcx.job_emails("C900-1")}
+check("a low (quiet job) email is kept on the job's digest, marked weak; a plain low link is not", "q" in kq and kq["q"].get("weak_link") and "r" not in kq)
 srcx.msgs = {"C900-1": [{k: v for k, v in _m("f", "other@example.com", rule="6 signals", conf="low").items() if k != "cc"}]}
 check("an index row with no cc column does not crash", srcx.job_emails("C900-1") == [])
 

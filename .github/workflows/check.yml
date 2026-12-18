@@ -53,3 +53,6 @@ jobs:
           python tests/test_briefs.py
           python tests/test_board_timeline.py
           python tests/test_missed.py
+          python tests/test_job_status.py
+          python tests/test_scan_incremental.py
+          python tests/test_cards_incremental.py

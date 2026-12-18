@@ -26,7 +26,7 @@ def missed_rows(msg_rows, files, monday_updates, digests, unknown_refs, rejects=
     # senders mail could not place: inbound, not us, not automatic
     senders = collections.defaultdict(list); roles = {}
     for m in msg_rows or []:
-        if (m.get("link_confidence") or "") != "unmatched" or (m.get("direction") or "") != "in": continue
+        if (m.get("link_rule") or "") != "unmatched" or (m.get("direction") or "") != "in": continue
         frm = (m.get("frm") or "").strip().lower()
         if not frm or NOISE_ADDR.search(frm) or NOISE.search(frm) or (m.get("role") or "") == "internal": continue
         senders[frm].append(m.get("date") or ""); roles[frm] = m.get("role") or ""

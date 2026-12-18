@@ -161,6 +161,10 @@ check(ML.JOBREF_RX.findall("C12-2026") == [], "a year after the dash is not a jo
 m_u = msg("u1", "x@example.com", ["staff@" + OWN], "Documents", "See attached.", "2026-12-10T09:00:00Z", has_attachments=True, attachments=["scan.pdf"], att_refs="C900-1")
 lk = ML.link_message(m_u, ctx8)
 check(lk[0] == "C900-1" and lk[2] == "1a attachment ref" and lk[3] == "medium", "test_unmatched_attachment_ref_links_medium")
+jobs8["C900-5"] = dict(client="C900", service="Planning", stage="", status="Complete", last_activity="2026-06-01", files=[], words=set(), known_refs=[])
+m_c = msg("c1", "x@example.com", ["staff@" + OWN], "Documents", "See attached.", "2026-12-10T09:00:00Z", has_attachments=True, attachments=["scan.pdf"], att_refs="C900-5")
+lc = ML.link_message(m_c, ctx8)
+check(lc[0] == "C900-5" and lc[2] == "1a attachment ref" and lc[3] == "low", "1a ref to a Complete job older than 90 days links low")
 # the plan: recent unmatched mail is read, old mail, junk senders, drafts and linked mail are not; cached mail costs no download; cap holds
 pm = {"p1": msg("p1", "x@example.com", [], "a", "", "2026-12-10T09:00:00Z", has_attachments=True, attachments=["a.pdf"]),
       "p2": msg("p2", "x@example.com", [], "b", "", "2026-08-01T09:00:00Z", has_attachments=True, attachments=["b.pdf"]),
@@ -176,12 +180,18 @@ cached, to_read = ML.unmatched_attachment_plan(pm, plinks, pcache, TODAY, 200)
 check(to_read == ["p1"] and cached == {"p7": "C900-123"}, "test_attachment_older_than_90_days_not_read: only recent, unmatched, non-junk mail is read; cached mail is not downloaded")
 pm["p9"] = msg("p9", "x@example.com", [], "i", "", "2026-12-11T09:00:00Z", has_attachments=True, attachments=["i.pdf"]); plinks["p9"] = ("", "", "x", "none")
 check(ML.unmatched_attachment_plan(pm, plinks, pcache, TODAY, 1)[1] == ["p9"], "the cap keeps the newest")
+pm["pa"] = msg("pa", "x@example.com", [], "Automatic reply: away", "", "2026-12-10T09:00:00Z", has_attachments=True, attachments=["a.pdf"]); plinks["pa"] = ("", "", "x", "none")
+check("pa" not in ML.unmatched_attachment_plan(pm, plinks, pcache, TODAY, 200)[1], "an auto-reply is not read")
 # a ref that names no job is never linked and is listed
 m_x = msg("x1", "x@example.com", ["staff@" + OWN], "Re C900-99", "Forwarded C5-123 too", "2026-12-01T09:00:00Z", att_refs="C900-98", body_refs="C900-97")
 lx = ML.link_message(m_x, ctx8)
 check(not lx[0], "test_unknown_ref_not_linked")
 ur = ML.unknown_refs({"x1": m_x, "f1": m_f}, {"x1": lx, "f1": ML.link_message(m_f, ctx8)}, jobs8, [])
 check({(r["ref"], r["where_found"]) for r in ur} == {("C900-99", "subject"), ("C5-123", "body"), ("C900-97", "forwarded text"), ("C900-98", "attachment text")}, "unknown refs listed with where they were found; linked mail not listed")
+m_old = msg("o1", "x@example.com", [], "Re C900-98", "", "2026-08-01T09:00:00Z")
+m_zero = msg("z1", "x@example.com", [], "Re C900-97", "", "2026-12-01T09:00:00Z")
+ur2 = ML.unknown_refs({"o1": m_old, "z1": m_zero, "x1": m_x}, {"o1": ("", "", "x", "none"), "z1": ("", "", "0 staff (client-level)", "low"), "x1": lx}, jobs8, [], TODAY)
+check({r["message_id"] for r in ur2} == {"x1"}, "unknown refs: mail older than 90 days and mail placed by rule 0 are skipped")
 # review fixes: unmatched text cached, mail linked by 1a next run still gets attachment rows; two jobs in a forward link none by rule 1
 ucache = {"att:u2/s.pdf": "Our ref C900-1", "unm:att:u2/s.pdf": "2026-12-18"}
 check(not ML.attachments_done("u2", ["s.pdf"], {}, ucache), "cached by the unmatched path, no rows yet: the job pass still runs (from cache, no download)")

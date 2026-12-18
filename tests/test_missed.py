@@ -12,16 +12,16 @@ def check(name, cond):
 
 def of(rows, kind): return [r for r in rows if r["Kind"] == kind]
 
-msgs = [dict(frm="ann@example.com", direction="in", link_confidence="unmatched", role="client?", date="2026-12-01"),
-        dict(frm="Ann@example.com", direction="in", link_confidence="unmatched", role="client?", date="2026-12-09"),
-        dict(frm="noreply@example.com", direction="in", link_confidence="unmatched", role="other", date="2026-12-09"),
-        dict(frm="staff@banks.example", direction="in", link_confidence="unmatched", role="internal", date="2026-12-09"),
-        dict(frm="bob@example.com", direction="out", link_confidence="unmatched", role="other", date="2026-12-09"),
-        dict(frm="cat@example.com", direction="in", link_confidence="high", role="other", date="2026-12-09")]
+msgs = [dict(frm="ann@example.com", direction="in", link_rule="unmatched", link_confidence="none", role="client?", date="2026-12-01"),
+        dict(frm="Ann@example.com", direction="in", link_rule="unmatched", link_confidence="none", role="client?", date="2026-12-09"),
+        dict(frm="noreply@example.com", direction="in", link_rule="unmatched", link_confidence="none", role="other", date="2026-12-09"),
+        dict(frm="staff@banks.example", direction="in", link_rule="unmatched", link_confidence="none", role="internal", date="2026-12-09"),
+        dict(frm="bob@example.com", direction="out", link_rule="unmatched", link_confidence="none", role="other", date="2026-12-09"),
+        dict(frm="cat@example.com", direction="in", link_rule="1 job ref", link_confidence="high", role="other", date="2026-12-09")]
 r = of(M.missed_rows(msgs, [], [], {}, []), "Sender with no job")
 check("sender: only the unmatched human one, counted", len(r) == 1 and r[0]["Item"] == "ann@example.com" and r[0]["Count"] == 2)
 check("sender: role and newest date", r[0]["Role"] == "client?" and r[0]["Example date"] == "2026-12-09")
-many = [dict(frm=f"p{i}@example.com", direction="in", link_confidence="unmatched", role="other", date="2026-12-01") for i in range(60)]
+many = [dict(frm=f"p{i}@example.com", direction="in", link_rule="unmatched", link_confidence="none", role="other", date="2026-12-01") for i in range(60)]
 check("sender: top 50 only", len(of(M.missed_rows(many, [], [], {}, []), "Sender with no job")) == 50)
 
 files = [dict(ref="C900", job_ref="", path="C900 - Test Client/a.pdf", modified="2026-11-01"),

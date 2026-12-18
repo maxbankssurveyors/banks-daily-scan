@@ -250,12 +250,15 @@ def attachment_ref_job(msg, ctx):
         if r in ctx["jobs"]: return r
     return ""
 
-def unknown_refs(messages, links, jobs, aliases):
+def unknown_refs(messages, links, jobs, aliases, today=None, days=90):
     """Job refs that name no job on the master, never linked: [dict(message_id, ref, where_found)] for the Missed tab.
-    Mail already linked by a job ref (rule 1 or 1a) is skipped."""
+    Mail already placed by a person or a job ref (rule 0, 1 or 1a) is skipped, and mail older than `days` days
+    (when `today` is given, as the attachment plan does)."""
     out, seen = [], set()
+    cutoff = (today - dt.timedelta(days=days)).isoformat() if today else ""
     for mid, m in messages.items():
-        if str(links.get(mid, ("", "", "", ""))[2]).startswith("1"): continue
+        if str(links.get(mid, ("", "", "", ""))[2]).startswith(("0", "1")): continue
+        if cutoff and (m.get("received") or m.get("sent") or "")[:10] < cutoff: continue
         text = (m.get("subject") or "") + "\n" + (m.get("body") or "")
         srcs = ref_sources(m) + [("attachment text", m.get("att_refs") or "")]
         for where, src in srcs:
@@ -271,6 +274,7 @@ def attachments_done(mid, names, attachments, cache):
     return bool(names) and all(f"att:{mid}/{n}" in attachments or (f"att:{mid}/{n}" in cache and f"unm:att:{mid}/{n}" not in cache) for n in names)
 
 ATT_TYPES = (".pdf", ".docx", ".xlsx", ".xlsm")
+AUTO = re.compile(r"^(automatic reply|auto(matic)?[- ]?reply|out of (the )?office|undeliverable|delivery (status|has failed)|mail delivery|read:)", re.I)
 def unmatched_attachment_plan(store, links, cache, today, cap, days=90):
     """Unmatched mail (no high/medium job link) from the last `days` days, with readable attachments, not a draft, not from a
     no-reply/bulk sender and not in Junk. -> ({message id: refs} for mail whose attachments are all cached, [ids to download],
@@ -281,7 +285,7 @@ def unmatched_attachment_plan(store, links, cache, today, cap, days=90):
         m = store.get(mid)
         if not m or (lk[0] and lk[3] in ("high", "medium")) or not m.get("has_attachments") or m.get("is_draft"): continue
         if (m.get("received") or m.get("sent") or "")[:10] < cutoff: continue
-        if NOISE_ADDR.search(m.get("frm") or "") or re.search(r"junk", m.get("folder") or "", re.I): continue
+        if NOISE_ADDR.search(m.get("frm") or "") or re.search(r"junk", m.get("folder") or "", re.I) or AUTO.search(m.get("subject") or ""): continue
         names = [n for n in (m.get("attachments") or []) if n.lower().endswith(ATT_TYPES)]
         if not names: continue
         if all(f"att:{mid}/{n}" in cache for n in names):
@@ -309,7 +313,7 @@ def link_message(msg, ctx):
     if r: return r, r.split("-")[0], "1 job ref" + (" (alias)" if aliased else ""), "high"
     # 1a a job ref only in the text of an attachment (read on unmatched recent mail): medium, the file is not the email's own words
     r = attachment_ref_job(msg, ctx)
-    if r: return r, r.split("-")[0], "1a attachment ref", "medium"
+    if r: return r, r.split("-")[0], "1a attachment ref", "medium" if live(jobs[r], ctx.get("today")) else "low"
     # 2 known external refs (a ref on two or more jobs picks none: it falls through to the address rules)
     hits = collections.Counter()
     for typ, v in extract_refs(text):

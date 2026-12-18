@@ -191,11 +191,17 @@ class Sources:
         from a noise sender is dropped."""
         keep = []
         for m in self.msgs.get(ref, []):
-            if m.get("is_draft") == "True" or m.get("link_confidence") not in ("high", "medium"): continue
+            if m.get("is_draft") == "True": continue
+            weak = False
+            if m.get("link_confidence") not in ("high", "medium"):
+                # a low link on a quiet job is kept, marked weak: nothing else on the job may be the email's real home
+                lr = m.get("link_rule") or ""
+                if m.get("link_confidence") != "low" or not ("(quiet job)" in lr or "(quiet)" in lr): continue
+                weak = True
             if m.get("mailbox") == "calls": keep.append(m); continue   # a call has no email addresses to check; its link is enough
             rule = m.get("link_rule") or ""; strong = any(s in rule for s in STRONG)
             if not strong and NOISE.search(m.get("frm") or ""): continue   # high and medium links are kept; only noise drops
-            keep.append(m)
+            keep.append(dict(m, weak_link=True) if weak else m)
         return keep + self.client_calls.get(ref.split("-")[0], [])[-CLIENT_CALLS:]
 
     def preload(self, refs):
@@ -323,7 +329,8 @@ def build(src, ref, today):
         dedupe.update([k, k2])
         who = (b.get("frm_name") or m.get("frm")) if m.get("direction") == "in" else ("to " + (m.get("to") or "")[:80])
         lvl = "CLIENT CALL, job not certain: " if m.get("client_level") else ""
-        add("E", m.get("date"), mailbox_chip(m.get("mailbox")), f"{lvl}{'IN' if m.get('direction') == 'in' else 'OUT'} {who} [{m.get('role') or ''}] – {clip(m.get('subject'), 120)}",
+        weak = " (weak link, may be another job)" if m.get("weak_link") else ""
+        add("E", m.get("date"), mailbox_chip(m.get("mailbox")), f"{lvl}{'IN' if m.get('direction') == 'in' else 'OUT'} {who} [{m.get('role') or ''}] – {clip(m.get('subject'), 120)}{weak}",
             body=b.get("body") or "", source=m["message_id"], internal=(m.get("role") == "internal"))
     for r in src.drafts.get(ref, []):
         add("D", r.get("modified"), mailbox_chip(r.get("mailbox")), f"UNSENT DRAFT (tags: {r.get('tags') or '-'}) to {r.get('to') or '(no recipient)'} – {clip(r.get('subject'), 120)} – {clip(r.get('preview'), 300)}")

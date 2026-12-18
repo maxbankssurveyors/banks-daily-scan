@@ -390,8 +390,8 @@ def run():
             if m and row["confidence"] in ("high", "medium") and "third party" not in row["value"]: known.setdefault(m.group(0).lower(), row["ref"])
     tl = OUT / "job_timeline.csv"
     old_tl = list(csv.DictReader(open(tl, encoding="utf-8"))) if tl.exists() else []
-    AUTO = re.compile(r"^(automatic reply|auto(matic)?[- ]?reply|out of (the )?office|undeliverable|delivery (status|has failed)|mail delivery|read:)", re.I)
     import mail_layer as ML
+    AUTO = ML.AUTO   # one copy of the auto-reply subject test, in mail_layer
     # ---- config tables (yellow tables; edit the CSVs in config/) ----
     def cfg(name):
         p = HERE / "config" / f"{name}.csv"
@@ -829,7 +829,7 @@ def run():
         log(f"  could not save attachment refs: {str(e)[:100]}")
     # job refs that name no job on the master: never linked, listed for the Missed tab (message_id, ref, where_found)
     try:
-        CM.save_csv(OUT / "unknown_refs.csv", ML.unknown_refs(store, res["links"], jobs_ml, CONF["aliases"]), ["message_id", "ref", "where_found"])
+        CM.save_csv(OUT / "unknown_refs.csv", ML.unknown_refs(store, res["links"], jobs_ml, CONF["aliases"], TODAY, UNMATCHED_ATTACHMENT_DAYS), ["message_id", "ref", "where_found"])
     except Exception as e:
         log(f"  unknown_refs.csv not written: {str(e)[:100]}")
     # ---- facts from the body of every job email (cheap, so all of them every run) ----
