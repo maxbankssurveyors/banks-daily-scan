@@ -51,6 +51,9 @@ MAILBOXES = [m.strip() for m in cfg.get("MAILBOXES", "").split(",") if m.strip()
 INVOICE_BACKFILL_PER_RUN = int(cfg.get("INVOICE_BACKFILL_PER_RUN") or 300)
 # One-off catch-up, also read here: PDF attachments cached as unreadable before OCR existed are read again with OCR, this many a run.
 ATTACHMENT_OCR_PER_RUN = int(cfg.get("ATTACHMENT_OCR_PER_RUN") or 150)
+# Unmatched mail from the last 90 days: its attachments are read for job refs, at most this many emails needing a download a run.
+UNMATCHED_ATTACHMENT_DAYS = 90
+ATTACHMENT_UNMATCHED_PER_RUN = int(cfg.get("ATTACHMENT_UNMATCHED_PER_RUN") or 200)
 G = "https://graph.microsoft.com/v1.0"
 CARD_PDF = re.compile(r"^(00 Job card - |(00 )?C\d{1,3}-\d{1,3} Context File)", re.I)   # job cards saved by cards/run_cards.py
 NOW = dt.datetime.now(dt.timezone.utc).replace(microsecond=0, tzinfo=None)
@@ -469,6 +472,7 @@ def run():
                                           sent=m.get("sentDateTime") or "", received=m.get("receivedDateTime") or "", frm=frm,
                                           frm_name=(((m.get("from") or {}).get("emailAddress") or {}).get("name") or ""), to=addrs(m.get("toRecipients")),
                                           cc=addrs(m.get("ccRecipients")), subject=subj, body=ML.trim_body(((m.get("uniqueBody") or {}).get("content") or "")),
+                                          body_refs=ML.body_refs(((m.get("uniqueBody") or {}).get("content") or "")),
                                           is_draft=bool(m.get("isDraft")), is_read=m.get("isRead"), has_attachments=bool(m.get("hasAttachments")),
                                           attachments=[a.get("name", "") for a in (m.get("attachments") or [])], importance=m.get("importance", ""),
                                           categories=m.get("categories") or [], flag=(m.get("flag") or {}).get("flagStatus", ""))
@@ -721,6 +725,12 @@ def run():
         if mm.get("attachments") and not names: continue                       # only images / other files: nothing to read
         if names and all(f"att:{mid}/{n_}" in cache for n_ in names): continue  # already read in an earlier run
         todo.append((mid, j_))
+    # unmatched recent mail: read its attachments for a job ref (rule 1a). Cached texts cost no download; downloads are capped a run.
+    cached_refs, to_read_unm = ML.unmatched_attachment_plan(store, res["links"], cache, TODAY, ATTACHMENT_UNMATCHED_PER_RUN, UNMATCHED_ATTACHMENT_DAYS)
+    for mid, refs_ in cached_refs.items(): store[mid]["att_refs"] = refs_   # already read: no download
+    unm_ids = set(to_read_unm)
+    for mid in to_read_unm: todo.append((mid, ""))
+    log(f"  unmatched mail: {len(to_read_unm)} emails' attachments to read for job refs (cap {ATTACHMENT_UNMATCHED_PER_RUN} a run), {len(cached_refs)} read from the cache")
     # one-off: PDFs cached as unreadable before OCR existed are read again with OCR (a batch a run; each is tried once)
     retry = {}
     if ocr_available():
@@ -791,6 +801,11 @@ def run():
             for nm in ocr_done:
                 k_ = f"ocr:att:{mid}/{nm}"
                 if k_ not in cache: cache[k_] = TODAY.isoformat(); cw.write(json.dumps([k_, TODAY.isoformat()]) + "\n")
+            if mid in unm_ids:   # unmatched mail: only the refs in its attachments are kept (rule 1a), no facts or rows
+                for akey, nm, at, new_read in out:
+                    if new_read and akey not in cache: cache[akey] = at; cw.write(json.dumps([akey, at]) + "\n")
+                mm["att_refs"] = ML.body_refs("\n".join(at for _, _, at, _ in out if at))
+                continue
             for akey, nm, at, new_read in out:
                 if new_read and (akey not in cache or (at and not cache[akey])):   # new, or an OCR re-read that found text
                     cache[akey] = at; cw.write(json.dumps([akey, at]) + "\n")
@@ -806,6 +821,9 @@ def run():
                 log(f"  {done_n}/{len(todo)} job emails' attachments read, about {left} min left"); save_partials()
     cw.flush(); save_partials()
     if todo: log(f"  attachments done in {int((time.time() - t0) / 60)} min")
+    if any(store[m_].get("att_refs") for m_ in store): save_store()   # attachment refs found on unmatched mail link it from the next run
+    # job refs that name no job on the master: never linked, listed for the Missed tab (message_id, ref, where_found)
+    CM.save_csv(OUT / "unknown_refs.csv", ML.unknown_refs(store, res["links"], jobs_ml, CONF["aliases"]), ["message_id", "ref", "where_found"])
     # ---- facts from the body of every job email (cheap, so all of them every run) ----
     log("  extracting facts from job email bodies ...")
     for mid, (j_, c_, r_, conf_) in res["links"].items():

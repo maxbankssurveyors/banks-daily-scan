@@ -154,4 +154,42 @@ check("sam@example.org" not in ML.learned_contacts(rows, OWN, {"sam@example.org"
 cfg2 = dict(config, contact_job={"sam@example.org": "C1-1"})
 r11 = ML.process({"t2": msg("t2", "sam@example.org", ["luke@" + OWN], "Hello", "Nothing to name.", "2026-12-02T09:00:00Z")}, jobs, clients, cfg2, TODAY)
 check(r11["links"]["t2"][0] == "C1-1" and r11["links"]["t2"][2].startswith("3 job contact"), "a learned contact links by rule 3")
+# 12 refs found before matching (task 8): forwarded text, attachment names, 3-digit job numbers, attachment text on unmatched mail
+jobs8 = {"C900-1": dict(client="C900", service="Planning", stage="", status="Active", files=[], words=set(), known_refs=[]),
+         "C900-123": dict(client="C900", service="Planning", stage="", status="Active", files=[], words=set(), known_refs=[])}
+clients8 = {"C900": dict(emails=set(), postcode="")}
+ctx8 = dict(jobs=jobs8, clients=clients8, aliases=[], ref_index={}, contact_job={}, addr_client={}, word_job={}, postcode_client={}, classify=None, today=TODAY)
+fwd_raw = "Please see below.\n\nFrom: Someone <a@example.com>\nSent: 1 December 2026\nSubject: query\n\nRegarding C900-1 and the field."
+m_f = msg("f1", "x@example.com", ["luke@" + OWN], "Fwd: query", ML.trim_body(fwd_raw), "2026-12-01T09:00:00Z", body_refs=ML.body_refs(fwd_raw))
+check("C900-1" not in m_f["body"], "the trimmed body has lost the forwarded ref")
+check(ML.link_message(m_f, ctx8)[:3:2] == ("C900-1", "1 job ref"), "test_ref_in_forwarded_text")
+m_n = msg("n1", "x@example.com", ["luke@" + OWN], "Plans", "See attached.", "2026-12-01T09:00:00Z", has_attachments=True, attachments=["C900-1 site plan.pdf"])
+check(ML.link_message(m_n, ctx8)[0] == "C900-1", "test_ref_in_attachment_name")
+m_3 = msg("t3", "x@example.com", ["luke@" + OWN], "Re C900-123 survey", "Hello.", "2026-12-01T09:00:00Z")
+check(ML.link_message(m_3, ctx8)[0] == "C900-123", "test_three_digit_job_ref")
+check(ML.JOBREF_RX.findall("C12-2026") == [], "a year after the dash is not a job number")
+m_u = msg("u1", "x@example.com", ["luke@" + OWN], "Documents", "See attached.", "2026-12-10T09:00:00Z", has_attachments=True, attachments=["scan.pdf"], att_refs="C900-1")
+lk = ML.link_message(m_u, ctx8)
+check(lk[0] == "C900-1" and lk[2] == "1a attachment ref" and lk[3] == "medium", "test_unmatched_attachment_ref_links_medium")
+# the plan: recent unmatched mail is read, old mail, junk senders, drafts and linked mail are not; cached mail costs no download; cap holds
+pm = {"p1": msg("p1", "x@example.com", [], "a", "", "2026-12-10T09:00:00Z", has_attachments=True, attachments=["a.pdf"]),
+      "p2": msg("p2", "x@example.com", [], "b", "", "2026-08-01T09:00:00Z", has_attachments=True, attachments=["b.pdf"]),
+      "p3": msg("p3", "no-reply@example.com", [], "c", "", "2026-12-10T09:00:00Z", has_attachments=True, attachments=["c.pdf"]),
+      "p4": msg("p4", "x@example.com", [], "d", "", "2026-12-10T09:00:00Z", has_attachments=True, attachments=["d.pdf"], folder="Junk Email"),
+      "p5": msg("p5", "x@example.com", [], "e", "", "2026-12-10T09:00:00Z", has_attachments=True, attachments=["e.pdf"]),
+      "p6": msg("p6", "x@example.com", [], "f", "", "2026-12-10T09:00:00Z", has_attachments=True, attachments=["f.png"]),
+      "p7": msg("p7", "x@example.com", [], "g", "", "2026-12-09T09:00:00Z", has_attachments=True, attachments=["g.pdf"]),
+      "p8": msg("p8", "x@example.com", [], "h", "", "2026-12-10T09:00:00Z", has_attachments=True, attachments=["h.pdf"], is_draft=True)}
+plinks = {k: ("", "", "x", "none") for k in pm}; plinks["p5"] = ("C900-1", "C900", "1 job ref", "high")
+pcache = {"att:p7/g.pdf": "Our ref C900-123 applies"}
+cached, to_read = ML.unmatched_attachment_plan(pm, plinks, pcache, TODAY, 200)
+check(to_read == ["p1"] and cached == {"p7": "C900-123"}, "test_attachment_older_than_90_days_not_read: only recent, unmatched, non-junk mail is read; cached mail is not downloaded")
+pm["p9"] = msg("p9", "x@example.com", [], "i", "", "2026-12-11T09:00:00Z", has_attachments=True, attachments=["i.pdf"]); plinks["p9"] = ("", "", "x", "none")
+check(ML.unmatched_attachment_plan(pm, plinks, pcache, TODAY, 1)[1] == ["p9"], "the cap keeps the newest")
+# a ref that names no job is never linked and is listed
+m_x = msg("x1", "x@example.com", ["luke@" + OWN], "Re C900-99", "Forwarded C5-123 too", "2026-12-01T09:00:00Z", att_refs="C900-98", body_refs="C900-97")
+lx = ML.link_message(m_x, ctx8)
+check(not lx[0], "test_unknown_ref_not_linked")
+ur = ML.unknown_refs({"x1": m_x, "f1": m_f}, {"x1": lx, "f1": ML.link_message(m_f, ctx8)}, jobs8, [])
+check({(r["ref"], r["where_found"]) for r in ur} == {("C900-99", "subject"), ("C5-123", "body"), ("C900-97", "forwarded text"), ("C900-98", "attachment text")}, "unknown refs listed with where they were found; linked mail not listed")
 print("ALL PASS")
