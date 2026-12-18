@@ -18,7 +18,7 @@ const KIND = { CALL: ["Call", "#0F6E66"], EMAIL: ["Email", "#141D77"], FILE: ["F
   TRACKER: ["Council", "#9A4A00"], INVOICE: ["Invoice", "#1E6B34"], VISIT: ["Visit", "#8A1C4A"], NOTE: ["Note", "#5B5068"] };
 const ALIAS = { LUKE: "EMAIL", JESS: "EMAIL", MAIL: "EMAIL", PLANNING: "TRACKER", COUNCIL: "TRACKER", MEETING: "VISIT" };
 const kind = (s) => { const k = ALIAS[String(s || "NOTE").toUpperCase()] || String(s || "NOTE").toUpperCase(); return KIND[k] ? k : "NOTE"; };
-const CONFIDENCE = { high: "The evidence is clear and recent.", medium: "Check dates before acting on them.", low: "There is little evidence: check with Luke before acting." };
+const CONFIDENCE = { high: "The evidence is clear and recent.", medium: "Check dates before acting on them.", low: "There is little evidence: check with the surveyor before acting." };
 
 // ---------------- where each job is up to: one colour ----------------
 // green done · gold waiting for the invoice to be paid (Xero shows money still due, or a bill from before Xero not

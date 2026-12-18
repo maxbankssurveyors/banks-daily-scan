@@ -5,6 +5,8 @@ import sys, csv, json, shutil, subprocess, tempfile, os
 from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 REG = HERE / "register"
+if not (REG / "data" / "sla.tsv").exists():   # gitignored: only on a PC with the firm's data
+    print("SKIP register/data/sla.tsv not here (gitignored)"); sys.exit(0)
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE / "tools"))
 from openpyxl import Workbook
 import gen_job_rules as G

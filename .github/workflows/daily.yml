@@ -47,6 +47,7 @@ jobs:
       # The scan never starts before they are done (a 4-hour safety limit only, for a stuck run); manual runs only wait
       # if a transcripts run is going right now.
       - name: Wait for today's call transcripts
+        id: wait_transcripts
         env:
           GITHUB_TOKEN: ${{ github.token }}
           WAIT_MAX: ${{ github.event_name == 'schedule' && '240' || '240' }}
@@ -57,6 +58,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python packages
+        id: packages
         run: pip install -r requirements.txt
 
       # OCR for scanned PDFs (readers.py runs pdftoppm + tesseract). Optional: without them scans just stay unread.
@@ -65,12 +67,14 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr poppler-utils fonts-crosextra-carlito
 
       - name: Self-test (no data, no network)
+        id: selftest
         run: python tests/test_cards.py && python tests/test_evidence_upload.py && python tests/test_invoices.py && python tests/test_chasing.py
 
       - name: Install Claude Code (writes the job cards on the firm's Claude plan)
         run: npm install -g @anthropic-ai/claude-code
 
       - name: Settings from the SETTINGS_ENV and CLAUDE_CODE_OAUTH_TOKEN secrets
+        id: settings
         env:
           SETTINGS_ENV: ${{ secrets.SETTINGS_ENV }}
           CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -109,6 +113,7 @@ jobs:
           fi
 
       - name: Check Claude sign-in (fails fast if the token is wrong)
+        id: claude_signin
         run: |
           TOKEN="$(grep '^CLAUDE_CODE_OAUTH_TOKEN=' settings.env | tail -1 | cut -d= -f2-)"
           if [ -z "$TOKEN" ]; then echo "No Claude token: add the CLAUDE_CODE_OAUTH_TOKEN secret"; exit 1; fi
@@ -128,6 +133,7 @@ jobs:
           if [ "$rc" = "3" ]; then echo "go=no" >> "$GITHUB_OUTPUT"; else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
 
       - name: Restore yesterday's state from SharePoint
+        id: state_pull
         if: steps.early.outputs.go == 'yes'
         run: python state_sync.py pull
 
@@ -141,6 +147,7 @@ jobs:
       # (shared/paid.py). A failure never blocks the scan; it then uses the last copy, and with no copy at all no
       # job is Complete. It must run before the state is saved, because Xero swaps the refresh token on every use.
       - name: Read Xero invoices (read only; never blocks the scan)
+        id: xero
         if: steps.due.outputs.go == 'yes'
         continue-on-error: true
         run: python -m shared.xero fetch
@@ -177,6 +184,7 @@ jobs:
       # A failed Job board step also leaves today not done, so the 07:30 run tries the board again (and finds a board
       # already up if it got that far). A skipped board step (the scan failed) is covered by the scan's own outcome.
       - name: Save state to SharePoint for tomorrow
+        id: state_push
         if: ${{ !cancelled() && steps.due.outputs.go == 'yes' }}
         env:
           RUN_OK: ${{ steps.daily.outcome == 'success' && steps.board.outcome != 'failure' }}
@@ -185,3 +193,15 @@ jobs:
       - name: Remove settings
         if: always()
         run: rm -f settings.env
+
+      # Last: one short Teams message if any step failed (shared/alert.py, TEAMS_WEBHOOK_URL from SETTINGS_ENV).
+      # Plain bash, not ci_quiet.py: it prints only "Teams alert sent" or a warning, never client data.
+      - name: Alert Teams if the run failed
+        if: failure()
+        shell: bash
+        env:
+          SETTINGS_ENV: ${{ secrets.SETTINGS_ENV }}
+          STEPS_JSON: ${{ toJSON(steps) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WORKFLOW: ${{ github.workflow }}
+        run: python3 -m shared.alert --workflow "$WORKFLOW" --url "$RUN_URL" --steps-json "$STEPS_JSON"

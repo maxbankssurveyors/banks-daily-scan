@@ -773,7 +773,7 @@ check("report items cannot be changed as tasks", (await call("/api/tasks/_report
   const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
   r = await up(JPG(1000));
-  check("photos without FILES: 503 with a plain message", r.status === 503 && r.json?.error === "Saving photos is not set up yet. Ask Maxwell.");
+  check("photos without FILES: 503 with a plain message", r.status === 503 && r.json?.error === "Saving photos is not set up yet. Ask the system admin.");
   const kv = fakeKV(), meta = new Map(), kvPut = kv.put;
   kv.put = async (k, v, o) => { meta.set(k, o?.metadata); return kvPut(k, v); };
   env.FILES = kv;
@@ -863,7 +863,7 @@ check("report items cannot be changed as tasks", (await call("/api/tasks/_report
 }
 
 // ---------------------------------------------------------------- agreements (e-signing, desk/sign/README.md)
-const NO_SIGNING = "E-signing is not set up yet. Ask Maxwell.";
+const NO_SIGNING = "E-signing is not set up yet. Ask the system admin.";
 r = await call("/api/agreements", { w: worker });
 check("e-signing without DB, FILES, LINK_KEY: 503 with the plain message", r.status === 503 && r.json?.error === NO_SIGNING
   && (await call("/api/agreements/00000000-0000-4000-8000-000000000000", { w: worker })).status === 503);
@@ -1371,7 +1371,7 @@ check("past expires_at: expired, no links, nobody's turn", r.json?.agreement.exp
   delete env.MAIL_KEY;
   r = await send({ notify: "email", signers: TWO });
   env.MAIL_KEY = MAIL_KEY;
-  check("MAIL_KEY not set: created, 'Email is not set up yet'", r.status === 201 && r.json.agreement.signers[0].email_error === "Email is not set up yet. Ask Maxwell.");
+  check("MAIL_KEY not set: created, 'Email is not set up yet'", r.status === 201 && r.json.agreement.signers[0].email_error === "Email is not set up yet. Ask the system admin.");
 
   // /internal/next-signer (the sign Worker, after a signature)
   const THREE = [...TWO, { name: "Ann", email: "ann@example.test", role: "For Banks" }];

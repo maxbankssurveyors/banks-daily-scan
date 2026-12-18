@@ -3,6 +3,9 @@ import json
 import sys
 from pathlib import Path
 
+if not (Path(__file__).resolve().parent.parent / "agents" / "kits").is_dir():   # the kits live in a private repo
+    print("SKIP agents/kits not here (kept in the private repo)"); sys.exit(0)
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from register import report_packs as RP, pack_plan as PP  # noqa: E402
 from register.tasks import ref  # noqa: E402
