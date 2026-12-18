@@ -177,5 +177,16 @@ check("old-style hash, no evidence since the card: no AI call, card kept, new ha
 sent, res, row = step(dt.datetime(2026, 11, 25))
 check("old-style hash with evidence since the card: sent to the AI", sent == [REF])
 
+# ---- CC people: a CC'd address shows as a person; a contact with no email never does ----
+s = fake_src()
+s.contacts[REF] += [{"name": "Cara Copied", "email": "cara@example.com", "role": "other", "last_seen": "2026-12-02"},
+                    {"name": "No Email", "email": "", "role": "other", "last_seen": "2026-12-03"},
+                    {"name": "Not Involved", "email": "zed@example.com", "role": "other", "last_seen": "2026-12-04"}]
+s.msgs[REF] = [dict(message_id="cc1", job_ref=REF, frm="ann@example.com", to="staff@banks.example.com", cc="cara@example.com", direction="in", date="2026-12-02",
+                    subject="Plans", link_rule="6 signals", link_confidence="high", is_draft="False", mailbox="x")]
+names = {p["name"] for p in digest.build(s, REF, T1)["people"]}
+check("a CC'd address shows up as a person on the card", "Cara Copied" in names)
+check("a contact with no email is not shown, and an uninvolved other is not shown", "No Email" not in names and "Not Involved" not in names)
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

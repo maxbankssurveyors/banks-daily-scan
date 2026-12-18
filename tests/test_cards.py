@@ -148,14 +148,13 @@ srcx = digest.Sources(Workbook())
 srcx.msgs = {"C900-1": [_m("a", "someone@example.com"), _m("b", "noreply@example.com"), _m("c", "other@example.com", cc="client@example.com", rule="5 property name", conf="high"),
                         _m("d", "other@example.com", rule="6 signals", conf="high"), _m("e", "someone@example.com", conf="low")]}
 srcx.client_calls = {}
-kept = {m["message_id"] for m in srcx.job_emails("C900-1", {"client@example.com"})}
+kept = {m["message_id"] for m in srcx.job_emails("C900-1")}
 check("test_digest_keeps_medium_freemail_client", "a" in kept)
 check("test_digest_drops_noise", "b" not in kept)
-check("test_digest_keeps_client_on_cc", "c" in kept)
 check("a high weak link with no party address is kept", "d" in kept)
 check("low links are still dropped", "e" not in kept)
 srcx.msgs = {"C900-1": [{k: v for k, v in _m("f", "other@example.com", rule="6 signals", conf="low").items() if k != "cc"}]}
-check("an index row with no cc column does not crash", srcx.job_emails("C900-1", {""}) == [])
+check("an index row with no cc column does not crash", srcx.job_emails("C900-1") == [])
 
 fb2 = to_register.fallback_cells(dict(dgx, facts=dict(dgx["facts"], register_waiting_on="client", register_next_action="Chase", stage_auto="x", internal_deadline="")),
                                  dt.date(2026, 12, 3), "Basic card only")
