@@ -270,9 +270,13 @@ def link_message(msg, ctx):
             j = ctx["contact_job"][a]
             if j in jobs:
                 grp = same_work(j, ctx)
-                if len(grp) == 1: return j, jobs[j]["client"], "3 job contact", "medium"
+                if len(grp) == 1:
+                    if not live(jobs[j], ctx.get("today")): return j, jobs[j]["client"], "3 job contact (quiet job)", "low"   # weak link: never reopens it
+                    return j, jobs[j]["client"], "3 job contact", "medium"
                 nm = named_jobs(text, grp, ctx)   # the contact also works on a sibling job: only a job the email names
-                if len(nm) == 1: return nm.pop(), jobs[j]["client"], "3 job contact + named", "medium"
+                if len(nm) == 1:
+                    k = nm.pop()
+                    return k, jobs[j]["client"], "3 job contact + named", ("medium" if live(jobs[k], ctx.get("today")) else "low")
                 return "", jobs[j]["client"], "3 job contact (client-level, job unclear)", "low"
         if a in ctx["addr_client"]: cl = ctx["addr_client"][a]; break
     rule = "3 client address" if cl else None
@@ -281,7 +285,7 @@ def link_message(msg, ctx):
         low = text.lower()
         wh = {j for w, j in ctx["word_job"].items() if w in low and re.search(r"\b" + re.escape(w) + r"\b", low)}   # whole words only
         if len(wh) == 1:
-            j = wh.pop(); return j, jobs[j]["client"], "4 property name", "medium"
+            j = wh.pop(); return j, jobs[j]["client"], "4 property name", "medium" if live(jobs[j], ctx.get("today")) else "low"
         up = text.upper()   # once, not once per postcode
         for pc, c in ctx["postcode_client"].items():
             if pc in up: cl = c; rule = "4 postcode"; break
@@ -298,7 +302,13 @@ def link_message(msg, ctx):
         nm = named_jobs(text, pick, ctx)
         if len(nm) == 1: return nm.pop(), cl, rule + " + service + named", "medium"
         return "", cl, rule + " (client-level, job unclear)", "low"
-    if len(cands) == 1: return cands[0], cl, rule + " + only live job", "medium"
+    # no live job of this service: a quiet one (Dormant, or Complete and older) may still take the mail, as a weak link (low)
+    # that never changes its status, days since activity or task timing
+    quiet = [j for j, d in jobs.items() if d["client"] == cl and not live(d, ctx.get("today"))]
+    qpick = [j for j in quiet if svc and jobs[j].get("service") == svc]
+    if len(cands) == 1: return cands[0], cl, rule + " + only live job", "medium"   # live jobs win over a quiet one
+    if len(qpick) == 1: return qpick[0], cl, rule + " + service (quiet job)", "low"
+    if not cands and len(quiet) == 1: return quiet[0], cl, rule + " + only job (quiet)", "low"
     return "", cl, rule + " (client-level, job unclear)", "low"
 
 def link_all(messages, ctx):
@@ -409,7 +419,7 @@ def process(messages, jobs, clients, config, today, prev_queue=None, run_changes
             drafts.append(dict(mailbox=m.get("mailbox"), modified=recv, age_days=age, subject=(m.get("subject") or "")[:150], to=";".join(m.get("to") or []),
                                has_recipient=bool(m.get("to")), tags=";".join(m.get("categories") or []), job_ref=j, client_ref=c, link_rule=rule,
                                contains_placeholder=ph, lead=("yes" if not c else ""), preview=(m.get("body") or "")[:200]))
-        if not j: continue
+        if not j or conf == "low": continue   # a weak link (quiet job) is recorded in the index only: it must not move the job's last in/out, court, drafts or deadlines
         p = per[j]; p["msgs"].append((mid, kws, refs, dls))
         for t, v in refs: p["refs"].add(v); kw_rows.append(None) if False else None
         for d, trig, s in dls: p["deadlines"].append((d, trig, s, mid))
