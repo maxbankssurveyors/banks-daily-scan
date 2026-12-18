@@ -84,7 +84,7 @@ def build():
     if w.exists(): shutil.rmtree(w)
     prepare(OUT, w, REG / "data")
     for f in ("build.py", "enrich.py", "merge_progress.py", "jobcalc.py", "rules.py", "services.py"): shutil.copy(REG / f, w / f)
-    env = dict(os.environ, REGISTER_OUT=str(WORK / "built.xlsx"), EMAILSYNC_ROOT=str(HERE))   # merge_progress imports shared/paid.py
+    env = dict(os.environ, REGISTER_OUT=str(WORK / "built.xlsx"), EMAILSYNC_ROOT=str(HERE), REGISTER_LIVE_RULES=str(live) if etag else "", REGISTER_GENERATED=str(OUT / "register_generated.json"))   # merge_progress imports shared/paid.py
     # finalise replaces the Timeline tab with the scan's timeline when there is one: build then writes only its header
     tl = OUT / "job_timeline.csv"
     if tl.exists():

@@ -912,7 +912,7 @@ def run():
         open_drafts = [t for t in ev if t["event"] == "draft"]
         rows.append(dict(job_ref=jr, client_ref=j["client"], folder_name=" | ".join(sorted(j["names"])), service=j["service"] or "", file_count=len(j["files"]),
                          last_file=max((f["modified"] for f in j["files"]), default=""), last_email_in=li, last_email_out=lo, whose_court=court, days_since_activity=days,
-                         status=status, stage=cur["stage"] if cur else "", next_action=pay_action or (rules[top + 1]["stage"] if top is not None and top + 1 < len(rules) else ("" if cur else (rules[0]["stage"] if rules else ""))),
+                         status=status, stage=cur["stage"] if cur else "", next_action=pay_action,   # the money step only; register/merge_progress.py sets the rest (one chain, shared/next_step.py)
                          stages_reached=" > ".join(f"{rules[o]['stage']} ({d})" for o, d in sorted(reached.items(), key=lambda kv: kv[1])),
                          references=";".join(sorted(j["refs"])), unsent_draft_subjects=" | ".join(t["detail"] for t in open_drafts)[:500], duplicate_folders="yes" if len(dupes.get(jr, [])) > 1 else "",
                          last_refreshed=TODAY.isoformat(), **{k: v for k, v in res["fields"].get(jr, {}).items()},

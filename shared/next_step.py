@@ -132,6 +132,34 @@ def chain_from_rows(rule_rows):
         if sv and step: out[(sv, step.lower())] = (num(r.get("Task no.")), str(r.get("Then next task") or "").strip())
     return out
 
+def rules_tab_edits(rule_rows, defaults, baseline=None):
+    """Staff edits to "Then next task" on the Rules tab: {(service, step lower): text}. An edit is a non-blank cell that
+    differs from what rules.py gives for that step and from what the last build wrote there (`baseline`, {"service|no": text},
+    so a cell merely left over from an older rules.py is not taken for an edit). `defaults` is {(service, step lower): text}."""
+    out = {}
+    for r in rule_rows:
+        sv, step = str(r.get("Service (standard)") or "").strip(), str(r.get("Task (do this)") or "").strip()
+        live = str(r.get("Then next task") or "").strip()
+        if not (sv and step and live): continue
+        no = num(r.get("Task no."))
+        was = (baseline or {}).get(f"{sv}|{int(no) if no is not None and no == int(no) else no}")
+        if live == defaults.get((sv, step.lower()), "") or (was is not None and live == str(was).strip()): continue
+        out[(sv, step.lower())] = live
+    return out
+
+def live_rules_edits(live_path, defaults, generated_path=None):
+    """rules_tab_edits() from the live master's Rules tab on disk. {} when there is no file or it cannot be read."""
+    import json, os
+    from openpyxl import load_workbook
+    if not live_path or not os.path.exists(live_path): return {}
+    base = None
+    if generated_path and os.path.exists(generated_path):
+        try: base = json.load(open(generated_path, encoding="utf-8")).get("Rules", {}).get("Then next task")
+        except Exception: base = None
+    wb = load_workbook(live_path, read_only=True)
+    try: return rules_tab_edits(rows(wb, "Rules"), defaults, base)
+    finally: wb.close()
+
 def reached(job):
     """Steps in "Stages reached (timeline)": 'A (2026-04-01) > B (2026-05-08)' -> ['a', 'b']."""
     txt = str(job.get("Stages reached (timeline)") or "")

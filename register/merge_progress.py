@@ -7,7 +7,16 @@ from pathlib import Path
 exec(open('services.py').read()); exec(open('rules.py').read())
 _root = os.environ.get('EMAILSYNC_ROOT') or ('__file__' in globals() and str(Path(__file__).resolve().parents[1]))
 if _root: sys.path.insert(0, _root)   # run_all runs this in a work folder and says where the repo is
+from shared import next_step as NS   # staff edits to the Rules tab's "Then next task"
 from shared import paid as PAID   # Complete needs every invoice fully paid in Xero (read only)
+# A staff edit to "Then next task" on the live master's Rules tab beats rules.py for that step, so it reaches every screen.
+# run_all.py names the live file (and what the last build wrote) in the environment; with neither, rules.py alone is used.
+def _tab_edits():
+    try:
+        return NS.live_rules_edits(os.environ.get('REGISTER_LIVE_RULES'), {(sv, st['stage'].lower()): st['action'] for sv, sts in RULES.items() for st in sts},
+                                   os.environ.get('REGISTER_GENERATED'))
+    except Exception as e:
+        print('Rules tab edits not read:', str(e)[:120], file=sys.stderr); return {}
 XERO = PAID.load(os.environ.get('XERO_COPY') or PAID.COPY)
 TODAY = dt.date.today()
 REF = re.compile(r"\bC\s?(\d{1,3})(?:\s?-\s?(\d{1,3}))?", re.I)
@@ -24,6 +33,7 @@ RULES = {svc: [dict(order=i, stage=st, files=pats(fp), action=act, wait=at) for 
          for svc, stages in rules}
 
 
+TAB_NEXT = _tab_edits()
 prog = {p['job_ref']: p for p in csv.DictReader(open('jobs_progress.csv', encoding='utf-8'))}
 GRANT_HUB_LIVE = False   # switch to True once the Grant Hub is in use
 HUB_TAG = '' if GRANT_HUB_LIVE else ' - Grant Hub not live yet, check'
@@ -256,7 +266,7 @@ for jref, p, svc, reached, events, files in out_rows:
     final_rows.append(dict(job_ref=jref, internal_due=due, due_status=due_status, client_ref=jref.split('-')[0], folder_name=' | '.join(sorted(jnames[jref])) or p.get('folder_name', ''),
         service=svc or '', found_in=p.get('found_in', 'files'), file_count=len(files), first_file=files[0][0] if files else '',
         last_file=last_file, last_email_in=li, last_email_out=lo, whose_court=court, days_since_activity=days,
-        status=status, stage=cur['stage'] if cur else '', stage_evidence=ev, next_action=(pay_action if pay_status else (cur['action'] if cur else '')),
+        status=status, stage=cur['stage'] if cur else '', stage_evidence=ev, next_action=(pay_action if pay_status else (TAB_NEXT.get((svc or '', cur['stage'].lower()), cur['action']) if cur else '')),
         action_type=cur['wait'] if cur else '', invoiced_gbp=p.get('invoiced_gbp', ''), invoice_count=p.get('invoice_count', ''),
         email_count=len(real_in)+len(real_out), confidence=p.get('confidence', ''), stages_reached=hist))
     out_tl.extend(events)
