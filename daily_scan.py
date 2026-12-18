@@ -552,9 +552,10 @@ def run():
     try:
         taken_ = {e_ for d_ in clients_ml.values() for e_ in d_["emails"]}
         tab_ = ML.tab_client_emails(client_rows, OWN, taken_)
+        n_tab = 0
         for e_, c_ in tab_.items():
-            if c_ in clients_ml: clients_ml[c_]["emails"].add(e_)
-        log(f"  mail: {len(tab_)} client addresses from the register's Clients tab")
+            if c_ in clients_ml: clients_ml[c_]["emails"].add(e_); n_tab += 1
+        log(f"  mail: {n_tab} client addresses from the register's Clients tab")
     except Exception as e:
         log(f"  could not use Clients-tab addresses, carrying on: {str(e)[:100]}")
     log(f"  calls: {len(book)} client phone numbers known ({len(answer_nums)} from staff answers, {len(learned_numbers)} learned from calls)")
@@ -563,17 +564,6 @@ def run():
         if c["email"].startswith(CA.TEL) and c.get("role") != "client": continue   # a switchboard serves many jobs
         if not c["email"].endswith("@" + OWN): cj[c["email"]].add(c["job_ref"])
     CONF["contact_job"] = {e: next(iter(js)) for e, js in cj.items() if len(js) == 1}
-    # plus addresses that wrote in a conversation last run linked high to one job (existing contacts and clients win)
-    try:
-        mi_ = OUT / "messages_index.csv"
-        lc_ = ML.learned_contacts(list(csv.DictReader(open(mi_, encoding="utf-8"))) if mi_.exists() else [], OWN,
-                                  set(CONF["contact_job"]) | {e_ for d_ in clients_ml.values() for e_ in d_["emails"]} | set(cj))
-        n_learned = 0
-        for e_, js_ in lc_.items():
-            if len(js_) == 1: CONF["contact_job"][e_] = next(iter(js_)); n_learned += 1
-        log(f"  mail: learned {n_learned} contact addresses")
-    except Exception as e:
-        log(f"  could not learn contact addresses, carrying on: {str(e)[:100]}")
     def file_stage(svc, name, path=""):
         """The furthest step this file proves (register/rules.py step_for), as its job_rules.json entry."""
         rules_ = RULES["rules"].get(svc or "", [])

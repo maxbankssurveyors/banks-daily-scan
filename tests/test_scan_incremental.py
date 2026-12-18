@@ -139,19 +139,9 @@ check(tab == {"pat@example.com": "C2"}, "test_client_emails_from_master_clients_
 cl2 = copy.deepcopy(clients); cl2["C2"]["emails"] |= set(tab)
 r10 = ML.process({"t1": msg("t1", "pat@example.com", ["luke@" + OWN], "Hello", "Nothing to name.", "2026-12-02T09:00:00Z")}, jobs, cl2, config, TODAY)
 check(r10["links"]["t1"][0] == "C2-1" and r10["links"]["t1"][2].startswith("3 client address"), "a Clients-tab address links by rule 3")
-def row(mid, conv, frm, job="", conf=""): return dict(message_id=mid, conversation_id=conv, frm=frm, job_ref=job, link_confidence=conf)
-rows = [row("a", "k1", "luke@" + OWN, "C1-1", "high"), row("b", "k1", "sam@example.org"), row("c", "k1", "sam@" + OWN.upper().lower()),
-        row("d", "k1", "no-reply@example.org"), row("e", "k2", "x@example.org", "C1-1", "high"), row("f", "k2", "dee@example.org"),
-        row("g", "k3", "dee@example.org"), row("h", "k3", "luke@" + OWN, "C2-1", "high"),
-        row("i", "k4", "low@example.org"), row("j", "k4", "luke@" + OWN, "C2-1", "medium"),
-        row("m", "k5", "mix@example.org"), row("n", "k5", "luke@" + OWN, "C1-1", "high"), row("o", "k5", "luke@" + OWN, "C2-1", "high")]
-lc = ML.learned_contacts(rows, OWN)
-check(lc.get("sam@example.org") == {"C1-1"} and lc.get("x@example.org") == {"C1-1"}, "test_learned_contact_from_high_thread")
-check(lc.get("dee@example.org") == {"C1-1", "C2-1"}, "an address on two jobs keeps both, so the scan drops it")
-check("low@example.org" not in lc and "mix@example.org" not in lc, "medium links, or a thread high on two jobs, teach nothing")
-check(not any(a.endswith("@" + OWN) or "no-reply" in a for a in lc), "test_learned_contact_ignores_own_domain: own domain and no-reply senders are never learned")
-check("sam@example.org" not in ML.learned_contacts(rows, OWN, {"sam@example.org"}), "an address already mapped is not learned")
+check(ML.tab_client_emails([{"Client ref": "C2", "Email": "orders@example.com; amazon.fan@example.com"}], OWN) == {"amazon.fan@example.com": "C2"},
+      "only a no-reply style local part is noise: a brand word in a staff-entered address is kept")
 cfg2 = dict(config, contact_job={"sam@example.org": "C1-1"})
 r11 = ML.process({"t2": msg("t2", "sam@example.org", ["luke@" + OWN], "Hello", "Nothing to name.", "2026-12-02T09:00:00Z")}, jobs, clients, cfg2, TODAY)
-check(r11["links"]["t2"][0] == "C1-1" and r11["links"]["t2"][2].startswith("3 job contact"), "a learned contact links by rule 3")
+check(r11["links"]["t2"][0] == "C1-1" and r11["links"]["t2"][2].startswith("3 job contact"), "a job contact still links by rule 3")
 print("ALL PASS")
