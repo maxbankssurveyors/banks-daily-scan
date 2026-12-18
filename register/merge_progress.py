@@ -22,12 +22,7 @@ def pats(s):
     return out
 RULES = {svc: [dict(order=i, stage=st, files=pats(fp), action=act, wait=at) for i, (st, fp, em, act, at) in enumerate(stages)]
          for svc, stages in rules}
-SIGNALS = [(r"validat", "council", "validated"), (r"decision|approved|granted|refus", "council", "decision"),
-           (r"agreement offer|offer.*agreement|accept.*by", "RPA", "offer"), (r"information request|query", "RPA", "query"),
-           (r"claim (received|paid)|payment", "RPA", "claim"), (r"heads of terms|\bhots?\b", None, "heads of terms"),
-           (r"licen[cs]e", None, "licence"), (r"memorandum of sale|sale agreed", None, "sale agreed"),
-           (r"exchange|completion", "solicitor", "solicitors"), (r"start letter|appeal", "PINS", "appeal"),
-           (r"terms|conditions of engagement|fee proposal|quote", None, "quote / fee agreed")]
+
 
 prog = {p['job_ref']: p for p in csv.DictReader(open('jobs_progress.csv', encoding='utf-8'))}
 GRANT_HUB_LIVE = False   # switch to True once the Grant Hub is in use
@@ -41,7 +36,7 @@ for fn in ():   # Grant Hub is fake test data - not used
             p_ = l.rstrip('\n').split('\t')
             if p_ and re.fullmatch(r'C\d+', p_[0].strip()): BOARD_CLIENT[p_[0].strip()].append((fn, p_))
             if p_ and re.fullmatch(r'C\d+-\d+', p_[0].strip()): BOARD[p_[0].strip()] = p_[2] if len(p_) > 2 else ''; BOARD_DL[p_[0].strip()] = ((p_[3] if len(p_) > 3 else ''), (p_[4] if len(p_) > 4 and not p_[4].strip().isdigit() else ''))
-SLA = [r for r in csv.DictReader(open('sla.tsv', encoding='utf-8'), delimiter='\t')] if __import__('os').path.exists('sla.tsv') else []
+SLA = sla_rows(list(csv.DictReader(open('sla.tsv', encoding='utf-8'), delimiter='\t'))) if __import__('os').path.exists('sla.tsv') else []   # old step names mapped (rules.py)
 # automatic chasing: a thread where every chase went unanswered becomes "URGENT: phone ..." (chasing/candidates.py)
 CHASE_URGENT = {r['job_ref']: [x for x in r['chasing'].split(' | ') if x.startswith('URGENT')]
                 for r in csv.DictReader(open('chase_status.csv', encoding='utf-8'))} if __import__('os').path.exists('chase_status.csv') else {}
@@ -67,19 +62,17 @@ for row in csv.DictReader(open('files_index.csv', encoding='utf-8')):
         if is_submission_file(row['path'], row['name']): subfiles.add((jref, row['modified'], row['name']))
 
 def stage_for_name(svc, name):
-    nm = name.lower(); hit = None
-    for st in RULES.get(svc or '', []):
-        for p in st['files']:
-            if (p == '__photo__' and re.search(r'\.(jpe?g|png|heic)$', nm)) or (p != '__photo__' and p in nm):
-                if hit is None or st['order'] > hit['order']: hit = st
-    return hit
-def stage_for_email(svc, subj, party):
-    hit = None
-    for rx, pty, kw in SIGNALS:
-        if (pty is None or (party or '').startswith(pty)) and re.search(rx, subj or '', re.I):
-            for st in RULES.get(svc or '', []):
-                if kw in st['stage'].lower() and (hit is None or st['order'] > hit['order']): hit = st
-    return hit
+    """The furthest step this file proves (rules.py step_for)."""
+    i = step_for(svc or '', 'file', name) if not re.search(r'\.(jpe?g|png|heic)$', name.lower()) else step_for(svc or '', 'photo')
+    return RULES.get(svc or '', [])[i] if i is not None else None
+def stage_for_email(svc, subj, party, event='email in'):
+    """The furthest step this email proves: each step names the exact email (who to or from, subject) in rules.py."""
+    i = step_for(svc or '', 'out' if event == 'email out' else 'in', subj or '', party)
+    return RULES.get(svc or '', [])[i] if i is not None else None
+def stage_for_invoice(svc, nth):
+    """The job's nth invoice proves its nth fee account step."""
+    i = step_for(svc or '', 'invoice', nth=nth)
+    return RULES.get(svc or '', [])[i] if i is not None else None
 
 out_rows, out_tl = [], []
 alljobs = set(prog) | set(jfiles)
@@ -132,9 +125,11 @@ for jref, p, svc, reached, events, files in out_rows:
         if t['event'] == 'email in': real_in.append(t)
         if t['event'] == 'email out': real_out.append(t)
         if t['event'] == 'invoice':
-            events.append([jref, t['date'], 'invoice', 'billed', t['detail'], '']); inv_dates.append(t['date'])
+            st = stage_for_invoice(svc, len(inv_dates))   # the nth invoice proves the nth fee account step
+            events.append([jref, t['date'], 'invoice', st['stage'] if st else 'billed', t['detail'], '']); inv_dates.append(t['date'])
+            if st and (st['order'] not in reached or t['date'] < reached[st['order']][0]): reached[st['order']] = (t['date'], st['stage'])
         else:
-            st = stage_for_email(svc, t['detail'], t['who / party'])
+            st = stage_for_email(svc, t['detail'], t['who / party'], t['event'])
             events.append([jref, t['date'], t['event'], st['stage'] if st else '', t['detail'], t['who / party']])
             if st and (st['order'] not in reached or t['date'] < reached[st['order']][0]): reached[st['order']] = (t['date'], st['stage'])
     rules_ = RULES.get(svc or '', [])
@@ -150,14 +145,15 @@ for jref, p, svc, reached, events, files in out_rows:
     if bs and rules_:
         names_ = [st['stage'] for st in rules_]
         tgt = None
-        if re.search(r'submitted|awaiting offer', bs, re.I): tgt = next((n for n in names_ if n.startswith(('Luke reviews and submits', 'Luke submits'))), None)
-        if re.search(r'offer received|to accept', bs, re.I): tgt = next((n for n in names_ if 'acceptance' in n or n.startswith('Send offer')), tgt)
-        if re.search(r'\blive\b|agreement', bs, re.I): tgt = next((n for n in names_ if 'acceptance' in n or n.startswith('Send offer')), tgt)
+        if re.search(r'submitted|awaiting offer', bs, re.I): tgt = next((n for n in names_ if n.startswith(('Review and submit', 'Submit'))), None)
+        if re.search(r'offer received|to accept', bs, re.I): tgt = next((n for n in names_ if 'accept the offer' in n or n.startswith('Send the offer')), tgt)
+        if re.search(r'\blive\b|agreement', bs, re.I): tgt = next((n for n in names_ if 'accept the offer' in n or n.startswith('Send the offer')), tgt)
         if tgt:
             o = names_.index(tgt)
             if not reached or max(reached) < o:
                 last_seen = max([e[1] for e in events if e[1]] or [''])
                 reached[o] = (last_seen or '', tgt + ' (per Grant Hub: ' + bs + HUB_TAG + ')')
+    reached = {o: v for o, v in reached.items() if o in gated(svc or '', set(reached))}   # part-way invoices (rules.py)
     cur = rules_[max(reached)] if reached and rules_ else None
     ev = ''
     if cur:

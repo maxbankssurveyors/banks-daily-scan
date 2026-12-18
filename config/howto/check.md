@@ -12,16 +12,16 @@
 - why: A reply may have gone by phone or from another mailbox; a deadline may have moved by email.
 - click: Click "Job folder" under "Where things are". No button: SharePoint, site "Banks Chartered Surveyors", "Documents", "Banks Chartered surveyors", "Clients", the client's folder, then the folder starting with the job reference. Sort by "Modified".
 - click: In Outlook, search the job reference. Read the newest emails, in and out.
-- click: For a bill: search Xero invoices for the job reference. [check] Ask Luke if you cannot see Xero.
+- click: For a bill: search Xero invoices for the job reference. [check] Ask the surveyor if you cannot see Xero.
 - check: You know the date and content of the last real activity.
 
 ## Step: Decide, and ask if unsure.
-- click: If the files and emails settle it, that is your answer. If not, ask the job's owner or Luke.
+- click: If the files and emails settle it, that is your answer. If not, ask the surveyor.
 - check: You know if it is done, still to do, or no longer needed.
 
 ## Step: Record what you found.
-- click: Add a note on this card: what is true and how you know, e.g. "Reply sent by Luke on 3 March; nothing owed."
-- click: If the master needs changing, say so in the note and tell Maxwell or Luke. Do not edit other people's columns. [check] Which columns staff may edit.
+- click: Add a note on this card: what is true and how you know, e.g. "Reply sent on 3 March; nothing owed."
+- click: If the master needs changing, say so in the note and tell the surveyor. Do not edit other people's columns. [check] Which columns staff may edit.
 - check: Your note shows on this card.
 
 ## Done looks like

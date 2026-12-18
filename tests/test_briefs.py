@@ -133,7 +133,7 @@ check("good JSON: written by Claude, steps in {do, why, clicks, check} shape", b
       and all(set(s) == {"do", "why", "clicks", "check"} for s in b["steps"]) and b["steps"][2]["do"] == "Send it once Luke says yes.")
 check("client and job panels come from the master and Job card, not Claude", b["client"]["name"] == "Testfold Farm Partnership"
       and b["client"]["since"] == "2019" and b["client"]["other_jobs"] == ["C901-1 Grazing licence"]
-      and b["job"].startswith("We are applying for Class Q") and "why" not in b and b["ask"] == "Ann")
+      and b["job"].startswith("We are applying for Class Q") and "why" not in b and b["ask"] == "Surveyor")
 check("links and email panel from the facts", b["links"][0] == {"label": "Job folder", "href": f"{SP}/Testfold Farm/C901-2 Class Q", "kind": "folder"}
       and b["links"][1]["kind"] == "card" and b["email"]["owner"] == "Ann" and b["email"]["date"] == "2026-12-04")
 words = {w["term"]: w["meaning"] for w in b["words"]}
@@ -181,7 +181,7 @@ check("over-long reply: trimmed under the brief limit, the card keeps its steps"
 # missing folder
 b = run(good_reply, [bill_t])[0][bill_t["id"]]
 check("missing folder: marked [check], no folder link", b["you_need"][0].startswith("[check] The job folder is not on the master")
-      and not any(l["kind"] == "folder" for l in b["links"]) and b["ask"] == "Luke" and b["email"] is None)
+      and not any(l["kind"] == "folder" for l in b["links"]) and b["ask"] == "Surveyor" and b["email"] is None)
 
 # fallback invents nothing
 fbf = B.gather(reply_t, ix, GLOSSARY, STAFF, TODAY)
@@ -281,7 +281,7 @@ check("default runner: claude -p headless with no tools, strict MCP, no settings
       and seen["kw"]["input"] == "hello" and reply == '{"steps": ["a"]}' and r.usage == {"input_tokens": 5, "output_tokens": 7})
 
 check("prompt: steps are this job's real actions; the draft never mentions colleagues or invented dates",
-      "Never a step to read the card" in B.RULES and "never mention Luke" in B.RULES and "Do not invent a date" in B.RULES)
+      "Never a step to read the card" in B.RULES and "never mention colleagues" in B.RULES and "never a named person" in B.RULES and "ask Luke" not in B.RULES and "Do not invent a date" in B.RULES)
 
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

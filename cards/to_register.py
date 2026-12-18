@@ -86,7 +86,10 @@ def ai_cells(dg, card, problems, glossary, today):
         whos.append(" ".join(b for b in bits if b))
     steps = [f"{STEP_MARK.get(s.get('status'), 'Next')}: {s.get('step')}" + (f" ({s.get('date')})" if s.get("date") else "") for s in card.get("steps") or []]
     done = [f"{i.get('date')} – {i.get('text')}" if i.get("date") else str(i.get("text")) for i in card.get("done_so_far") or []]
-    nxt = [f"{n}. {s.get('who')}: {s.get('action')}" + (f" (by {s.get('by')})" if s.get("by") else "") for n, s in enumerate(card.get("next_steps") or [], 1)]
+    # a next step the scan could never see done is not set as a task: the job falls back to its Rules chain
+    unprovable = any(str(p).startswith("the next step leaves no record") for p in problems)
+    nxt = [] if unprovable else [f"{n}. {s.get('who')}: {s.get('action')}" + (f" (by {s.get('by')})" if s.get("by") else "")
+                                 for n, s in enumerate(card.get("next_steps") or [], 1)]
     # the Context File shows the one next step without a name: "action ¦ context ¦ by ¦ how (· between points) ¦ done when"
     nxt_file = [" ¦ ".join([str(s.get("action") or ""), str(s.get("context") or ""), str(s.get("by") or ""),
                             " · ".join(str(h) for h in (s.get("how") or []) if h), str(s.get("done_when") or "")]) for s in (card.get("next_steps") or [])[:1]]

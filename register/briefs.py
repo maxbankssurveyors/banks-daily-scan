@@ -72,12 +72,12 @@ RULES (all of them matter):
 3. Plain British English. Short sentences. Every term a new hire might not know goes in "words" with a one-line plain meaning. Use the GLOSSARY meaning when a term is in it.
 4. "steps" are only the concrete actions for THIS task, in order, starting with the first real action (e.g. "Reply to Jane Tucker's email of 3 Dec 2026 about the access licence"). Never a step to read the card, find out what has to be done, or check that things are ready in general. Every step names a real thing from FACTS: a person, an email (sender, date, subject), a file, a website, a reference number. If a step would read the same on another job, drop it. Use the HOW-TO only for the firm's folders, buttons and rules. Each click is one short instruction. "why" only when the reason is not obvious, otherwise "".
 5. Anything not in FACTS or the HOW-TO is written with [check] straight after it. Never invent names, amounts, file names, folder paths, dates, phone numbers or email addresses. Keep every [check] the HOW-TO already has.
-6. No advice that needs a surveyor's judgement (a value, whether planning or a grant will succeed, a legal point, what to tell a client about their chances): say "ask Luke or Josh" instead.
+6. No advice that needs a surveyor's judgement (a value, whether planning or a grant will succeed, a legal point, what to tell a client about their chances): say "ask the surveyor" instead.
 7. Anything that goes to a client or another party is checked before it goes, as the HOW-TO says.
 11. A drafted email sits in one person's Outlook and no one else can open it. Never write a step to finish, check, review or send a draft in Outlook. An unsent draft may be mentioned in "about_task" as context (whose Drafts, to whom, what about). The action is: "Send <who> an email about <what> because <why>."
-8. A bill uses only a fee a person typed (FACTS task.value_is_estimate is false). If the value is an estimate, the steps say to ask Luke for the fee; never put an estimate on a bill.
-9. When TASK KIND is chase or reply, "draft" is a ready-to-send email: 2 to 4 plain sentences in British English, starting "Dear" and their first name when FACTS have it. It names the exact thing we need (for a reply: answers what they asked, with "ask Luke" for anything needing judgement) and refers to the last email by its date (ours for a chase, theirs for a reply). It ends "Kind regards,". The draft is only what the recipient reads: never mention Luke or other colleagues, our checks, the board, [check] reasons or how we work. Do not invent a date to ask for: if FACTS give none, leave the date out. It is put into the writing step for you: do not repeat it in the steps. For any other kind, "draft" is "".
-10. The task is for FACTS task.suggested_person. Jessica does the admin work (bills, admin, chases, checks); Luke or Josh do the surveying work (replies, drafts, reviews). Write the steps for that person. Admin steps never ask Jessica for a professional view: she asks Luke or Josh.
+8. A bill uses only a fee a person typed (FACTS task.value_is_estimate is false). If the value is an estimate, the steps say to ask the surveyor for the fee; never put an estimate on a bill.
+9. When TASK KIND is chase or reply, "draft" is a ready-to-send email: 2 to 4 plain sentences in British English, starting "Dear" and their first name when FACTS have it. It names the exact thing we need (for a reply: answers what they asked, and leaves out anything needing judgement, which the steps say to ask the surveyor about) and refers to the last email by its date (ours for a chase, theirs for a reply). It ends "Kind regards,". The draft is only what the recipient reads: never mention colleagues, our checks, the board, [check] reasons or how we work. Do not invent a date to ask for: if FACTS give none, leave the date out. It is put into the writing step for you: do not repeat it in the steps. For any other kind, "draft" is "".
+10. The task is for a role, never a named person: FACTS task.suggested_person is "Admin" (bills, admin, chases, checks) or "Surveyor" (replies, drafts, reviews). Write the steps for that role and never name a member of staff as the one to do or check something: say "the surveyor" or "admin". Admin steps never give a professional view: they ask the surveyor.
 
 Reply with ONE JSON object and nothing else, in this shape:
 {"about_task": ["What this task is, at most 40 words", "any [check] line for a missing who, what or date"],
@@ -382,7 +382,7 @@ def fixed_parts(task, facts, staff=None):
         elif who[:1].islower(): who = "the " + who          # a role from the Timeline ("client", "council (Fylde)")
         email = {"from": who or "someone outside the firm", "date": e["date"],
                  "summary": e.get("summary") or e.get("subject") or "", "owner": e["mailbox_owner"], "href": ""}
-    ask = _staff(card.get("action_owner"), staff) or _staff(j.get("owner"), staff) or "Luke"
+    ask = "Surveyor"   # who to ask for a professional view: the role, never a named person
     return {"client": client, "job": job, "links": links, "email": email, "ask": ask}
 
 def folder_line(facts):
@@ -390,7 +390,7 @@ def folder_line(facts):
     if facts.get("client_folder"):
         return (f"The client's folder (button under 'Where things are'). Inside it, the job folder's name should start with "
                 f"{facts.get('task', {}).get('job_ref', 'the job reference')}. {CHECK} The job folder is not linked on the master.")
-    return f"{CHECK} The job folder is not on the master: ask Luke where this job's files are kept."
+    return f"{CHECK} The job folder is not on the master: ask the surveyor where this job's files are kept."
 
 
 # ---------------------------------------------------------------- "What this task is", from this job's facts only
@@ -480,7 +480,7 @@ def task_lines(task, facts):
         if w.get("cat") == "US":
             lines.append(f"The master's latest check says the next move is ours, not theirs: {w.get('need') or 'see the Job card'} {CHECK}")
         elif w.get("cat") == "UNCLEAR":
-            lines.append(f"The master is not sure who we are waiting for: {w.get('need') or 'ask Luke'} {CHECK}")
+            lines.append(f"The master is not sure who we are waiting for: {w.get('need') or 'ask the surveyor'} {CHECK}")
     elif kind == "reply":
         e = facts.get("their_last_email")
         who = _who(e.get("who"), e.get("role")) if e else None
@@ -504,7 +504,7 @@ def task_lines(task, facts):
                      + (f" ({name})" if name and t.get("job_ref") and t["job_ref"] in name
                         else f" ({name}, {t.get('job_ref')})" if name else f" ({t.get('job_ref')})" if t.get("job_ref") else ""))
         if kind == "bill" and t.get("value"):
-            first += (f" The fee is only an estimate: ask Luke for the fee before billing {CHECK}" if t.get("value_is_estimate")
+            first += (f" The fee is only an estimate: ask the surveyor for the fee before billing {CHECK}" if t.get("value_is_estimate")
                       else f" Unbilled fee on the master: £{t['value']:,}.")
         if t.get("due"): first += f" Due {day_text(t['due'])}" + (f" ({t['due_label']})." if t.get("due_label") else ".")
         lines.append(first)

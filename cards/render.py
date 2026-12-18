@@ -71,7 +71,7 @@ R = dict(
 SOURCE = {"FILE": "File saved", "LUKE": "Email – Luke", "JESS": "Email – Jessica", "MONDAY": "Monday.com", "TRACKER": "Planning tracker",
           "NOTE": "Note", "EMAIL": "Email"}
 CONFIDENCE = {"high": "The evidence is clear and recent.", "medium": "Check dates before acting on them.",
-              "low": "There is little evidence: check with Luke before acting."}
+              "low": "There is little evidence: check with the surveyor before acting."}
 
 def _e(t): return escape(str(t or "")).replace("\n", "<br/>")
 

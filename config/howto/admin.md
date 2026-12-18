@@ -5,9 +5,9 @@
 - For a submission: the website sign-in. [check] Who holds the Planning Portal and Rural Payments sign-ins.
 
 ## Step: Do it, or hand it to the person who must.
-- why: Submitting, paying or signing is Luke's, or needs his OK.
-- click: An email: write it with the documents attached. If it needs checking, copy the wording into a note on this card for the job's owner or Luke, then send it yourself.
-- click: A website submission or payment: add a note that all is ready and ask Luke. [check] Which submissions staff may make.
+- why: Submitting, paying or signing is the surveyor's, or needs the surveyor's OK.
+- click: An email: write it with the documents attached. If it needs checking, copy the wording into a note on this card for the surveyor, then send it yourself.
+- click: A website submission or payment: add a note that all is ready and ask the surveyor. [check] Which submissions staff may make.
 - check: The email is in "Sent Items", or the website gave a confirmation or reference.
 
 ## Step: Keep the proof.

@@ -288,15 +288,15 @@ for rn,e in enumerate(exc,2):
     for i,v in enumerate(e,1): we.cell(row=rn,column=i,value=v)
 style_rows(we,in_cols=(5,))
 wr=wb.create_sheet('Rules')
-header(wr,['Service (standard)','Task no.','Task (do this)','Done when: file name contains','Done when: email','Then next task','Who acts','Typical days','Notes'],[26,8,26,38,34,34,14,10,30])
+header(wr,['Service (standard)','Task no.','Task (do this)','Done when: file or fee account','Done when: email (to or from: subject words)','Then next task','Who acts','Typical days','Notes'],[26,8,26,38,34,34,14,10,30])
 exec(open('rules.py').read())
 import csv as _c2
-_SLA=list(_c2.DictReader(open('sla.tsv',encoding='utf-8'),delimiter='\t')) if os.path.exists('sla.tsv') else []
+_SLA=sla_rows(list(_c2.DictReader(open('sla.tsv',encoding='utf-8'),delimiter='\t'))) if os.path.exists('sla.tsv') else []   # old step names mapped (rules.py)
 rn=2
 for svc,stages in rules:
     for i,(st,fp,em,na,at) in enumerate(stages,1):
         _sl=sorted([r_ for r_ in _SLA if r_['service']==svc and r_['to_task']==st],key=lambda r_:{'hard':0,'stall':1,'ourturn':2,'chase':3,'target':4}.get(r_.get('type'),3))
-        for ci,v in enumerate([svc,i,st,fp or None,em or None,na,{'build':'us','review':'Luke'}.get(at,at.replace('wait:','')),(int(_sl[0]['days']) if _sl else None),(f"{ {'hard':'HARD DEADLINE','target':'Target (soft)','stall':'BACKLOG if no progress','ourturn':'Our step - timed','chase':'External wait - chase only, never backlog'}.get(_sl[0].get('type'),'')}: within {_sl[0]['days']} days of '{_sl[0]['from_task']}' - set by {_sl[0]['set_by']}" if _sl else None)],1): wr.cell(row=rn,column=ci,value=v)
+        for ci,v in enumerate([svc,i,st,fp or None,em or None,na,ROLE_OF.get((svc,st),at.replace('wait:','')),(int(_sl[0]['days']) if _sl else None),(f"{ {'hard':'HARD DEADLINE','target':'Target (soft)','stall':'BACKLOG if no progress','ourturn':'Our step - timed','chase':'External wait - chase only, never backlog'}.get(_sl[0].get('type'),'')}: within {_sl[0]['days']} days of '{_sl[0]['from_task']}' - set by {_sl[0]['set_by']}" if _sl else None)],1): wr.cell(row=rn,column=ci,value=v)
         rn+=1
     rn+=1
 style_rows(wr,in_cols=(4,5,6,7,8,9))

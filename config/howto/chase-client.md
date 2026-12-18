@@ -2,7 +2,7 @@
 > Draft by Claude, 14 Dec 2026 — Maxwell or Luke to correct once; the live copy will live in SharePoint Templates/Claude House Style/How-to/
 
 ## You need
-- A phone, and the client's number. It is on this card, or on the Clients tab of the master spreadsheet. [check] Ask Jessica if it is missing.
+- A phone, and the client's number. It is on this card, or on the Clients tab of the master spreadsheet. [check] Ask admin if it is missing.
 - Outlook, in the mailbox our last email on this job went from.
 
 ## Step: Phone the client first.

@@ -675,7 +675,7 @@ check("job items never show on the board", !(await call("/api/board", { w: worke
   check("new priority item: Task JSON in page_task's shape", pt.id === P12 && pt.kind === "priority" && pt.job_ref === "C12-1"
     && pt.client?.name === "Fell Estate" && pt.job === "Rent review" && pt.title === "Work on Rent review" && pt.why === "Made today's priority by Ann."
     && pt.effort_h === 1 && pt.due === "2027-01-15" && Array.isArray(pt.steps) && pt.steps.length === 0 && pt.on_board === true
-    && pt.about_task.length === 2 && pt.ask === "Luke" && pt.links.length === 1 && pt.links[0].href.startsWith("https://"));
+    && pt.about_task.length === 2 && pt.ask === "Surveyor" && pt.links.length === 1 && pt.links[0].href.startsWith("https://"));
   let bd = await board(), bt = bd?.tasks.find((t) => t.id === P12);
   check("new priority item: on GET /api/board, first, pinned and claimed by the caller", bt && bd.tasks[0].id === P12 && bt.kind === "priority"
     && bt.pinned === true && bt.claimed_by === "Ann" && bt.rank === 0 && bt.done === null && bt.title === "Work on Rent review"

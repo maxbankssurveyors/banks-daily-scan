@@ -18,8 +18,8 @@
 - check: No template placeholder is left, except the yellow marks.
 
 ## Step: Pass it on to finish and sign.
-- click: Add a note on this card: "Draft [file name] is in the job folder, ready for you." Tell the job's owner or Luke.
+- click: Add a note on this card: "Draft [file name] is in the job folder, ready for you." Tell the surveyor.
 - check: Your note shows on this card.
 
 ## Done looks like
-A filled draft, named with the job reference, is in the job folder with Luke's parts marked. Tick "Done" with the file name.
+A filled draft, named with the job reference, is in the job folder with the surveyor's parts marked. Tick "Done" with the file name.

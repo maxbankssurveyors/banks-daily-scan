@@ -25,6 +25,7 @@ import msal, requests, base64
 from readers import text_from_bytes, address_block, parse_invoice, invoices_to_reread, merge_reread, grant_fields, GRANT_DOC, signature, deadlines, letter_opening, facts
 from readers import is_client_path, attachment_markers, ocr_retry_candidates, ocr_available
 from register.rules import is_submission_file, submitted_stage_index
+from register import rules as RR   # the step chains and the one check of whether a step is done
 import calls as CA   # phone calls as evidence
 import calls_match as CM   # which job a call is about; which numbers are whose
 from shared import paid as PAID   # Complete only once every invoice is fully paid in Xero
@@ -554,11 +555,10 @@ def run():
         if not c["email"].endswith("@" + OWN): cj[c["email"]].add(c["job_ref"])
     CONF["contact_job"] = {e: next(iter(js)) for e, js in cj.items() if len(js) == 1}
     def file_stage(svc, name, path=""):
-        nm = name.lower(); hit = None; rules_ = RULES["rules"].get(svc or "", [])
-        for st in rules_:
-            for p in st["files"]:
-                if (p == "__photo__" and re.search(r"\.(jpe?g|png|heic)$", nm)) or (p != "__photo__" and p in nm):
-                    if hit is None or st["order"] > hit["order"]: hit = st
+        """The furthest step this file proves (register/rules.py step_for), as its job_rules.json entry."""
+        rules_ = RULES["rules"].get(svc or "", [])
+        i = RR.step_for(svc or "", "file", name)
+        hit = rules_[i] if i is not None and i < len(rules_) else None
         if hit and is_submission_file(path, name):   # a paper in the submission set ("10 Appeal Decision ...") shows only that it was submitted
             cap = submitted_stage_index([st["stage"] for st in rules_])
             if hit["order"] > cap: hit = rules_[cap]
@@ -807,7 +807,7 @@ def run():
         seen_int.add(k)
         timeline.append({"job_ref": row["job_ref"], "date": row["date"], "event": {"in": "email in", "out": "email out", "draft": "draft"}[row["direction"]],
                          "stage_marked": "", "detail": ("UNSENT DRAFT: " if row["direction"] == "draft" else "") + row["subject"][:150],
-                         "who / party": row["role"] if row["direction"] != "draft" else ("needs Luke" if "Needs Luke" in (mm.get("categories") or []) else "draft"),
+                         "who / party": row["role"] if row["direction"] != "draft" else ("needs review" if "Needs Luke" in (mm.get("categories") or []) else "draft"),
                          "mailbox": row["mailbox"], "folder": row["folder"], "is_draft": row["is_draft"], "is_read": row["is_read"],
                          "message_id": row["message_id"], "matched_keywords": row["keywords"]})
     for jr in jobs: jobs[jr]["emails"] = []
@@ -838,19 +838,15 @@ def run():
     log(f"  {new_events} messages changed this run, {len(drafts)} drafts in total")
     save_partials()
 
-    SIGNALS = [(r"validat", "council", "validation"), (r"decision|approved|granted|refus", "council", "decision"),
-               (r"agreement offer|offer.*agreement|accept.*by", "RPA", "acceptance"), (r"information request|query", "RPA", "information request"),
-               (r"claim (received|paid)|payment", "RPA", "payment"), (r"heads of terms|\bhots?\b", None, "heads of terms"),
-               (r"licen[cs]e", None, "licence"), (r"memorandum of sale|sale agreed", None, "memorandum"), (r"exchange|completion", "solicitor", "solicitors"),
-               (r"start letter|appeal", "PINS", "appeal"), (r"terms|conditions of engagement|fee proposal", None, "fee proposal"),
-               (r"acknowledg|application (number|reference)", "council", "submit")]
-    def email_stage(svc, subj, text, party):
-        hit = None
-        for rx, pty, kw in SIGNALS:
-            if (pty is None or (party or "").startswith(pty)) and re.search(rx, subj + " " + (text or ""), re.I):
-                for st in RULES["rules"].get(svc or "", []):
-                    if kw in st["stage"].lower() and (hit is None or st["order"] > hit["order"]): hit = st
-        return hit
+    def email_stage(svc, event, subj, party):
+        """The furthest step an email proves: each step names the exact email (who to or from, subject) in rules.py."""
+        rules_ = RULES["rules"].get(svc or "", [])
+        i = RR.step_for(svc or "", "out" if event == "email out" else "in", re.sub(r"^UNSENT DRAFT: ", "", subj or ""), party)
+        return rules_[i] if i is not None and i < len(rules_) else None
+    def photo_stage(svc):
+        rules_ = RULES["rules"].get(svc or "", [])
+        i = RR.step_for(svc or "", "photo")
+        return rules_[i] if i is not None and i < len(rules_) else None
     # ---------------- 5. file events (rebuilt from the index every run) ----------------
     photo_days = collections.Counter()
     for jr, j in jobs.items():
@@ -860,7 +856,7 @@ def run():
             st = file_stage(j["service"], r["name"], r["path"])
             timeline.append(dict(job_ref=jr, date=r["modified"], event="file", stage_marked=st["stage"] if st else "", detail=r["name"], path=r["path"], **{"who / party": r["modified_by"] if r["modified_by"] != "System Account" else ""}))
     for (jr, d), c in photo_days.items():
-        st = file_stage(jobs[jr]["service"], "x.jpg")
+        st = photo_stage(jobs[jr]["service"])
         timeline.append(dict(job_ref=jr, date=d, event="photos", stage_marked=st["stage"] if st else "", detail=f"{c} photo(s)", **{"who / party": ""}))
 
     # ---------------- 6. write timeline, refs, progress ----------------
@@ -868,13 +864,20 @@ def run():
         a, b = j[1:].split("-"); return (int(a), int(b))
     timeline.sort(key=lambda t: (key(t["job_ref"]) if re.fullmatch(r"C\d+-\d+", t["job_ref"]) else (9999, 0), t["date"]))
     # stage marks are always recomputed from the current rules, so a rule change applies to history too
+    n_inv = collections.Counter()   # the job's nth invoice proves its nth fee account step
     for t in timeline:
         j = jobs.get(t["job_ref"])
         if not j: continue
-        if t["event"] in ("file", "photos"):
+        if t["event"] == "file":
             st = file_stage(j["service"], t["detail"], t.get("path", "")); t["stage_marked"] = st["stage"] if st else ""
-        elif t["event"].startswith("email"):
-            st = email_stage(j["service"], t["detail"], t.get("matched_keywords", ""), t["who / party"]); t["stage_marked"] = st["stage"] if st else ""
+        elif t["event"] == "photos":
+            st = photo_stage(j["service"]); t["stage_marked"] = st["stage"] if st else ""
+        elif t["event"] in ("email in", "email out"):
+            st = email_stage(j["service"], t["event"], t["detail"], t["who / party"]); t["stage_marked"] = st["stage"] if st else ""
+        elif t["event"] == "invoice":
+            rules_ = RULES["rules"].get(j["service"] or "", [])
+            i = RR.step_for(j["service"] or "", "invoice", nth=n_inv[t["job_ref"]]); n_inv[t["job_ref"]] += 1
+            t["stage_marked"] = rules_[i]["stage"] if i is not None and i < len(rules_) else ""
     with open(tl, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=["job_ref", "date", "event", "stage_marked", "detail", "who / party", "mailbox", "folder", "is_draft", "is_read", "message_id", "matched_keywords"], extrasaction="ignore")
         w.writeheader(); w.writerows(timeline)
@@ -893,6 +896,7 @@ def run():
             if t["stage_marked"]:
                 o = next((s["order"] for s in rules if s["stage"] == t["stage_marked"]), None)
                 if o is not None and (o not in reached or t["date"] < reached[o]): reached[o] = t["date"]
+        reached = {o: d for o, d in reached.items() if o in RR.gated(j["service"] or "", set(reached))}   # part-way invoices
         top = max(reached) if reached else None
         cur = rules[top] if top is not None and rules else None
         last = max((t["date"] for t in ev if t["event"] != "draft"), default=max((f["modified"] for f in j["files"]), default=""))

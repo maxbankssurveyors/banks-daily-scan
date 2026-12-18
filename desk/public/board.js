@@ -81,7 +81,7 @@ function demoStore() {
       const t = { id, kind: "priority", title: `Work on ${what}`, job_ref: ref, score: 0, effort_h: 1, due: j.Deadline || null, value: null,
         why: `Made today's priority by ${me}.`, about_task: [j["In plain English"], j["Next action"] && `Next action on the job card: ${j["Next action"]}`].filter(Boolean),
         you_need: [], client: { name: j.Client }, job: what, words: [], steps: [], done_looks_like: "", links: [], email: null,
-        ask: j.Surveyor || "Luke", person: me, detail: "", on_board: true, rank: 0, pinned: true, claimed_by: me, notes: [], done: null, snoozed_until: null };
+        ask: "Surveyor", person: me, detail: "", on_board: true, rank: 0, pinned: true, claimed_by: me, notes: [], done: null, snoozed_until: null };
       const k = `${key(b)}-priority`, kept = JSON.parse(localStorage.getItem(k) || "[]").filter((x) => x.id !== id);
       localStorage.setItem(k, JSON.stringify([...kept, t]));
       b.tasks = b.tasks.filter((x) => x.id !== id).concat(t); await this.act(t);
@@ -757,9 +757,9 @@ function fillSheet(t) {
     if (t.email.owner === state.me && href) { const a = el("a", null, "Open the email"); a.href = href; a.target = "_blank"; a.rel = "noopener"; mail.append(a); }
     else mail.append(el("p", null, `It is in ${t.email.owner}'s mailbox, so only ${t.email.owner} can open it.`));
   }
-  const ask = t.ask || "Luke";
+  const ask = t.ask || "Surveyor";
   $("#s-ask").textContent = ask === state.me ? "This is one of your jobs. If something is unclear, add a note so the team can help."
-    : `Ask ${ask}. Add a note here too, so the team can see the question and the answer.`;
+    : `Ask ${ask === "Surveyor" ? "the surveyor" : ask}. Add a note here too, so the team can see the question and the answer.`;
 
   // the action bar
   const dl = $("#s-done-line"); dl.hidden = !t.done;

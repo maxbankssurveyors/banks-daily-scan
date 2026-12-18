@@ -210,8 +210,8 @@ check("stuck chain: the chain's following step instead", [(x["task"], x["kind"],
 check("Chase signed terms skipped once Stages reached shows it", [x["task"] for x in nx("C911-1")] == ["Draw the site plan"])
 check("Chase signed terms kept when only the terms were sent", [x["task"] for x in nx("C912-1")] == ["Chase signed terms"])
 c913 = nx("C913-1")
-check("a fresh card leads: one task from its first line, (by) date; admin goes to Jessica", len(c913) == 1 and c913[0]["source"] == "card"
-      and c913[0]["id"] == "C913-1|admin|card" and c913[0]["person"] == "Jessica" and c913[0]["due"] == D(2026, 12, 8)
+check("a fresh card leads: one task from its first line, (by) date; admin is for Admin", len(c913) == 1 and c913[0]["source"] == "card"
+      and c913[0]["id"] == "C913-1|admin|card" and c913[0]["person"] == "Admin" and c913[0]["due"] == D(2026, 12, 8)
       and c913[0]["task"].startswith("Open the application") and len(c913[0]["task"]) <= T.TITLE_MAX
       and c913[0]["detail"].endswith("everything we sent") and "Due 8 Dec (our target)." in c913[0]["why"])
 check("a reply names the person and the council", [x["task"] for x in by3["C913-1"] if x["source"] == "court"]
@@ -232,14 +232,15 @@ check("a chase uses the card's name for who we wait on", [x["task"] for x in by3
       == ["Call and email Sam Sample (client): no reply in 42 days"])
 check("every title is short", all(len(x["task"]) <= T.TITLE_MAX for x in tasks3))
 
-# who does it (Maxwell, 7 Dec 2026): surveying work is Luke's or Josh's, admin work is Jessica's
+# who does it: a role, never a person (Maxwell, 18 Dec 2026): surveying work is the Surveyor's, admin work is Admin's
 roles = T.staff_roles()
 check("staff roles: Jessica admin, Luke and Josh surveying", roles.get("admin") == ["Jessica"] and roles.get("surveying") == ["Luke", "Josh"])
-check("admin work goes to Jessica, even when the card names Luke", T.who_does("bill", "", roles) == "Jessica"
-      and T.who_does("chase", "Luke", roles) == "Jessica" and T.who_does("check", "", roles) == "Jessica" and T.who_does("admin", "", roles) == "Jessica")
-check("surveying work goes to Luke or Josh; a card naming one of them keeps that one", T.who_does("respond", "", roles) == "Luke or Josh"
-      and T.who_does("build", "Josh", roles) == "Josh" and T.who_does("review", "Jessica", roles) == "Luke or Josh")
-check("every task carries who does it", all(x.get("person") in ("Jessica", "Luke or Josh", "Luke", "Josh") for x in tasks3))
+check("admin work is for Admin, even when the card names Luke", T.who_does("bill", "", roles) == "Admin"
+      and T.who_does("chase", "Luke", roles) == "Admin" and T.who_does("check", "", roles) == "Admin" and T.who_does("admin", "", roles) == "Admin")
+check("surveying work is for the Surveyor; a name the card gives is ignored", T.who_does("respond", "", roles) == "Surveyor"
+      and T.who_does("build", "Josh", roles) == "Surveyor" and T.who_does("review", "Jessica", roles) == "Surveyor"
+      and T.who_does("respond", "Luke", {}) == "Surveyor")
+check("every task carries a role, never a name", all(x.get("person") in ("Admin", "Surveyor") for x in tasks3))
 
 # the Chaser (Maxwell, 14 Dec 2026): it emails councils, the RPA and every other third party by itself; clients are
 # always phoned and emailed by a person. Once auto_chase is on, a third-party chase it is sending leaves the board.

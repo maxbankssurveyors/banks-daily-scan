@@ -11,10 +11,10 @@
 - check: You can say what they want in one sentence.
 
 ## Step: Find the answer in the job folder.
-- why: Every answer rests on a document we hold. A value, a planning chance or a legal point is Luke's or Josh's to give.
+- why: Every answer rests on a document we hold. A value, a planning chance or a legal point is the surveyor's to give.
 - click: Click "Job folder" under "Where things are". No button: SharePoint, site "Banks Chartered Surveyors", "Documents", "Banks Chartered surveyors", "Clients", the client's folder, then the folder starting with the job reference.
 - click: Open "00 Job card -" and the newest files that answer their questions.
-- check: Each question has a fact from a named file, or "ask Luke or Josh".
+- check: Each question has a fact from a named file, or "ask the surveyor".
 
 ## Step: Write the reply.
 - click: In their email, click "Reply" (not "Reply all").

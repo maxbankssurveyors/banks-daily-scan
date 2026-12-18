@@ -983,7 +983,7 @@ function priorityTask(id, ref, card, short, me) {
     id, kind: "priority", title: `Work on ${short}`.slice(0, 255), job_ref: ref, score: 0, effort_h: 1,
     due: isDay(deadline) ? deadline : null, value: null, why: `Made today's priority by ${me}.`,
     about_task: about, you_need: [], client: { name: str(card.Client).trim() }, job: short, words: [], steps: [],
-    done_looks_like: "", links, email: null, ask: str(card.Surveyor).trim() || "Luke", person: me, detail: "",
+    done_looks_like: "", links, email: null, ask: "Surveyor", person: me, detail: "",
     on_board: true,
   });
 }

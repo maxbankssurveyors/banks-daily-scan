@@ -250,14 +250,17 @@ def pick(tasks, existing, today, hours, max_cards=MAX_CARDS):
 # ---------------------------------------------------------------- who does each card (Maxwell, 7 Dec 2026)
 # "Luke or Josh can do the surveying work, Jessica is the admin work." "Split the hours fairly: Jessica only has
 # 7.5 hours in a day, don't give anyone more than that; spilled-over admin work can go to Josh or Luke."
+# A card names a role, never a person (Maxwell, 18 Dec 2026): the hours are shared out person by person, but the
+# card's person is the role of whoever's hours it uses, "Admin" or "Surveyor".
 ADMIN_KINDS = {"bill", "admin", "chase", "check"}
+ROLE_LABEL = {"admin": "Admin", "surveying": "Surveyor"}
 
 def assign(board, team, more=(), max_cards=MAX_CARDS):
-    """Gives each card one person from today's team, in rank order, never past that person's hours today.
-    Admin work goes to the admin staff first, then to whichever surveyor has the most hours left; surveying work to
-    the surveyor the card names, else the surveyor with the most hours left. A claimed card stays with its claimer.
-    A card that fits no one comes off; then `more` (the next tasks by score) fill any hours still free.
-    -> (board, hours left per person)."""
+    """Shares today's team's hours over the cards, in rank order, never past anyone's hours today.
+    Admin work uses the admin staff's hours first, then whichever surveyor has the most hours left; surveying work
+    uses the surveyor with the most hours left. A claimed card uses its claimer's hours. Each card's person is the
+    role of whoever's hours it used ("Admin" or "Surveyor"), never a name. A card that fits no one comes off; then
+    `more` (the next tasks by score) fill any hours still free. -> (board, hours left per person)."""
     left = {m["name"]: float(m["hours"]) for m in team}
     role = {m["name"]: str(m.get("role") or "").strip().lower() for m in team}
     admins = [n for n in left if role[n] == "admin"]
@@ -267,10 +270,9 @@ def assign(board, team, more=(), max_cards=MAX_CARDS):
         claimer = str(t.get("claimed_by") or "").strip().split(" ")[0]
         if claimer in left:
             left[claimer] -= e; return claimer
-        named = str(t.get("person") or "").strip()
         by_left = lambda names: sorted(names, key=lambda n: -left[n])
         if t["kind"] in ADMIN_KINDS: order = by_left(admins) + by_left(surveyors)
-        else: order = ([named] if named in surveyors else []) + by_left(surveyors)
+        else: order = by_left(surveyors)
         who = next((n for n in order if left[n] + 1e-6 >= e), None)
         if who: left[who] -= e
         return who
@@ -278,7 +280,7 @@ def assign(board, team, more=(), max_cards=MAX_CARDS):
     for t in list(board) + [m for m in more if m["id"] not in {b["id"] for b in board}]:
         if len(out) >= max_cards or max(left.values(), default=0) < 0.05: break
         who = give(t)
-        if who: out.append(dict(t, person=who))
+        if who: out.append(dict(t, person=ROLE_LABEL.get(role[who]) or ("Admin" if t["kind"] in ADMIN_KINDS else "Surveyor")))
     return out, left
 
 
@@ -294,7 +296,7 @@ def page_task(t, brief=None):
         "value": {"amount": round(v or 0), "estimated": bool(t.get("estimated")), "basis": t.get("fee_basis") or ""},
         "why": t["why"], "about_task": [], "you_need": [], "client": {"name": t.get("client") or ""},
         "job": t.get("service") or "", "words": [], "steps": [], "done_looks_like": "", "links": [],
-        "email": None, "ask": "Luke", "person": t.get("person") or "", "detail": t.get("detail") or "",
+        "email": None, "ask": "Surveyor", "person": t.get("person") or "", "detail": t.get("detail") or "",
     }
     if brief: out.update({k: v for k, v in brief.items() if k not in ("id", "kind", "job_ref", "score")})
     text = json.dumps(out, ensure_ascii=False, default=str)

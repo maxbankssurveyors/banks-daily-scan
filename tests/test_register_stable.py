@@ -29,15 +29,15 @@ def work_dir():
         f.write("job_ref\tservice\n")
     files = [("C901", "C901-1 Planning application", "notes.txt", iso(5)),     # Active, hard deadline 9 days late
              ("C902", "C902-1 Planning application", "notes.txt", iso(60)),    # Active, deadline long gone, stage never seen
-             ("C903", "C903-1 Planning application", "Receipt.pdf", iso(100)),  # submitted, no progress since: stall
-             ("C904", "C904-1 SFI application", "Application.pdf", iso(40))]    # submitted to the RPA: chase
+             ("C903", "C903-1 Planning application", "Planning Portal Receipt.pdf", iso(100)),  # submitted, no progress since: stall
+             ("C904", "C904-1 SFI application", "Application Summary.pdf", iso(40))]    # submitted to the RPA: chase
     with open(d / "files_index.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f); w.writerow(["ref", "job_ref", "path", "name", "modified", "modified_by"])
         for ref, folder, name, when in files: w.writerow([ref, "", f"Clients/{folder}/{name}", name, when, "Ann"])
     with open(d / "job_timeline.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f); w.writerow(["job_ref", "date", "event", "stage_marked", "detail", "who / party"])
-        w.writerow(["C901-1", iso(30), "email in", "", "New planning job", "client (A Farmer)"])
-        w.writerow(["C902-1", iso(300), "email in", "", "Planning enquiry", "client (B Farmer)"])
+        w.writerow(["C901-1", iso(30), "email in", "", "Signed terms - new planning job", "client (A Farmer)"])
+        w.writerow(["C902-1", iso(300), "email in", "", "Signed terms - planning enquiry", "client (B Farmer)"])
     return d
 
 def run_merge(d, today):

@@ -15,9 +15,9 @@
 - check: You can say in one sentence what we were asked to do.
 
 ## Step: Pick the service and pass it on.
-- click: Add a note on this card: "[job reference] looks like [service] because [one line]." Tell Maxwell or Luke.
+- click: Add a note on this card: "[job reference] looks like [service] because [one line]." Tell the surveyor.
 - click: If two fit, or none, say so. [check] Maxwell to confirm whether staff may type the service themselves.
 - check: Your note shows on this card.
 
 ## Done looks like
-A note names the service and why, and Maxwell or Luke knows. Tick "Done".
+A note names the service and why, and the surveyor knows. Tick "Done".

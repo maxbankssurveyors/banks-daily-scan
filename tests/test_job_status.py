@@ -14,6 +14,7 @@ R = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(R))
 import mail_layer as ML
 from register.rules import is_submission_file, submitted_stage_index
+from register import rules as RR
 
 def check(ok, name):
     print(("PASS " if ok else "FAIL ") + name)
@@ -26,10 +27,8 @@ PLAN = "Planning - Application / advice"
 
 # ---- 1 submission files
 def file_stage(svc, name, path=""):   # same logic as daily_scan.file_stage
-    nm = name.lower(); hit = None; rules_ = RULES.get(svc, [])
-    for st in rules_:
-        for p in st["files"]:
-            if p != "__photo__" and p in nm and (hit is None or st["order"] > hit["order"]): hit = st
+    rules_ = RULES.get(svc, []); i = RR.step_for(svc, "file", name)
+    hit = rules_[i] if i is not None else None
     if hit and is_submission_file(path, name):
         cap = submitted_stage_index([st["stage"] for st in rules_])
         if hit["order"] > cap: hit = rules_[cap]

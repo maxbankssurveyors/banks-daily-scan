@@ -8,7 +8,8 @@ Where tasks come from (the master spreadsheet is the truth):
 - The job's next task, from the first of these that has one (source in the task id):
   1. "staff": "Override: next action" on the Job cards tab;
   2. "card": the job card's "Next action (specific)", first line, when "Last deep check" is within 14 days
-     and Confidence is not low ("1. Luke: Do this. (by 8 Dec 2026)" -> task "Do this", person Luke, due 8 Dec);
+     and Confidence is not low ("1. Luke: Do this. (by 8 Dec 2026)" -> task "Do this", due 8 Dec; the task's person is
+     the role, Surveyor or Admin, never the name the card gives);
   3. "next": the Rules chain's "Next action": raise a fee account (bill), write or draw something (build), send or
      submit (admin), and so on. A step that only sets up the job ref or folder is skipped for a job already on the
      master with a ref, and "Chase signed terms" is skipped when "Stages reached" shows it or a later step:
@@ -36,6 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from shared import priority as P          # noqa: E402
 from register import fees as FEES         # noqa: E402
+from register import rules as RR          # noqa: E402  old step names -> today's (current_name)
 
 CFG = ROOT / "config"
 JOBREF = re.compile(r"\bC?\s?(\d{1,3})\s?-\s?(\d{1,3})\b", re.I)
@@ -154,7 +156,7 @@ def team_hours(today, cfg_dir=CFG):
 # ---------------------------------------------------------------- task kinds
 NEXT_KINDS = [
     ("none", r"^(wait|await|monitor|receive decision|nothing)"),
-    ("bill", r"raise fee account|raise (the )?invoice|send (the )?invoice"),
+    ("bill", r"\braise\b.*\bfee account\b|raise (the )?invoice|send (the )?invoice"),
     ("chase", r"^chase"),
     ("review", r"^(review|check)"),
     ("build", r"\b(write|draft|draw|prepare|complete|do the|progress the work|inspect|measure|mark items|issue the report|produce)\b"),
@@ -202,8 +204,8 @@ def staff_names(cfg_dir=CFG):
 
 
 # ---------------------------------------------------------------- who does it: by kind of work (Maxwell, 7 Dec 2026)
-# "Luke or Josh can do the surveying work, Jessica is the admin work." The role column of config/staff.csv says
-# who is which. Bills, admin, chases and checks are admin; replies, drafts, reviews and enquiries are surveying.
+# A task names a role, never a person (Maxwell, 18 Dec 2026): "Surveyor" for surveying work (replies, drafts, reviews,
+# enquiries), "Admin" for bills, admin, chases and checks. The role column of config/staff.csv says who holds which.
 ADMIN_KINDS = {"bill", "admin", "chase", "check"}
 
 def staff_roles(cfg_dir=CFG):
@@ -218,13 +220,10 @@ def staff_roles(cfg_dir=CFG):
         pass
     return out
 
-def who_does(kind, suggested, roles):
-    """The person (or "Luke or Josh") who should pick the task up. A name the card suggests is kept only when that
-    person does this kind of work; otherwise the role decides. Blank when the staff list has no roles."""
-    names = roles.get("admin" if kind in ADMIN_KINDS else "surveying") or []
-    first = str(suggested or "").strip().split(" ")[0].lower()
-    pick = next((n for n in names if n.lower() == first), None)
-    return pick or " or ".join(names)
+def who_does(kind, suggested=None, roles=None):
+    """The role that picks the task up: "Admin" for bills, admin, chases and checks, else "Surveyor". Never a
+    person's name: a name the card suggests is ignored, and so are `suggested` and `roles` (kept for callers)."""
+    return "Admin" if kind in ADMIN_KINDS else "Surveyor"
 
 
 # ---------------------------------------------------------------- who: the person or body on the other side
@@ -371,7 +370,7 @@ def card_fresh(job, today, days=CARD_FRESH_DAYS):
 
 # ---------------------------------------------------------------- the Rules chain
 SETUP_STEP = re.compile(r"\bissue (a |the )?c-?ref\b|\b(create|set up|make) (the |a )?job folder\b", re.I)
-SIGNED_TERMS = re.compile(r"\bchase (the )?signed terms\b", re.I)
+SIGNED_TERMS = re.compile(r"\bchase (the )?signed terms\b|\bwait for the client to sign the terms\b", re.I)
 
 def rules_chain(wb):
     """{(service, step lower): (task no., following step)} from the Rules tab."""
@@ -391,6 +390,10 @@ def chain_step(step, service, chain, done):
     (the job is on the master with a ref), and "Chase signed terms" once Stages reached (`done`) shows it or a later
     step. -> the step to do, or None if the chain has nothing after it."""
     seen = set()
+    # the master may still hold a step's old name: today's name, when the Rules tab has that and not the old one
+    fix = lambda x: x if (service, x.lower()) in chain else RR.current_name(x, service)
+    step = fix(step) if step else step
+    done = set(done) | {fix(d).lower() for d in done}
     while step and step.lower() not in seen:
         seen.add(step.lower())
         no = (chain.get((service, step.lower())) or (None,))[0]
@@ -429,7 +432,7 @@ def _d(d): return f"{d.day} {d:%b %Y}" if d else "an unknown date"
 
 def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
     """-> (tasks, fee estimates {job: (£, basis)}). Each task has id, job, client, task, kind, due, score,
-    cod, effort, why, source, person (the card's suggested person, or blank) and, when the title is cut, detail."""
+    cod, effort, why, source, person (the role: "Surveyor" or "Admin", never a name) and, when the title is cut, detail."""
     pol = policy or P.policy_from_rules(rule_policy_rows(wb))
     jobs, inv, tl, facts = rows(wb, "Jobs"), rows(wb, "Invoices"), rows(wb, "Timeline"), rows(wb, "Facts")
     starts = job_starts(tl)
@@ -476,6 +479,8 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
             t.update(kw)
             t.setdefault("value", unbilled)
             t["person"] = who_does(kind, t.get("person"), roles)
+            role = RR.ROLE_OF.get((service, text)) if source == "next" else None   # the Rules chain says whose step it is
+            if role in RR.STAFF_ROLES: t["person"] = role.capitalize()
             t["effort"] = float(t.get("effort") or pol["effort"].get(kind, 0.25))
             out.append(t)
             return t

@@ -216,13 +216,16 @@ _board = [_mk(1, "admin", 0.5), _mk(2, "chase", 0.5), _mk(3, "bill", 0.5), _mk(4
           _mk(5, "build", 4.0), _mk(6, "review", 0.5)]
 _out, _left = BL.assign(_board, _team)
 _who = {t["id"]: t["person"] for t in _out}
-_used = {n: sum(float(t["effort"]) for t in _out if t["person"] == n) for n in ("Jessica", "Luke", "Josh")}
-check("admin to Jessica until her hours are used, then to a surveyor", _who.get("A1") == "Jessica" and _who.get("A2") == "Jessica"
-      and _who.get("A3") in ("Josh", "Luke"))
-check("a card naming Luke goes to Luke", _who.get("A4") == "Luke")
+check("admin uses the admin hours until they run out, then a surveyor's (a role on each card, never a name)",
+      _who.get("A1") == "Admin" and _who.get("A2") == "Admin" and _who.get("A3") == "Surveyor" and abs(_left["Jessica"]) < 1e-9)
+check("a card naming Luke is for the Surveyor, not Luke", _who.get("A4") == "Surveyor")
+check("no card names a person", set(_who.values()) <= {"Admin", "Surveyor"})
 check("a card bigger than anyone's hours left comes off", "A5" not in _who)
-check("no one is given more than their hours", all(_used[m["name"]] <= m["hours"] + 1e-9 for m in _team))
-check("a claimed card stays with its claimer", BL.assign([_mk(9, "admin", 0.25, claimed_by="Josh")], _team)[0][0]["person"] == "Josh")
+check("no one is given more than their hours", all(_left[m["name"]] >= -1e-9 for m in _team)
+      and abs(sum(m["hours"] - _left[m["name"]] for m in _team) - sum(float(t["effort"]) for t in _out)) < 1e-9)
+_cl, _cleft = BL.assign([_mk(9, "admin", 0.25, claimed_by="Josh")], _team)
+check("a claimed card uses its claimer's hours; its person is the claimer's role", _cl[0]["person"] == "Surveyor"
+      and abs(_cleft["Josh"] - 0.75) < 1e-9 and _cl[0]["claimed_by"] == "Josh")
 _more = [_mk(20 + i, "chase", 0.25) for i in range(10)]
 _full, _ = BL.assign([], _team, _more)
 check("free hours fill from the next tasks", abs(sum(float(t["effort"]) for t in _full) - 2.5) < 1e-9)

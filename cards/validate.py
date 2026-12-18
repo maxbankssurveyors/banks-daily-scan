@@ -23,6 +23,7 @@ EVERYDAY = {"UK", "OK", "AM", "PM", "I", "A", "PDF", "VAT", "MR", "MRS", "MS", "
 INITIALS = re.compile(r"\b(?:[A-Z]\.?\s?){1,3}(?=[A-Z][a-z])")
 MAX_WORDS = 30
 STAFF = re.compile(r"\b(Luke|Jessica|Jess|Josh|Maxwell)\b")
+NO_RECORD = re.compile(r"(check|review|confirm|decide|consider|look into|look at|think about|monitor|keep an eye|wait)\b", re.I)
 
 def _num(s):
     try: return f"{float(s.replace(',', '')):.2f}"
@@ -101,6 +102,11 @@ def check(card, dg, glossary=None):
         said = " ".join([str(s_.get("action") or ""), str(s_.get("context") or ""), " ".join(str(h) for h in s_.get("how") or []), str(s_.get("done_when") or "")])
         m_ = STAFF.search(said)
         if m_: problems.append(f"wording: the next step names a member of staff ({m_.group(1)}): {said[max(0, m_.start() - 30):m_.end() + 30]}")
+        # a step names a role and leaves a record the daily scan can see (Maxwell, 18 Dec 2026)
+        if str(s_.get("who") or "").strip().lower() not in ("surveyor", "admin", "client"):
+            problems.append(f"wording: the next step's who is not a role (surveyor, admin or client): {s_.get('who')!r}")
+        if NO_RECORD.match(str(s_.get("action") or "").strip()):
+            problems.append(f"the next step leaves no record the scan can see: {str(s_.get('action'))[:80]!r}")
     rc = card.get("register_correction")
     if rc and not [c for c in (rc.get("cites") or []) if c in ids]: problems.append("register correction has no evidence cited")
     # accuracy: amounts, reference numbers, people
