@@ -344,6 +344,8 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
         def add(kind, text, source, subject, **kw):
             # the id is the job, the kind and what the task is about, never where it came from: a card, staff or chain
             # step that says the same thing keeps one id (and so its done, snooze and notes) when the source changes
+            if re.fullmatch(r"(court|chaser\d*|card|staff|next|deadline|service)", step_key("", "", subject).split("|")[2]):
+                subject = "x-" + str(subject)     # never an old-format source name: board_list.legacy_id reads those as old ids
             t = dict(base, kind=kind, task=text, source=source, id=step_key(jr, kind, subject))
             t.update(kw)
             t.setdefault("value", unbilled)
@@ -407,20 +409,20 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
             if nk == "chase": kw.setdefault("waited", waited); kw.setdefault("cadence", cadence_for(party or "client", cad))
             else: kw.setdefault("waited", waited if who == "us" else 0)
             kw.setdefault("party", party or "")
-            add(nk, short(nxt), src, nxt, **kw, **due_kw, **extra)
+            add(nk, short(nxt), src, "next-step", **kw, **due_kw, **extra)
         elif nk in ("build", "admin", "review", "chase", "check"):
             kw = {"waited": waited, "cadence": cadence_for("client", cad)} if nk == "chase" else {}
-            add(nk, short(nxt), src, nxt, **kw, **due_kw, **extra)
+            add(nk, short(nxt), src, "next-step", **kw, **due_kw, **extra)
         elif dl and not dl[3]:
-            add("admin", f"Check the job is on track for {dl[2]} ({_d(dl[0])})", "deadline", "deadline",
+            add("admin", f"Check the job is on track for {dl[2]} ({_d(dl[0])})", "deadline", "deadline-date",
                 due=dl[0], loss=dl[1], due_label=dl[2])
         if dl and dl[3]:
-            add("check", f"Confirm or update {dl[2]}: {_d(dl[0])} has passed", "deadline", "deadline", value=fee,
+            add("check", f"Confirm or update {dl[2]}: {_d(dl[0])} has passed", "deadline", "deadline-date", value=fee,
                 reason=f"The date passed {(today - dl[0]).days} days ago")
 
         # 3. no service: the fee estimate and the Rules chain need one
         if not service:
-            add("check", "Set the service for this job (Service column on Jobs)", "service", "service", value=fee,
+            add("check", "Set the service for this job (Service column on Jobs)", "service", "set-service", value=fee,
                 reason="The fee estimate and the next steps need it")
 
     # client value counts once: on the client's best reply-to-client task

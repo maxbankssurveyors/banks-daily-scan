@@ -211,7 +211,7 @@ check("Chase signed terms skipped once Stages reached shows it", [x["task"] for 
 check("Chase signed terms kept when only the terms were sent", [x["task"] for x in nx("C912-1")] == ["Chase signed terms"])
 c913 = nx("C913-1")
 check("a fresh card leads: one task from its first line, (by) date; admin is for Admin", len(c913) == 1 and c913[0]["source"] == "card"
-      and c913[0]["id"] == "C913-1|admin|open-the-application-on-the-council-s-we" and c913[0]["person"] == "Admin" and c913[0]["due"] == D(2026, 12, 8)
+      and c913[0]["id"] == "C913-1|admin|next-step" and c913[0]["person"] == "Admin" and c913[0]["due"] == D(2026, 12, 8)
       and c913[0]["task"].startswith("Open the application") and len(c913[0]["task"]) <= T.TITLE_MAX
       and c913[0]["detail"].endswith("everything we sent") and "Due 8 Dec (our target)." in c913[0]["why"])
 check("a reply names the person and the council", [x["task"] for x in by3["C913-1"] if x["source"] == "court"]
@@ -249,7 +249,7 @@ def one_job_tasks(card_fresh_ok, extra_jobs=(), invoices=()):
 via_card, via_next = one_job_tasks(True), one_job_tasks(False)
 check("id: the same job and step from the card, then from the chain, has one id",
       [(x["source"]) for x in via_card] == ["card"] and [(x["source"]) for x in via_next] == ["next"]
-      and via_card[0]["id"] == via_next[0]["id"] == "C922-1|build|draw-the-site-plan")
+      and via_card[0]["id"] == via_next[0]["id"] == "C922-1|build|next-step")
 two_bills = [["C923-1", "Test Bills", SV, 1000, "Active", None, 1, "Raise fee account", None, None, None, None, None, None, None, None]]
 bills_wb = openpyxl.Workbook(); bills_wb.remove(bills_wb.active)
 bills_wb.create_sheet("Jobs").append(JC3); [bills_wb["Jobs"].append(r) for r in two_bills]
@@ -261,6 +261,22 @@ id2 = [x["id"] for x in T.build_tasks(bills_wb, today2, x2)[0]]
 check("id: a fee check is keyed by its invoice number, so two invoices make two ids",
       id1 == ["C923-1|check|inv-9001"] and id2 == ["C923-1|check|inv-9002"])
 check("id: two chases of one job to different parties differ", T.step_key("C1-1", "chase", "the-council") != T.step_key("C1-1", "chase", "the-client"))
+
+# a reworded card keeps the id, so a done mark still holds (same kind = same step)
+def card_ids(text):
+    w = openpyxl.Workbook(); w.remove(w.active)
+    w.create_sheet("Jobs").append(JC3)
+    w["Jobs"].append(["C924-1", "Test Reword", SV, 1000, "Active", None, 1, "Draw the site plan", None, None, None, None, None,
+                      text, "medium", "2026-12-06"])
+    for n in ("Invoices", "Job cards", "Rules"): w.create_sheet(n)
+    return T.build_tasks(w, today2, [])[0]
+run1, run2 = card_ids("1. Ann: Phone the client about access"), card_ids("1. Ann: Ring the client about site access")
+check("id: a reworded card of the same kind keeps its id", len(run1) == len(run2) == 1 and run1[0]["task"] != run2[0]["task"]
+      and run1[0]["id"] == run2[0]["id"] == "C924-1|admin|next-step")
+from shared import board_list as BLX
+done_row = {run1[0]["id"]: {"Done": '{"by": "Bo", "at": "2026-12-07T09:00:00Z"}'}}
+check("id: a done mark from run 1 keeps the reworded task off the board in run 2", BLX.carry_over(run2, done_row, today2)[0] == [])
+check("id: no new id looks like an old-format one", not any(BLX.legacy_id(x["id"]) for x in tasks3 + tasks + run1 + via_card))
 
 # who does it: a role, never a person (Maxwell, 18 Dec 2026): surveying work is the Surveyor's, admin work is Admin's
 roles = T.staff_roles()

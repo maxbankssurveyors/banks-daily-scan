@@ -199,9 +199,10 @@ def _day(iso):
     except ValueError: return None
 
 
-# Task ids were once `job|kind|source` (source: court, chaser, chaser2, card, staff, next, deadline, service) and are
-# now `job|kind|subject`. A row saved under an old id still holds people's done, snooze, claim and notes.
-_OLD_SOURCE = re.compile(r"^(court|chaser\d*|card|staff|next|deadline|service|monday)$")
+# Task ids were once `job|kind|source`, with these sources (what tasks.py used to emit) and are now `job|kind|subject`.
+# No new subject may equal one of them (register/tasks.py guards that). A row saved under an old id still holds
+# people's done, snooze, claim and pin.
+_OLD_SOURCE = re.compile(r"^(court|chaser\d*|card|staff|next|deadline|service)$")
 
 
 def legacy_id(task_id):
@@ -210,23 +211,35 @@ def legacy_id(task_id):
     return "|".join(parts[:2]) if len(parts) == 3 and _OLD_SOURCE.match(parts[2]) else None
 
 
+def _has_state(f):
+    st = state_of(f)
+    return bool(st["done"] or st["snoozed_until"] or st["claimed_by"] or st["pinned"])
+
+
 def carry_over(tasks, existing, today):
     """Split today's open tasks by what people did on the board.
     -> (candidates, pinned, claimed, changes): candidates, pinned and claimed (claimed, not pinned) are the tasks
        that may go on today's board; changes = {TaskId: fields} to write back (done more than 7 days ago but still
        open, or a done mark that cannot be read).
     A task with no row of its own takes the state of one old-format row for the same job and kind, once (the first
-    such task); the change is written to that row."""
+    such task). That state is moved: written to the new id, and the old row cleared with a note, so it carries nothing
+    on the next run."""
     cands, pinned, claimed, changes = [], [], [], {}
     now_ids = {t["id"] for t in tasks}
-    old = {}                                       # "job|kind" -> old-format row ids not yet used
-    for tid in existing:
+    old = {}                                       # "job|kind" -> old-format rows with state, not yet moved
+    for tid, f in existing.items():
         pre = legacy_id(tid)
-        if pre and tid not in now_ids: old.setdefault(pre, []).append(tid)
+        if pre and tid not in now_ids and _has_state(f): old.setdefault(pre, []).append(tid)
     for t in tasks:
-        sid = t["id"]
-        if sid not in existing and old.get(f"{t['job']}|{t['kind']}"): sid = old[f"{t['job']}|{t['kind']}"].pop(0)
-        st = state_of(existing.get(sid, {}))
+        tid, src = t["id"], t["id"]
+        if tid not in existing and old.get(f"{t['job']}|{t['kind']}"):
+            src = old[f"{t['job']}|{t['kind']}"].pop(0)
+            f = existing[src]
+            changes[tid] = {k: f[k] for k in ("Done", "SnoozedUntil", "ClaimedBy", "Pinned", "Notes") if f.get(k) not in (None, "")}
+            moved = {"by": "Board", "at": now_iso(), "text": f"State moved to {tid}"}
+            changes[src] = {"Done": "", "SnoozedUntil": None, "ClaimedBy": None, "Pinned": False,
+                            "Notes": json.dumps(state_of(f)["notes"] + [moved], ensure_ascii=False)}
+        st = state_of(existing.get(src, {}))
         done = st["done"]
         if done:
             when = _day(done.get("at")) if isinstance(done, dict) else None
@@ -237,7 +250,7 @@ def carry_over(tasks, existing, today):
             else:
                 text = "Marked done, but the done mark could not be read and the master still shows it open: check."
             note = {"by": "Board", "at": now_iso(), "text": text}
-            changes[sid] = {"Done": "", "Notes": json.dumps(st["notes"] + [note], ensure_ascii=False)}
+            changes.setdefault(tid, {}).update({"Done": "", "Notes": json.dumps(st["notes"] + [note], ensure_ascii=False)})
         snooze = _day(st["snoozed_until"]) if st["snoozed_until"] else None
         if snooze and snooze > today: continue
         (pinned if st["pinned"] else claimed if st["claimed_by"] else cands).append(t)

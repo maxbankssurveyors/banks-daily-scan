@@ -261,5 +261,18 @@ check("legacy_id: old ids map to job|kind, new ids and other rows do not",
       BL.legacy_id("C900-1|chase|card") == "C900-1|chase" and BL.legacy_id("C900-1|chase|chaser2") == "C900-1|chase" and BL.legacy_id("C900-1|chase|the-council") is None
       and BL.legacy_id("_job|C900-1") is None)
 
+# --- migrate once: the old row's state moves to the new id, the old row is cleared, nothing leaks on
+oldrow = {"TaskId": "C900-1|chase|card", "Done": json.dumps({"by": "Bo", "at": "2027-01-11T09:00:00Z"}), "Pinned": False}
+ex_m = {"C900-1|chase|card": oldrow}
+c, p_, cl, ch = BL.carry_over([nt("C900-1|chase|the-council")], ex_m, TODAYD)
+check("migrate: the new id gets the done mark", "Done" in ch.get("C900-1|chase|the-council", {}))
+check("migrate: the old row is cleared with a note", ch["C900-1|chase|card"]["Done"] == "" and ch["C900-1|chase|card"]["SnoozedUntil"] is None
+      and "moved to" in ch["C900-1|chase|card"]["Notes"].lower() and ch["C900-1|chase|card"]["Pinned"] is False)
+after = {"C900-1|chase|card": dict(oldrow, **ch["C900-1|chase|card"]), "C900-1|chase|the-council": dict(oldrow, **ch["C900-1|chase|the-council"])}
+c, p_, cl, ch2 = BL.carry_over([nt("C900-1|chase|the-council"), nt("C900-1|chase|the-client")], after, TODAYD)
+check("migrate: next run the new id stays done and an unrelated task of the same kind is free", [t["id"] for t in c] == ["C900-1|chase|the-client"] and not ch2)
+check("legacy_id: new-format ids with fixed subjects are not old", all(BL.legacy_id(f"C9-1|{k}|{s_}") is None for k in ("admin", "check")
+      for s_ in ("deadline-date", "set-service", "next-step", "fee-account", "inv-9001", "chaser-council")))
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
