@@ -18,6 +18,7 @@ def _tab_edits():
     except Exception as e:
         print('Rules tab edits not read:', str(e)[:120], file=sys.stderr); return {}
 XERO = PAID.load(os.environ.get('XERO_COPY') or PAID.COPY)
+FEES_TYPED = PAID.human_fees(os.environ.get('REGISTER_LIVE_RULES'))   # human-typed "Fee / value £" on the live master: invoices must cover it
 TODAY = dt.date.today()
 REF = re.compile(r"\bC\s?(\d{1,3})(?:\s?-\s?(\d{1,3}))?", re.I)
 
@@ -186,7 +187,7 @@ for jref, p, svc, reached, events, files in out_rows:
     # "Appeal Decision" in a submission can match the last stage while the job is still live (C125-8, Dec 2026).
     # Even then it is Complete only once every invoice is fully paid in Xero; until then it says what the money
     # waits on: To invoice, Awaiting payment or Payment not confirmed (shared/paid.py; Maxwell, 8 Dec 2026).
-    pay_status, pay_action = (PAID.payment_state(jref, XERO, inv_old.get(jref, []))
+    pay_status, pay_action = (PAID.payment_state(jref, XERO, inv_old.get(jref, []), FEES_TYPED.get(jref), prog.get(jref, {}).get('status'))
                               if cur and cur is (rules_[-1] if rules_ else None) and (days == '' or days > 60) else ('', ''))
     status = (pay_status if pay_status else
               'Dormant (no activity 12 months+)' if days != '' and days > 365 else
