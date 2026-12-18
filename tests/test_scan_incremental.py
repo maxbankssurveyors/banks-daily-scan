@@ -126,4 +126,10 @@ check(ML.pack_json(dict(pack, d=dt.date(2026, 1, 2)), json.dumps(dict(pack, d="2
 f = res["fields"]
 check(f["C3-1"]["last_outbound"].startswith("2024-05-01") and f["C3-1"]["next_chase_due"] == "", "no chase date from a 2024 email")
 check(f["C1-1"]["next_chase_due"] == "2026-12-26", "a recent email to the council still sets a chase date (+21 days)")
+
+# 9 CC is written to the messages index
+cc_msgs = copy.deepcopy(messages); cc_msgs["m5"]["cc"] = ["pat@example.com", "sam@example.com"]
+cc_res = ML.process(cc_msgs, jobs, clients, config, TODAY)
+cc_rows = {r["message_id"]: r for r in cc_res["messages"]}
+check(cc_rows["m5"]["cc"] == "pat@example.com;sam@example.com" and cc_rows["m1"]["cc"] == "", "test_cc_written: CC addresses reach the messages index, blank when none")
 print("ALL PASS")

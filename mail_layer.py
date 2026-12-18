@@ -376,7 +376,7 @@ def process(messages, jobs, clients, config, today, prev_queue=None, run_changes
         refs = extract_refs(text + "\n" + " ".join(m.get("attachments") or []))
         dls = extract_deadlines(m.get("body") or "", dt.date.fromisoformat(recv) if recv else today)
         msg_rows.append(dict(message_id=mid, conversation_id=m.get("conversation_id", ""), mailbox=m.get("mailbox"), folder=m.get("folder"), date=recv,
-                             direction="draft" if m.get("is_draft") else ("out" if out else "in"), frm=m.get("frm"), to=";".join(m.get("to") or []),
+                             direction="draft" if m.get("is_draft") else ("out" if out else "in"), frm=m.get("frm"), to=";".join(m.get("to") or []), cc=";".join(m.get("cc") or []),
                              subject=(m.get("subject") or "")[:200], is_draft=m.get("is_draft"), is_read=m.get("is_read"), job_ref=j, client_ref=c,
                              link_rule=rule, link_confidence=conf, keywords=";".join(k[1] for k in kws), refs=";".join(v for _, v in refs), role=role_other))
         if conf == "low" or (not j and c):
