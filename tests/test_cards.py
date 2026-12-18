@@ -159,5 +159,58 @@ check("an index row with no cc column does not crash", srcx.job_emails("C900-1")
 fb2 = to_register.fallback_cells(dict(dgx, facts=dict(dgx["facts"], register_waiting_on="client", register_next_action="Chase", stage_auto="x", internal_deadline="")),
                                  dt.date(2026, 12, 3), "Basic card only")
 check("fallback cells carry Confidence 'fallback'", fb2["Confidence"] == "fallback")
+
+# 10. the digest reads document text and client-level Monday updates; Monday text is clipped once
+import collections
+def doc_src(status="Active"):
+    s = digest.Sources(Workbook())
+    for a in ("files", "msgs", "drafts", "notes", "deadlines", "refs", "contacts", "background", "invoices", "mupdates", "mextra", "mtasks",
+              "attachments", "docfacts", "docgrant", "mclient"):
+        setattr(s, a, collections.defaultdict(list))
+    s.client_emails = collections.defaultdict(set)
+    s.tracker, s.minstr, s.dupes, s.cards, s.progress, s.clients = [], {}, {}, {}, {}, {}
+    s._bodies, s._att_text, s._att_tried = {}, {}, set()
+    s.jobs = collections.defaultdict(list, {"C900-1": [{"Job ref": "C900-1", "Instruction name": "Top Barn", "Job status": status}]})
+    return s
+T = dt.date(2026, 12, 8)
+sd = doc_src()
+for i in range(7):
+    sd.docfacts["C900-1"].append(dict(client_ref="C900", job_ref="C900-1", kind="fee", value=f"{i}00", evidence="Fee agreed " + "x" * 900,
+                                      file=f"C900/C900-1/doc{i}.docx", modified=f"2026-12-0{i + 1}"))
+sd.docgrant["C900-1"].append(dict(client_ref="C900", job_ref="C900-1", file="C900/C900-1/agreement.pdf", modified="2026-12-07", agreement_no="AG900", sbi="", start=""))
+ev = digest.build(sd, "C900-1", T)["events"]
+docs = [e for e in ev if e["id"].startswith("DOC")]
+check("digest includes up to 5 DOC events, newest first", len(docs) == 5 and docs[-1]["date"] == "2026-12-07" and "AG900" in docs[-1]["text"])
+check("DOC text is clipped to 800 characters", all(len(e["text"].split(": ", 1)[1]) <= 800 for e in docs))
+check("no facts.csv rows: no DOC events, no crash", not [e for e in digest.build(doc_src(), "C900-1", T)["events"] if e["id"].startswith("DOC")])
+sd2 = doc_src()
+for i in range(60): sd2.mupdates["C900-1"].append(dict(date=f"2026-12-{i % 7 + 1:02d}", author="A", text=f"update {i}"))
+for i in range(3): sd2.docfacts["C900-1"].append(dict(kind="fee", value="1", evidence="", file=f"d{i}", modified="2026-12-07"))
+# DOC events share the 45 cap: 3 DOC rows dated before 50 newer updates are pushed out of the recent 45
+sd2 = doc_src()
+for i in range(50): sd2.mupdates["C900-1"].append(dict(date="2026-12-07", author="A", text=f"update {i}"))
+for i in range(3): sd2.docfacts["C900-1"].append(dict(kind="fee", value="1", evidence="", file=f"d{i}", modified="2026-12-01"))
+n2 = digest.build(sd2, "C900-1", T)
+check("DOC events count toward the 45 cap: older DOC pushed out", sum(1 for e in n2["events"] if e["id"].startswith("M")) >= 45
+      and n2["older_not_shown"].get("DOC", 0) + sum(1 for e in n2["events"] if e["id"].startswith("DOC")) == 3
+      and sum(1 for e in n2["events"] if e["id"].startswith("M")) + n2["older_not_shown"].get("M", 0) == 50)
+sd3 = doc_src()
+for i in range(50): sd3.mupdates["C900-1"].append(dict(date="2026-12-07", author="A", text=f"update {i}"))
+sd3.docfacts["C900-1"].append(dict(kind="fee", value="1", evidence="", file="d", modified=""))
+check("undated DOC row is trimmed like the oldest", not [e for e in digest.build(sd3, "C900-1", T)["events"] if e["id"].startswith("DOC")])
+se = doc_src(); se.docfacts["C900-1"].append(dict(kind="fee", value="1", evidence="e", file="email: Re plans", modified="2026-12-05"))
+se.docgrant["C900-1"].append(dict(file="attachment: a.pdf", modified="2026-12-05", agreement_no="AG1"))
+check("facts/grant rows from emails and attachments make no DOC event", not [e for e in digest.build(se, "C900-1", T)["events"] if e["id"].startswith("DOC")])
+
+sc = doc_src()
+for i in range(8): sc.mclient["C900"].append(dict(job_ref="", client_ref="C900", date=f"2026-12-0{i + 1}", author="Pat", text=f"client note {i}"))
+cl = [e for e in digest.build(sc, "C900-1", T)["events"] if "client-level" in e["text"]]
+check("client-level Monday update on an Active job: newest 6, marked", len(cl) == 6 and "client note 7" in cl[-1]["text"] and cl[-1]["id"].startswith("M"))
+sc2 = doc_src("Dormant"); sc2.mclient["C900"].append(dict(job_ref="", client_ref="C900", date="2026-12-01", author="Pat", text="x"))
+check("client-level update not added to a job that is not Active", not [e for e in digest.build(sc2, "C900-1", T)["events"] if "client-level" in e["text"]])
+
+sm = doc_src(); sm.mupdates["C900-1"].append(dict(date="2026-12-05", author="Pat", text="w " * 1000))
+mt = next(e for e in digest.build(sm, "C900-1", T)["events"] if e["id"].startswith("M"))["text"]
+check("Monday text clipped once, at 1,500 (not 500)", 1000 < len(mt.split(": ", 1)[1]) <= 1500)
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

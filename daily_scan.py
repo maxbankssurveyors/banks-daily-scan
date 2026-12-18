@@ -605,7 +605,7 @@ def run():
     mu_p = OUT / "monday_updates.csv"
     mon_up = list(csv.DictReader(open(mu_p, encoding="utf-8"))) if mu_p.exists() else []
     for u in mon_up:
-        if u["job_ref"] in jobs_ml: jobs_ml[u["job_ref"]].setdefault("monday_updates", []).append(dict(date=u["date"], author=u["author"], text=u["text"][:1500], reply_to=u["reply_to"]))
+        if u["job_ref"] in jobs_ml: jobs_ml[u["job_ref"]].setdefault("monday_updates", []).append(dict(date=u["date"], author=u["author"], text=u["text"], reply_to=u["reply_to"]))
     # ---- link, extract, flag (pass 1 to learn links, pass 2 with this run's changes queued) ----
     log(f"matching {len(store)} messages to {len(jobs_ml)} jobs (a few minutes; no progress lines during this step) ...")
     changes = collections.defaultdict(set)
