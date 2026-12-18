@@ -116,11 +116,23 @@ with open(os.path.join(tmp, "staff.csv"), "w", encoding="utf-8") as f: f.write("
 fic = validate.staff_names(tmp)
 check("staff names read from a staff file", fic == {"alex", "sam"})
 def with_action(a): return dict(copy.deepcopy(card), next_steps=[{"who": "surveyor", "action": a, "by": "", "cites": ["E1"]}])
-def wording(a): return [p for p in validate.check(with_action(a), dg, None, fic)[1] if "next step" in p and p.startswith("wording:")]
+def wording(a): return [p for p in validate.check(with_action(a), dg, None, fic)[1] if p.startswith(validate.REFUSED)]
 check("validate rejects a draft step", any("draft" in p for p in wording("Check the draft in Drafts")) and any("draft" in p for p in wording("Send the draft")))
-check("validate rejects a step led by a person's name", any("staff name" in p for p in wording("Alex to phone the council")))
+check("validate rejects a step led by a person's name", any("staff" in p for p in wording("Alex to phone the council")) and any("staff" in p for p in wording("Ask Alex to phone the council")))
+check("a name inside another word is not a staff name", not wording("Send the council the same plan"))
 check("validate accepts a clean step", not wording("Send the council an email about the wildlife report because they asked for it"))
 check("validate accepts a draft document step", not wording("Draft the wildlife report"))
+
+# a refused card: next step blanked, problem kept in Checks, hash blanked so the next run asks again
+bad_c, bad_p = validate.check(with_action("Check the draft in Drafts"), dg, None, fic)
+rc_ = to_register.ai_cells(dgx, bad_c, bad_p, [], dt.date(2026, 12, 18))
+check("refused card: next step blanked, Checks keeps the problem, hash blanked",
+      rc_["Next action"] == "" and rc_["Next steps (Context File)"] == "" and "next step refused" in rc_["Checks"] and rc_["Evidence hash"] == ""
+      and rc_["Job in short"] == bad_c.get("job_title") and rc_["Action owner"] == "")
+ok_c, ok_p = validate.check(with_action("Send the council an email about the wildlife report because they asked"), dg, None, fic)
+check("a clean card keeps its hash and step", to_register.ai_cells(dgx, ok_c, ok_p, [], dt.date(2026, 12, 18))["Evidence hash"] == "h")
+import run_cards
+check("a blank hash makes the job a candidate again next run", str(rc_["Evidence hash"]) != "h" and not run_cards.current_format(rc_))
 
 fb2 = to_register.fallback_cells(dict(dgx, facts=dict(dgx["facts"], register_waiting_on="client", register_next_action="Chase", stage_auto="x", internal_deadline="")),
                                  dt.date(2026, 12, 3), "Basic card only")

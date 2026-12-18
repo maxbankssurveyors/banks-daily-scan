@@ -25,6 +25,7 @@ EVERYDAY = {"UK", "OK", "AM", "PM", "I", "A", "PDF", "VAT", "MR", "MRS", "MS", "
 # company endings ("LTD"). The prompt asks for full names and "Ltd"; the check only stops these being flagged twice.
 INITIALS = re.compile(r"\b(?:[A-Z]\.?\s?){1,3}(?=[A-Z][a-z])")
 MAX_WORDS = 30
+REFUSED = "next step refused:"   # a problem with this start blanks the card's next step and has the card re-asked
 STAFF = re.compile(r"\b(Luke|Jessica|Jess|Josh|Maxwell)\b")
 NO_RECORD = re.compile(r"(check|review|confirm|decide|consider|look into|look at|think about|monitor|keep an eye|wait)\b", re.I)
 
@@ -114,13 +115,13 @@ def check(card, dg, glossary=None, staff=None):
         said = " ".join([str(s_.get("action") or ""), str(s_.get("context") or ""), " ".join(str(h) for h in s_.get("how") or []), str(s_.get("done_when") or "")])
         m_ = STAFF.search(said)
         if m_: problems.append(f"wording: the next step names a member of staff ({m_.group(1)}): {said[max(0, m_.start() - 30):m_.end() + 30]}")
-        else:
-            lead = re.match(r"\s*([A-Za-z]+)", str(s_.get("action") or ""))
-            if lead and lead.group(1).lower() in staff:
-                problems.append(f"wording: the next step starts with a staff name ({lead.group(1)}): {str(s_.get('action'))[:80]!r}")
+        # a step that names a member of staff (config/staff.csv first name, whole word, capitalised) or is about an unsent
+        # draft is refused: its next step is blanked, the card re-asked next run (see to_register.ai_cells, run_cards)
+        action = str(s_.get("action") or "")
+        hit = next((n for n in sorted(staff) if re.search(r"\b" + re.escape(n.capitalize()) + r"\b", action)), None)
+        if hit: problems.append(f"{REFUSED} it names a member of staff ({hit.capitalize()}): {action[:80]!r}")
         # an unsent-draft step is never a next step: it is "Send {who} an email about {what} because {why}"
-        if is_draft_task(str(s_.get("action") or "")):
-            problems.append(f"wording: the next step is about an unsent draft: {str(s_.get('action'))[:80]!r}")
+        if is_draft_task(action): problems.append(f"{REFUSED} it is about an unsent draft: {action[:80]!r}")
         # a step names a role and leaves a record the daily scan can see (Maxwell, 18 Dec 2026)
         if str(s_.get("who") or "").strip().lower() not in ("surveyor", "admin", "client"):
             problems.append(f"wording: the next step's who is not a role (surveyor, admin or client): {s_.get('who')!r}")

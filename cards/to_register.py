@@ -87,12 +87,13 @@ def ai_cells(dg, card, problems, glossary, today):
     steps = [f"{STEP_MARK.get(s.get('status'), 'Next')}: {s.get('step')}" + (f" ({s.get('date')})" if s.get("date") else "") for s in card.get("steps") or []]
     done = [f"{i.get('date')} – {i.get('text')}" if i.get("date") else str(i.get("text")) for i in card.get("done_so_far") or []]
     # a next step the scan could never see done is not set as a task: the job falls back to its Rules chain
-    unprovable = any(str(p).startswith("the next step leaves no record") for p in problems)
+    refused = any(str(p).startswith("next step refused:") for p in problems)   # a draft or named-person step: blank it, ask again next run
+    unprovable = refused or any(str(p).startswith("the next step leaves no record") for p in problems)
     nxt = [] if unprovable else [f"{n}. {s.get('who')}: {s.get('action')}" + (f" (by {s.get('by')})" if s.get("by") else "")
                                  for n, s in enumerate(card.get("next_steps") or [], 1)]
     # the Context File shows the one next step without a name: "action ¦ context ¦ by ¦ how (· between points) ¦ done when"
     nxt_file = [" ¦ ".join([str(s.get("action") or ""), str(s.get("context") or ""), str(s.get("by") or ""),
-                            " · ".join(str(h) for h in (s.get("how") or []) if h), str(s.get("done_when") or "")]) for s in (card.get("next_steps") or [])[:1]]
+                            " · ".join(str(h) for h in (s.get("how") or []) if h), str(s.get("done_when") or "")]) for s in (card.get("next_steps") or [])[:1]] if not refused else []
     first = (card.get("next_steps") or [{}])[0]
     kd = card.get("key_date") or {}
     key = (f"{kd.get('date')} – {kd.get('what')}" + (" (this date has passed)" if kd.get("passed") else "")) if kd.get("date") else ""
@@ -103,13 +104,13 @@ def ai_cells(dg, card, problems, glossary, today):
             "Next steps (Context File)": "\n".join(nxt_file),
             "Waiting on": f"{party} – {who}" if who else party, "Waiting on (why)": why.strip(), "Where it's at": card.get("status_now") or "",
             "Steps": "\n".join(steps), "What we've done so far": "\n".join(done), "Next action": "\n".join(nxt),
-            "Action owner": first.get("who") or "", "Do by": d(first.get("by_sort")), "Deadline note": key,
+            "Action owner": "" if refused else first.get("who") or "", "Do by": None if refused else d(first.get("by_sort")), "Deadline note": key,
             "Watch out": "\n".join(str(w) for w in card.get("watch_out") or []), "Register correction": rc.get("text") or "",
             "Context": card.get("context") or "", "Who's who": "\n".join(whos),
             "Terms explained": glossary_lookup(glossary, card.get("terms"), [reader_text(card)]),
             "Reference numbers": "\n".join(f"{r.get('what')}: {r.get('ref')}" for r in card.get("references") or [] if r.get("ref")),
             "Card timeline": "\n".join(tl),
-            "Checks": "\n".join(problems), "Confidence": card.get("confidence") or "", "Card updated": today, "Evidence hash": dg["hash"]}
+            "Checks": "\n".join(problems), "Confidence": card.get("confidence") or "", "Card updated": today, "Evidence hash": "" if refused else dg["hash"]}
 
 NOT_YET = "Full card not written yet – due in the next few days."
 

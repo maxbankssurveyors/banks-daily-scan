@@ -140,6 +140,9 @@ def cards_step(new_xlsx, live_xlsx, cfg, log, only_refs=None, force=False, today
             problems = [p for p in problems if not p.startswith("wording:")]
             if why_no_folder: problems.append(why_no_folder)
             cells = to_register.ai_cells(dg, card, problems, gl, today); changed.append(r); checks += bool(problems)
+            if any(p.startswith(validate.REFUSED) for p in problems):   # refused: no cached copy, so the next run asks the AI again
+                try: (cache / f"{r}-{dg['hash']}.json").unlink()
+                except OSError: pass
         elif r in restamp:   # same card, new-style hash; the fact cells still refresh from the digest
             cells = {"Evidence hash": dg["hash"]}
         elif r in dirty:
