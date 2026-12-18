@@ -12,11 +12,12 @@ spreadsheet to see if we're waiting on an email"):
   Job contacts    otherwise the address of that party on the job (latest seen); the name for "Dear Sam,"
   Chase log tab   chase number and spacing
   Do not chase    address, @domain or job ref
-Clients are never chased here.
+Clients are never chased by find(). The one exception is find_terms(): unsigned terms of business out for signature
+on BanksSign, chased to the signer whose turn it is only (Maxwell, 18 Dec 2026).
 """
 import re, datetime as dt
 from collections import defaultdict
-from config import role_rule
+from config import role_rule, TERMS_ROLE
 
 NEVER_ROLES = ("client", "client?", "internal", "other", "draft", "")
 NOREPLY = re.compile(r"no-?reply|do-?not-?reply|mailer-daemon|postmaster|notifications?@", re.I)
@@ -136,12 +137,89 @@ def find(master, cad, settings, mailboxes, today, own_domain="banks-surveyors.co
     return due, status, skipped
 
 
-def apply_caps(due, settings):
-    """One chase per job and party a day, at most N per recipient address, at most the daily cap. -> (send, held)"""
-    cap = int(settings.get("chase_daily_cap") or 25); per = int(settings.get("chase_per_recipient_per_day") or 3)
+TERMS_TITLE = re.compile(r"^\s*terms of business\b", re.I)
+
+def _jobs_for(jobs, ref):
+    """A BanksSign job box holds a job ref (C12-3) or, for client-level terms, a client ref (C12). -> master job refs."""
+    ref = (ref or "").strip()
+    if ref in jobs: return [ref]
+    if re.fullmatch(r"C\d+", ref, re.I): return sorted(r for r in jobs if r.split("-")[0].lower() == ref.lower())
+    return []
+
+def find_terms(master, agreements, settings, mailboxes, today, own_domain="banks-surveyors.co.uk", do_not_chase=(), holidays=(), extra_log=()):
+    """
+    Unsigned terms of business on BanksSign -> chases to the one signer whose turn it is.
+    agreements: BanksSign Envelopes as GET /api/agreements answers them (status, job_ref, title, notify, sender_email,
+    expires_at, signers [{position, name, email, status, emailed_at, turn, link}]).
+    A chase needs: title starting "Terms of business", envelope status "out" (completed / declined / voided stop it), link
+    not expired, BanksSign emailed the signer from a chasing mailbox (the chase replies in that thread), an Active job
+    on the master for the ref, not paused, not on Do not chase, and chase_terms_days working days since the signing
+    email or the last terms chase. The address is the pending signer's own, from the envelope, and nothing else.
+    -> (due, status, skipped) like find()
+    """
+    mailboxes = {m.lower() for m in mailboxes}
+    try: days = max(int(float(settings.get("chase_terms_days") or 2)), 1)
+    except ValueError: days = 2
+    jobs = master.get("jobs", {}) if master else {}
+    log = [r for r in list(master.get("log", []) if master else []) + list(extra_log) if r.get("mode") == "sent" and r.get("role") == TERMS_ROLE]
+    due, status, skipped = [], defaultdict(list), []
+    for env in agreements or []:
+        title = str(env.get("title") or "").strip()
+        if not TERMS_TITLE.match(title): continue                                   # only terms of business
+        ref = str(env.get("job_ref") or "").strip()
+        def skip(why): skipped.append((ref, f"terms ({title}): {why}"))
+        if str(env.get("status") or "") != "out": continue                          # signed, declined or withdrawn: never chased
+        exp = day(env.get("expires_at"))
+        if exp and exp < today: skip("signing link expired: send the terms again"); continue
+        signers = sorted(env.get("signers") or [], key=lambda x: int(x.get("position") or 0))
+        pending = next((x for x in signers if x.get("status") != "signed"), None)
+        if not pending or pending.get("status") != "waiting": skip("no signer waiting"); continue
+        if any(x.get("turn") for x in signers) and not pending.get("turn"): skip("signing order unclear"); continue
+        to = str(pending.get("email") or "").strip().lower()
+        if "@" not in to: skip("no email for the signer whose turn it is"); continue
+        if domain(to) == own_domain.lower() or NOREPLY.search(to): skip("the signer whose turn it is is not a client"); continue
+        refs = [r for r in _jobs_for(jobs, ref) if str(jobs[r].get("Job status") or "") == "Active"]
+        if not refs: skip("no Active job on the master for this ref"); continue
+        who = f"terms signer ({to})"
+        pause = next((str(jobs[r].get("Pause chasing") or "").strip() for r in refs if str(jobs[r].get("Pause chasing") or "").strip()), "")
+        if pause:
+            for r in refs: status[r].append(f"Paused: {who} not chased ({pause})")
+            skip("paused on the register"); continue
+        why = next((b for b in (blocked(do_not_chase, r, [to]) for r in [ref] + refs) if b), "")
+        if why: skip(why); continue
+        mailbox = str(env.get("sender_email") or "").strip().lower()
+        if mailbox not in mailboxes: skip(f"sent from {mailbox or 'no mailbox'}, not a chasing mailbox"); continue
+        emailed = day(pending.get("emailed_at"))
+        if str(env.get("notify") or "") != "email" or not emailed: skip("BanksSign never emailed the signer: no thread to chase in"); continue
+        chases = [r for r in log if r.get("job_ref") == ref and (r.get("to") or "").lower() == to and day(r.get("run_at")) and day(r.get("run_at")) >= emailed]
+        last = max([day(r.get("run_at")) for r in chases] + [emailed])
+        next_d = working_days_after(last, days, holidays)
+        n = len(chases) + 1
+        if today < next_d:
+            for r in refs: status[r].append(f"Terms unsigned: {who} chase {n} due {next_d.isoformat()}")
+            continue
+        name = str(pending.get("name") or "").strip()
+        first_name = name.split()[0] if name and "@" not in name and name.split()[0].isalpha() and name[:1].isupper() else ""
+        pr = 0.0
+        for r in refs:
+            try: pr = max(pr, float(jobs[r].get("Priority score") or 0))
+            except (TypeError, ValueError): pass
+        due.append(dict(kind="terms", job_ref=ref, status_refs=refs, mailbox=mailbox, chased_message_id="", to=to, role=TERMS_ROLE,
+                        chase_no=n, max_chases=0, first_unanswered=emailed.isoformat(), subject=f"Please sign: {title}", title=title,
+                        link=str(pending.get("link") or ""), envelope_id=str(env.get("id") or ""), first_name=first_name, priority=pr,
+                        phone_by=working_days_after(today, 5, holidays).isoformat(), who=who))
+    due.sort(key=lambda d: (-d["priority"], d["first_unanswered"]))
+    return due, status, skipped
+
+
+def apply_caps(due, settings, cap=None):
+    """One chase per job and party a day, at most N per recipient address, at most the run cap. -> (send, held)
+    cap: most chases this run (config.run_cap(); 0 = no limit); None = the chase_daily_cap setting."""
+    if cap is None: cap = int(settings.get("chase_daily_cap") or 5)
+    per = int(settings.get("chase_per_recipient_per_day") or 3)
     send, held, per_addr, seen = [], [], defaultdict(int), set()
     for d in due:
         k = (d["job_ref"], base(d["role"]))
-        if k in seen or per_addr[d["to"]] >= per or len(send) >= cap: held.append(d); continue
+        if k in seen or per_addr[d["to"]] >= per or (cap and len(send) >= cap): held.append(d); continue
         seen.add(k); per_addr[d["to"]] += 1; send.append(d)
     return send, held

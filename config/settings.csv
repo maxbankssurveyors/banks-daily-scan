@@ -8,3 +8,5 @@ chase_per_recipient_per_day,3
 chase_send_hour,9
 chase_lookback_days,120
 chase_start_date,2027-01-01
+chase_terms,off
+chase_terms_days,2
