@@ -18,6 +18,8 @@ def check(name, cond, detail=""):
 
 KITS = ROOT / "agents" / "kits"
 TPL = ROOT / "config" / "report_packs"
+if not KITS.is_dir():   # the kits live in a private repo
+    print("SKIP agents/kits not here (kept in the private repo)"); sys.exit(0)
 _norm = lambda s: re.sub(r"[^a-z0-9]+", " ", re.sub(r"\*\*|`", "", s.lower())).strip()
 
 

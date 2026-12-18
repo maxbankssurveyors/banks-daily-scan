@@ -144,6 +144,29 @@ T.XERO_COPY.unlink()
 check("no Xero and no copy: master only", T.xero_rows(settings_path=tmp / "none.env", log=log.append, fetch=lambda cfg: None) == [])
 check("an export given on the command line wins", len(T.xero_rows(tmp / "copy.csv", fetch=boom)) == 101)
 
+# --- token age: Xero drops a refresh token after 60 days unused, so a token not renewed for 45 days is flagged
+ta = tmp / "age" / "xero_token.json"
+now = dt.datetime(2026, 12, 18, 6, 0, tzinfo=dt.timezone.utc)
+check("no saved token: its age is reported as not known", X.token_age(ta, now)[0] is None and "not recorded" in X.token_age_warning(ta, now))
+ta.parent.mkdir(parents=True, exist_ok=True)
+ta.write_text(json.dumps({"refresh_token": "r", "tenant_id": "T"}))
+check("saved token with no date: age not known, said so", "not known" in X.token_age_warning(ta, now))
+ta.write_text(json.dumps({"refresh_token": "r", "saved": (now - dt.timedelta(days=10)).isoformat()}))
+check("renewed 10 days ago: no warning", X.token_age_warning(ta, now) == "" and int(X.token_age(ta, now)[0]) == 10)
+ta.write_text(json.dumps({"refresh_token": "r", "saved": (now - dt.timedelta(days=50)).isoformat()}))
+w = X.token_age_warning(ta, now)
+check("renewed 50 days ago: a warning naming the age and the fix", w.startswith("WARNING") and "50 days" in w and "signin" in w)
+
+# --- failure alert helper (shared/alert.py): names failed steps, warns without a webhook, never raises
+from shared import alert as A
+steps = json.dumps({"early": {"outcome": "success"}, "daily": {"outcome": "failure"}, "board": {"outcome": "skipped"}})
+txt = A.failure_text("Daily", "https://github.com/x/y/actions/runs/1", steps)
+check("alert text names the workflow, the failed step and the run link", "'Daily'" in txt and "daily" in txt and "board" not in txt and "runs/1" in txt)
+check("webhook read from the SETTINGS_ENV text", A.webhook_url({"SETTINGS_ENV": "A=1\nTEAMS_WEBHOOK_URL=https://hook\n"}, tmp / "none.env") == "https://hook")
+check("no webhook: not sent, no error", A.send("x", url="") is False)
+posted = []
+check("webhook set: posted once through runlog's poster", A.send("x", url="https://hook", post=lambda u, **k: posted.append(u)) and posted == ["https://hook"])
+
 shutil.rmtree(tmp, ignore_errors=True)
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

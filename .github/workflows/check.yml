@@ -1,10 +1,10 @@
 name: Checks
 
-# Runs on every change outside main (and on pull requests): no data, no network, no secrets.
-# Every Python file must compile and every self-test must pass before a change is merged into the daily run.
+# Runs on every push (main included) and on pull requests: no data, no network, no secrets.
+# Every Python file must compile and every tests/test_*.py must pass (or print SKIP when a file kept outside this
+# repository is missing: agents/kits, register/data/sla.tsv) before a change reaches the daily run.
 on:
   push:
-    branches-ignore: [main]
   pull_request:
   workflow_dispatch:
 
@@ -19,7 +19,7 @@ jobs:
     defaults:
       run:
         shell: python3 ci_quiet.py {0}
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -33,26 +33,13 @@ jobs:
       - name: Every Python file compiles
         run: python -m compileall -q daily_scan.py mail_layer.py readers.py state_sync.py register cards shared setup tests
 
-      - name: Self-tests
+      # Every test file, not a hand-kept list: each runs on its own, all failures are named, and the step fails
+      # if any test fails.
+      - name: Self-tests (every tests/test_*.py)
         run: |
-          python tests/test_cards.py
-          python tests/test_run_report.py
-          python tests/test_fixes.py
-          python tests/test_evidence_upload.py
-          python tests/test_invoices.py
-          python tests/test_agents_foundation.py
-          python tests/test_priority.py
-          python tests/test_next_step.py
-          python tests/test_next_step_columns.py
-          python tests/test_next_step_consistency.py
-          python tests/test_rules_sync.py
-          python tests/test_fees.py
-          python tests/test_xero.py
-          python tests/test_link_overrides.py
-          python tests/test_board_list.py
-          python tests/test_briefs.py
-          python tests/test_board_timeline.py
-          python tests/test_missed.py
-          python tests/test_job_status.py
-          python tests/test_scan_incremental.py
-          python tests/test_cards_incremental.py
+          failed=""
+          for t in tests/test_*.py; do
+            if python "$t"; then echo "ok   $t"; else echo "FAIL $t"; failed="$failed $t"; fi
+          done
+          if [ -n "$failed" ]; then echo "Failed tests:$failed"; exit 1; fi
+          echo "All tests passed"

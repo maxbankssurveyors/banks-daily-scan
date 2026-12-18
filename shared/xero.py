@@ -104,6 +104,29 @@ def save_token(tok, tenant, path=TOKEN_FILE):
                                       "saved": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}), encoding="utf-8")
 
 
+TOKEN_WARN_DAYS = 45   # Xero refresh tokens lapse after 60 days unused: warn with two weeks to spare
+
+def token_age(path=TOKEN_FILE, now=None):
+    """-> (days since the saved refresh token was last renewed, or None, and why it is not known)."""
+    if not Path(path).exists(): return None, "no saved Xero token yet (the first run uses the one in XERO_ENV, whose date is not recorded)"
+    saved = load_token(path).get("saved")
+    if not saved: return None, "the saved Xero token has no date, so its age is not known"
+    try: when = dt.datetime.fromisoformat(saved)
+    except ValueError: return None, f"the saved Xero token's date ({saved[:40]}) cannot be read, so its age is not known"
+    if when.tzinfo is None: when = when.replace(tzinfo=dt.timezone.utc)
+    now = now or dt.datetime.now(dt.timezone.utc)
+    return (now - when).total_seconds() / 86400, ""
+
+def token_age_warning(path=TOKEN_FILE, now=None, warn_days=TOKEN_WARN_DAYS):
+    """-> a warning line when the saved token was last renewed more than warn_days ago (or its age is unknown), else ""."""
+    days, why = token_age(path, now)
+    if days is None: return f"Xero token age: {why}"
+    if days > warn_days:
+        return (f"WARNING: the Xero refresh token was last renewed {int(days)} days ago; Xero drops it after 60 days unused. "
+                "If this run cannot renew it, run `python -m shared.xero signin` and replace the XERO_ENV secret")
+    return ""
+
+
 # ---------------------------------------------------------------- invoices
 def _date(inv):
     s = inv.get("DateString") or ""
@@ -243,7 +266,14 @@ def main(argv):
               "the one on GitHub.\n")
         print("\n".join(lines))
     elif cmd == "fetch":
-        rows = fetch(settings(ROOT / "settings.env"))
+        cfg = settings(ROOT / "settings.env")
+        warn = token_age_warning() if cfg.get("XERO_CLIENT_ID") else ""
+        if warn:
+            print(warn)   # the step's log (output/ci_logs, saved with the state)
+            if warn.startswith("WARNING"):
+                from .alert import send
+                send("Banks: " + warn, url=cfg.get("TEAMS_WEBHOOK_URL") or None)
+        rows = fetch(cfg)
         if rows is None: print("Xero: not set up (no XERO_CLIENT_ID and refresh token); skipped"); return 0
         save_csv(rows, COPY)
         print(f"Xero: {len(rows)} invoices read (read only), saved to output/xero_invoices.csv (time read in output/xero_fetched.txt)")

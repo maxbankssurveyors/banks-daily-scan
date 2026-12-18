@@ -64,7 +64,7 @@ const SECURITY = {
   "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
     + "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 };
-const NOT_SET_UP = "The board is not set up yet. Ask Maxwell.";
+const NOT_SET_UP = "The board is not set up yet. Ask the system admin.";
 const NO_SHAREPOINT = "The board could not reach SharePoint. Try again in a minute.";
 const STAFF_ONLY = "This board is for Banks staff only.";
 
@@ -684,7 +684,7 @@ async function savePack(request, env, me, rawId) {
 const PHOTO_PATH = /^\/api\/reports\/([^/]+)\/photos(?:\/([^/]+?)(\/thumb)?)?$/;
 const PHOTO_REF = /^[a-f0-9]{32}$/;
 const PHOTO_MAX = 2 * 1024 * 1024, THUMB_MAX = 64 * 1024;
-const NO_PHOTOS = "Saving photos is not set up yet. Ask Maxwell.";
+const NO_PHOTOS = "Saving photos is not set up yet. Ask the system admin.";
 const isJpeg = (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
 function packId(rawId) {
   let id;
@@ -734,7 +734,7 @@ async function packPhoto(request, env, me, rawId, ref, thumb) {
 // who "client" (or listing the client_form source) and no judgement that is not yet ticked (or not applicable), each with its current answer as a
 // starting value. mac = base64url(HMAC-SHA256(LINK_KEY, "form/{id}")) cut to 32 characters, as signing links.
 // Nothing is emailed: staff copy the link and send it themselves. Without DB or LINK_KEY this answers 503.
-const NO_FORMS = "The client form is not set up yet. Ask Maxwell.";
+const NO_FORMS = "The client form is not set up yet. Ask the system admin.";
 const FORM_QS = 60, FORM_Q = 500, FORM_HINT = 300, FORM_START = 2000;
 const FROM_FORM = "client form";
 const clip = (v, n) => str(v).slice(0, n);
@@ -1121,7 +1121,7 @@ function restoreFields(body, env) {
 // page builds the signed copy in the browser. Who did it always comes from the sign-in.
 // Without DB, FILES or LINK_KEY these addresses answer 503 and the rest of the board carries on.
 const SIGN_SITE = "https://sign.banks-surveyors.co.uk";   // env.SIGN_ORIGIN overrides it (tests)
-const NO_SIGNING = "E-signing is not set up yet. Ask Maxwell.";
+const NO_SIGNING = "E-signing is not set up yet. Ask the system admin.";
 const NO_AGREEMENT = "There is no agreement at that address.";
 const MAX_PDF = 10 * 1024 * 1024;
 const MAX_UPLOAD = 11 * 1024 * 1024;   // the PDF plus the rest of the form
@@ -1242,7 +1242,7 @@ async function agreementPdf(env, id) {
   const pdf = await env.FILES.get(`pdf:${id}`, "arrayBuffer");
   if (!pdf) {
     console.error(`desk worker: agreement ${id} has no PDF in FILES`);
-    throw new HttpError(503, "The agreement's PDF could not be found just now. Try again in a minute, or ask Maxwell.");
+    throw new HttpError(503, "The agreement's PDF could not be found just now. Try again in a minute, or ask the system admin.");
   }
   // A plain ASCII name only, so nothing in the uploaded name can break the header.
   const base = String(row.file_name || "").replace(/\.pdf$/i, "").replace(/[^A-Za-z0-9 ._-]+/g, "_")
@@ -1380,7 +1380,7 @@ async function emailAgain(request, env, id, position) {
 // refresh token is kept in D1 mail_tokens, AES-GCM encrypted under MAIL_KEY: "{base64url iv}.{base64url ct}".
 // Tokens are never logged and never sent to the page.
 const MAX_ATTACH = 2 * 1024 * 1024;    // bigger PDFs go by link only (Graph's 4 MB message limit, the free plan's CPU)
-const NO_MAIL = "Email is not set up yet. Ask Maxwell.";
+const NO_MAIL = "Email is not set up yet. Ask the system admin.";
 const mailReady = (env) => !!env.DB && String(env.MAIL_KEY || "").length >= 32;
 const grantsMail = (scope) => String(scope || "").split(/\s+/).some((s) => /(^|\/)Mail\.Send$/i.test(s));
 const grantsFiles = (scope) => String(scope || "").split(/\s+/).some((s) => /(^|\/)Files\.ReadWrite\.All$/i.test(s));
@@ -1593,7 +1593,7 @@ async function emailSigner(env, id, position) {
 // is on saved_at / saved_url / save_error / save_tried_at and in the audit trail (saved / save_failed).
 const MAX_SIGNED = 12 * 1024 * 1024;
 const SIMPLE_UPLOAD = 4 * 1024 * 1024;  // Graph's limit for one PUT .../content; bigger goes by an upload session
-const NO_FILES = "Saving to SharePoint is not set up yet. Ask Maxwell.";
+const NO_FILES = "Saving to SharePoint is not set up yet. Ask the system admin.";
 const JOB_REF = /^C\d{1,5}-\d{1,4}$/;
 const CLIENT_REF = /^C\d{1,5}$/;   // a client-level agreement (terms of business): saved in the client's own folder
 class SaveError extends Error {}
