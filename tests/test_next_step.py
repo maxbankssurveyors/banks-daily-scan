@@ -44,9 +44,11 @@ check("card_fresh reads the card row when the job has no value",
 
 for t in ("Send the draft", "Check the draft in Drafts", "Finish the drafted reply", "Review draft email"):
     check(f"is_draft_task: {t}", N.is_draft_task(t))
+check("draft email/reply stay draft tasks", N.is_draft_task("Check the draft email to the council") and N.is_draft_task("Send the draft reply"))
 check("a real email step is not a draft task", not N.is_draft_task("Send Jane Example an email about access because the council asked"))
 for t in ("Draft the reply to the council", "Draft the planning statement and email the client",
-          "Send Jane an email about the draft lease because the message bounced"):
+          "Send Jane an email about the draft lease because the message bounced",
+          "Send the draft lease to the client", "Check the draft report"):
     check(f"not a draft task: {t}", not N.is_draft_task(t))
 check("a Draft... step is a real task", go(job(**{"Next action (specific)": "1. Draft the reply to the council"}))
       ["text"] == "Draft the reply to the council" and go(job(**{"Next action (specific)": "1. Draft the reply to the council"}))["source"] == "card")

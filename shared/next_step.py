@@ -77,10 +77,11 @@ DRAFT_TASK = re.compile(
     r"(?:\s+(?:about|on|re|regarding|asking (?:for|about))\s+(?P<what>.+?))?(?:,?\s+because\s+(?P<why>.+))?$", re.I)
 
 # Wider net than DRAFT_TASK, used only to reject steps that handle an EXISTING unsent draft, which no one but its
-# owner can do: a handling verb then "draft", or any mention of the Drafts folder. Never a step that starts "Draft ...".
+# owner can do: a handling verb then "draft" alone or "draft email/reply/response/message" (a draft document such as a
+# lease or report is a real task), or any mention of the Drafts folder. Never a step that starts "Draft ...".
 DRAFT_WORDING = re.compile(
     r"^(?:send|check|review|finish(?:\s+off)?|complete|approve|look over|tidy up|finali[sz]e|sign off)\s+"
-    r"(?:(?:the|your|a|an|\S+['’]s)\s+)?(?:unsent\s+)?draft(?:ed)?\b|"
+    r"(?:(?:the|your|a|an|\S+['’]s)\s+)?(?:unsent\s+)?draft(?:ed)?(?=\s*$|\s+(?:email|e-mail|reply|response|message|in|from)\b)|"
     r"\bdrafts\s+folder\b|\bin\s+(?:(?:the|\S+['’]s)\s+)?drafts\b", re.I)
 
 def is_draft_task(text):
