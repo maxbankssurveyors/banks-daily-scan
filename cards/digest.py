@@ -17,6 +17,10 @@ a few thousand characters per job instead of the raw evidence packs.
 """
 import csv, json, re, hashlib, collections, datetime as dt
 from common import OUT, JOBREF, rows, norm_ref, d, uk, mailbox_chip, CARD_FILE_RE
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # shared/ lives at the repo root
+from shared import status as ST   # noqa: E402  the one Job status vocabulary
 
 STRONG = ("1 job ref", "2 external ref")
 NOISE = re.compile(r"no-?reply|noreply|donotreply|do-not-reply|notification|newsletter|mailer|marketing|receipt|orders?@|news@|"
@@ -24,7 +28,6 @@ NOISE = re.compile(r"no-?reply|noreply|donotreply|do-not-reply|notification|news
 CUT = re.compile(r"^\s*(>|From:|Sent:|On .{5,80} wrote:|-{2,}\s*Original Message|_{5,}|Sent from my|Get Outlook for|"
                  r"Kind regards|Best regards|Many thanks,?$|Regards,?$|Thanks,?$|Thank you,?$|Luke Banks|Jessica Boulton)", re.I | re.M)
 PHOTO = re.compile(r"\.(jpe?g|png|heic|gif|bmp|tiff?|mov|mp4)$", re.I)
-LIVE_STAGES = {"Live", "Quote", "Waiting", "To invoice"}
 # Part of every job's evidence hash: raising it makes every card count as changed, so all cards are rewritten in the
 # new format (2 = newcomer layout, 3 Dec 2026; 3 = Context File: client story, next steps with context, a timeline of
 # every point of contact, 9 Dec 2026) through the normal daily limit.
@@ -54,7 +57,8 @@ def body_text(body, n):
     return clip(body, n)
 
 JOB_DIR = re.compile(r"^(C\d{1,3}) ?- ?(\d{1,3})\b", re.I)   # a job's own folder: "C22-1 - Wind farm", "C22 - 1 Grant"
-CARD_STATUSES = ("Active", "To invoice", "Awaiting payment", "Payment not confirmed")
+# Which jobs get a card, not which are live (live = Active only, shared/status.py): owed-money jobs get one too.
+CARD_STATUSES = (ST.ACTIVE, *ST.PAYMENT_STATUSES)
 
 def by_job(rs, key="job_ref"):
     g = collections.defaultdict(list)
@@ -217,8 +221,8 @@ class Sources:
         (the master is the source of truth for what is live, not monday's Stage: Maxwell, 3 Dec 2026), plus every job
         with its own folder in SharePoint, whatever its status (Maxwell, 10 Dec 2026). A file is only rewritten when the
         job's evidence changes, so a dormant job costs one AI call and then comes from the cache."""
-        live = {ref for ref, rs in self.jobs.items() if ref and any(str(x.get("Job status") or "") in CARD_STATUSES for x in rs)}
-        return sorted(live | self.folder_refs)
+        carded = {ref for ref, rs in self.jobs.items() if ref and any(ST.job_status(x) in CARD_STATUSES for x in rs)}
+        return sorted(carded | self.folder_refs)
 
     def priority(self, ref):
         try: return float(self.jobs[ref][0].get("Priority score") or 0)
@@ -367,7 +371,7 @@ def build(src, ref, today):
         add("I", r.get("date"), "FILE", f"Invoice {r.get('invoice_no')} £{r.get('total_gbp') or r.get('total') or ''} to {r.get('billed_to')}")
     for r in src.mupdates.get(ref, []):
         add("M", r.get("date"), "MONDAY", f"{r.get('author')}: {clip(r.get('text'), MONDAY_CHARS)}")
-    if any(str(x.get("Job status") or "") == "Active" for x in all_rows):
+    if any(ST.is_live(x) for x in all_rows):
         for r in sorted(getattr(src, "mclient", {}).get(cref, []), key=lambda r: r.get("date") or "")[-CLIENT_UPDATES:]:
             add("M", r.get("date"), "MONDAY", f"client-level update (not tied to one job) {r.get('author')}: {clip(r.get('text'), MONDAY_CHARS)}")
     docs = collections.OrderedDict()   # file -> (date, [what the scan read from it])

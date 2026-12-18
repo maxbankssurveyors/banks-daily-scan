@@ -36,5 +36,5 @@ check(P.payment_state("C1-1", x, [("0137", "02/10/2023")])[0] == "Payment not co
 check(P.payment_state("C1-1", x, [("INV-1", "2026-06-01")])[0] == "Complete", "a fee account that is the same Xero invoice is covered")
 check(P.load(d / "missing.csv") == {} and P.payment_state("C1-1", {})[0] == "To invoice", "no Xero copy: nothing is Complete")
 for s in P.PAYMENT_STATUSES:
-    check(ML.live(dict(status=s, last_activity="2026-11-01"), __import__("datetime").date(2026, 12, 8)), f"{s}: recent job still takes email")
+    check(ML.takes_mail(dict(status=s, last_activity="2026-11-01"), __import__("datetime").date(2026, 12, 8)), f"{s}: recent job still takes email")
 print("ALL PASS")

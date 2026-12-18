@@ -34,6 +34,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path: sys.path.insert(0, str(ROOT))   # shared/ lives at the repo root
+from shared.status import is_live   # noqa: E402  live = Job status Active only
 CFG = ROOT / "config"
 HOWTO = CFG / "howto"
 WORK = ROOT / "output" / "briefs"
@@ -295,7 +297,7 @@ def gather(task, wb, glossary=None, staff=None, today=None):
     ours = _master_email(job.get("Last outbound (date | to | role)"), tl, "email out", staff)
     theirs = _master_email(job.get("Last inbound (date | from | role)"), tl, "email in", staff)
     others = [f"{r} {txt(ix.jobs[r].get('Instruction name'), 80) or txt(ix.jobs[r].get('Service (standard)'), 60) or ''}".strip()
-              for r in sorted(ix.by_client.get(cr, [])) if r != jr and str(ix.jobs[r].get("Job status") or "").strip() == "Active"]
+              for r in sorted(ix.by_client.get(cr, [])) if r != jr and is_live(ix.jobs[r].get("Job status"))]
     job_folder, client_folder = _folder_links(card, client)
 
     facts = {

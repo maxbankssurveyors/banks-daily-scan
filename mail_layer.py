@@ -11,6 +11,7 @@ Inputs (all plain data):
 Outputs: dict of tables (lists of dicts) + per-job fields, see process().
 """
 import re, json, collections, functools, datetime as dt
+from shared import status as ST   # the one Job status vocabulary
 OWN_NUMBERS = set()   # the firm's own phone numbers (OWN_PHONES setting): never a client's; set by daily_scan.py
 
 # ---------------------------------------------------------------- references
@@ -160,17 +161,18 @@ def apply_alias(ref, text, aliases):
         if "-" not in frm and ref.split("-")[0] == frm:   # client-level alias keeps the job number
             return to + ("-" + ref.split("-")[1] if "-" in ref else "")
     return ref
-LIVE_COMPLETE_DAYS = 90   # a Complete job with a file or email this recent still takes new email
+MAIL_COMPLETE_DAYS = 90   # a Complete job with a file or email this recent still takes new email
 ORG_WORDS = re.compile(r"\b(council|county|borough|agency|authority|government|department|ltd|limited|llp|plc|"
                        r"solicitors?|bank|trust|association|partnership)\b", re.I)   # folder words that name an organisation
 CLOSE_QUIET_DAYS = 60     # a job that reached its last task is only Complete after this long with no file or email
-def live(j, today=None):
-    """True for a job new email may be matched to: Active, Quiet or no status yet, or Complete with activity in the last 90 days."""
-    s = j.get("status")
-    if s in ("Active", "Quiet (3-12 months)", "", None): return True
+def takes_mail(j, today=None):
+    """True for a job new email may be matched to: Active, Quiet or no status yet, or Complete with activity in the last 90 days.
+    Mail matching only, wider than live on purpose: a live job is Active alone (shared/status.py is_live)."""
+    s = ST.job_status(j)
+    if s in (ST.ACTIVE, ST.QUIET, ""): return True
     # a job waiting only for its invoice to be raised or paid (shared/paid.py) is treated like Complete here
-    if s in ("Complete", "To invoice", "Awaiting payment", "Payment not confirmed") and today and j.get("last_activity"):
-        try: return (today - dt.date.fromisoformat(str(j["last_activity"])[:10])).days <= LIVE_COMPLETE_DAYS
+    if s in (ST.COMPLETE, *ST.PAYMENT_STATUSES) and today and j.get("last_activity"):
+        try: return (today - dt.date.fromisoformat(str(j["last_activity"])[:10])).days <= MAIL_COMPLETE_DAYS
         except ValueError: return False
     return False
 
@@ -294,9 +296,9 @@ def unmatched_attachment_plan(store, links, cache, today, cap, days=90):
     return cached, to_read
 
 def same_work(j, ctx):
-    """Job j plus the client's other live jobs of the same service: the jobs an email could mean."""
+    """Job j plus the client's other mail-taking jobs of the same service: the jobs an email could mean."""
     jobs = ctx["jobs"]; d = jobs[j]
-    return {j} | {k for k, e in jobs.items() if e["client"] == d["client"] and d.get("service") and e.get("service") == d.get("service") and live(e, ctx.get("today"))}
+    return {j} | {k for k, e in jobs.items() if e["client"] == d["client"] and d.get("service") and e.get("service") == d.get("service") and takes_mail(e, ctx.get("today"))}
 
 def link_message(msg, ctx):
     """-> (job_ref or '', client_ref or '', rule, confidence)"""
@@ -313,7 +315,7 @@ def link_message(msg, ctx):
     if r: return r, r.split("-")[0], "1 job ref" + (" (alias)" if aliased else ""), "high"
     # 1a a job ref only in the text of an attachment (read on unmatched recent mail): medium, the file is not the email's own words
     r = attachment_ref_job(msg, ctx)
-    if r: return r, r.split("-")[0], "1a attachment ref", "medium" if live(jobs[r], ctx.get("today")) else "low"
+    if r: return r, r.split("-")[0], "1a attachment ref", "medium" if takes_mail(jobs[r], ctx.get("today")) else "low"
     # 2 known external refs (a ref on two or more jobs picks none: it falls through to the address rules)
     hits = collections.Counter()
     for typ, v in extract_refs(text):
@@ -341,12 +343,12 @@ def link_message(msg, ctx):
             if j in jobs:
                 grp = same_work(j, ctx)
                 if len(grp) == 1:
-                    if not live(jobs[j], ctx.get("today")): return j, jobs[j]["client"], "3 job contact (quiet job)", "low"   # weak link: never reopens it
+                    if not takes_mail(jobs[j], ctx.get("today")): return j, jobs[j]["client"], "3 job contact (quiet job)", "low"   # weak link: never reopens it
                     return j, jobs[j]["client"], "3 job contact", "medium"
                 nm = named_jobs(text, grp, ctx)   # the contact also works on a sibling job: only a job the email names
                 if len(nm) == 1:
                     k = nm.pop()
-                    return k, jobs[j]["client"], "3 job contact + named", ("medium" if live(jobs[k], ctx.get("today")) else "low")
+                    return k, jobs[j]["client"], "3 job contact + named", ("medium" if takes_mail(jobs[k], ctx.get("today")) else "low")
                 return "", jobs[j]["client"], "3 job contact (client-level, job unclear)", "low"
         if a in ctx["addr_client"]: cl = ctx["addr_client"][a]; break
     rule = "3 client address" if cl else None
@@ -355,7 +357,7 @@ def link_message(msg, ctx):
         low = text.lower()
         wh = {j for w, j in ctx["word_job"].items() if w in low and re.search(r"\b" + re.escape(w) + r"\b", low)}   # whole words only
         if len(wh) == 1:
-            j = wh.pop(); return j, jobs[j]["client"], "4 property name", "medium" if live(jobs[j], ctx.get("today")) else "low"
+            j = wh.pop(); return j, jobs[j]["client"], "4 property name", "medium" if takes_mail(jobs[j], ctx.get("today")) else "low"
         up = text.upper()   # once, not once per postcode
         for pc, c in ctx["postcode_client"].items():
             if pc in up: cl = c; rule = "4 postcode"; break
@@ -364,7 +366,7 @@ def link_message(msg, ctx):
         m = CLIREF_RX.search(subj)
         if m and f"C{int(m.group(1))}" in ctx["clients"]: cl = f"C{int(m.group(1))}"; rule = "5 client ref"
     if not cl: return "", "", "unmatched", "none"
-    cands = [j for j, d in jobs.items() if d["client"] == cl and live(d, ctx.get("today"))]
+    cands = [j for j, d in jobs.items() if d["client"] == cl and takes_mail(d, ctx.get("today"))]
     svc = ctx["classify"](subj + " " + body[:500]) if ctx.get("classify") else None
     pick = [j for j in cands if svc and jobs[j].get("service") == svc]
     if len(pick) == 1: return pick[0], cl, rule + " + service", "medium"
@@ -374,7 +376,7 @@ def link_message(msg, ctx):
         return "", cl, rule + " (client-level, job unclear)", "low"
     # no live job of this service: a quiet one (Dormant, or Complete and older) may still take the mail, as a weak link (low)
     # that never changes its status, days since activity or task timing
-    quiet = [j for j, d in jobs.items() if d["client"] == cl and not live(d, ctx.get("today"))]
+    quiet = [j for j, d in jobs.items() if d["client"] == cl and not takes_mail(d, ctx.get("today"))]
     qpick = [j for j in quiet if svc and jobs[j].get("service") == svc]
     if len(cands) == 1: return cands[0], cl, rule + " + only live job", "medium"   # live jobs win over a quiet one
     if len(qpick) == 1: return qpick[0], cl, rule + " + service (quiet job)", "low"

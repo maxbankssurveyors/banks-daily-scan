@@ -22,6 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from shared.next_step import resolve, chain_from_rows      # noqa: E402  the one next-step resolver (shared/next_step.py)
+from shared.status import is_live                          # noqa: E402  live = Job status Active only (shared/status.py)
 
 KEYS = {"Clients": ["Client ref"], "Jobs": ["Job ref"]}
 TIMELINE_KEY = ["Message id", "Job ref", "Date", "Event", "Detail"]
@@ -37,7 +38,6 @@ NOISY = {"Days since activity", "Days since client contact", "Priority score", "
          "Last updated (monday)", "Last file date (needs daily run)", "Last deep check", "Confidence"}
 DUE = ["Next chase due", "Internal deadline", "Deadline", "External deadline (date | source)"]
 CLOSED = re.compile(r"complete|closed|lost|cancel|dead|archiv|declined|on hold", re.I)
-LIVE = "Active"   # the master's Job status is the truth: only Active jobs are live, so only they can be overdue
 # Internal deadline is text ("OVERDUE: submission late (deadline 2026-11-01)", "Visit target passed (target ...)").
 # Only a date named as a deadline or target counts (as in tasks.py due_from); "no movement since D", "submitted D",
 # "check: ... not evidenced (due D)" and "backlog if no progress by D" are not due dates.
@@ -164,7 +164,7 @@ def compare(old, new, today=None):
                 nxt = _pick(r, h, NEXT_STEP)
             if check and _s(r.get(check)).lower() in ("yes", "y", "true", "1") and not (status and CLOSED.search(_s(r.get(status)))):
                 ch["needs_check"].append({"ref": ref, "client": _s(r.get("Client ref")), "next": nxt})
-            if status and _s(r.get(status)) != LIVE: continue   # Quiet, Dormant, Complete...: not live, so not overdue
+            if status and not is_live(r.get(status)): continue   # Quiet, Dormant, Complete...: not live, so not overdue
             for c in DUE:
                 d = _due(c, r.get(c)) if c in h else None
                 if d and d < today:

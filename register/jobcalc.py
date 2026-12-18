@@ -19,7 +19,7 @@ def jobcalc(j):
         else: wait,act,at=None,'Check grant status','admin'
         dl=dl or (g['deadline'] or None)
     else:
-        stage={'Quote':'Quote sent','Live':'In progress','Waiting':'Waiting on others','To invoice':'Ready to invoice','Done':'Complete','Lost':'Lost'}.get(st,'Unknown – set stage')
+        stage={'Quote':'Quote sent','Live':'In progress','Waiting':'Waiting on others','To invoice':'Ready to invoice','Done':'Done in monday','Lost':'Lost'}.get(st,'Unknown – set stage')
         wait,act,at={'Quote':('client','Chase quote acceptance','wait'),'Live':(None,'Progress the work','build'),'Waiting':('others','Check what is awaited; chase if over cadence','wait'),'To invoice':(None,'Raise invoice','admin'),'Done':(None,'—','none'),'Lost':(None,'—','none')}.get(st,(None,'Set job stage in monday','admin'))
     days=(TODAY-upd).days if wait else None
     if wait and days is not None and days>CAD.get(wait,10): at='chase'; act='Chase '+wait+f' (no update since {upd})'   # a date, not a day count: the text only changes with the evidence
