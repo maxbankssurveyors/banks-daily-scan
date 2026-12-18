@@ -508,9 +508,9 @@ def task_lines(task, facts):
                       else f" Unbilled fee on the master: £{t['value']:,}.")
         if t.get("due"): first += f" Due {day_text(t['due'])}" + (f" ({t['due_label']})." if t.get("due_label") else ".")
         lines.append(first)
-        nxt = (j.get("next_action_specific") or "").splitlines()
-        nxt = re.sub(r"^\s*\d+[.)]\s*", "", nxt[0]).strip() if nxt else ""
-        if nxt: lines.append(_end("Next step on the master: " + _s(nxt, 240)))
+        # the task's own line (the board's resolved next step), never the card's raw step: they can differ
+        nxt = _s(t.get("detail") or t.get("title"), 240)
+        if nxt and nxt != _s(t.get("title"), 240): lines.append(_end("Next step: " + nxt))
     return lines
 
 

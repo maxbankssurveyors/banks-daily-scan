@@ -122,8 +122,12 @@ SIGNED_TERMS = re.compile(r"\bchase (the )?signed terms\b|\bwait for the client 
 
 def rules_chain(wb):
     """{(service, step lower): (task no., following step)} from the Rules tab."""
+    return chain_from_rows(rows(wb, "Rules"))
+
+def chain_from_rows(rule_rows):
+    """The same chain from Rules rows already read as dicts (the run report reads its tabs that way)."""
     out = {}
-    for r in rows(wb, "Rules"):
+    for r in rule_rows:
         sv, step = str(r.get("Service (standard)") or "").strip(), str(r.get("Task (do this)") or "").strip()
         if sv and step: out[(sv, step.lower())] = (num(r.get("Task no.")), str(r.get("Then next task") or "").strip())
     return out

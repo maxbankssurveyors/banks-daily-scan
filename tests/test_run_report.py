@@ -59,4 +59,20 @@ assert sp.up == ["A/B/Scan reports/2026-12-07 0630 scan report.html", "A/B/Scan 
 run_report.run(old, new, d / "out5", {}, print, now=now, kept_edits=[{"tab": "Clients", "ref": "C2", "column": "Phone", "kept": "0999", "scan": "0777"}])
 md5 = (d / "out5" / "run_report.md").read_text()
 assert "Hand edits kept" in md5 and "C2 · Phone: kept 0999; the scan now says 0777" in md5 and "1 hand edits kept" in md5
+# the overdue list shows the resolved next step: a stale card step loses to the Rules chain (same as the board)
+SV = "Planning - Test service"
+def step_book(path):
+    wb = Workbook(); wb.active.title = "Jobs"
+    wb["Jobs"].append(["Job ref", "Client ref", "Service (standard)", "Job status", "Next action", "Next action (specific)", "Next chase due",
+                       "Last deep check", "Last evidence update", "Confidence"])
+    wb["Jobs"].append(["C900-1", "C900", SV, "Active", "Draw the site plan", "1. Phone the old contact", dt.date(2026, 12, 1),
+                       "2026-12-01", "2026-12-05", "high"])
+    wb.create_sheet("Rules").append(["Service (standard)", "Task no.", "Task (do this)", "Then next task"])
+    wb["Rules"].append([SV, 2, "Draw the site plan", ""])
+    wb.create_sheet("Job cards").append(["Job ref", "Override: next action"])
+    wb.save(path)
+step_book(d / "step.xlsx")
+ch6 = run_report.run(None, d / "step.xlsx", d / "out6", {}, print, now=now)
+check_next = [o["next"] for o in ch6["overdue"]]
+assert check_next == ["Draw the site plan"], check_next    # not the stale card's "Phone the old contact"
 print("run report self-test OK")

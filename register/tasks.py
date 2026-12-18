@@ -40,7 +40,7 @@ from register import fees as FEES         # noqa: E402
 from register import rules as RR          # noqa: E402  old step names -> today's (current_name)
 from shared.next_step import (            # noqa: E402,F401  the one resolver; re-exported so callers and tests keep working
     TITLE_MAX, DUE_BY, date_words, card_action, DRAFT_TASK, no_draft, CARD_KINDS, card_kind, NEXT_KINDS, next_kind,
-    SETUP_STEP, SIGNED_TERMS, rules_chain, reached, chain_step, card_fresh, resolve, step_key, day, num, rows)
+    SETUP_STEP, SIGNED_TERMS, rules_chain, chain_from_rows, reached, chain_step, card_fresh, resolve, step_key, day, num, rows)
 
 CFG = ROOT / "config"
 JOBREF = re.compile(r"\bC?\s?(\d{1,3})\s?-\s?(\d{1,3})\b", re.I)
@@ -492,6 +492,44 @@ def write_fee_columns(wb, est):
         a.number_format = "£#,##0"
 
 
+STEP_COLS = ("Next step", "Next step source")
+
+def next_steps(wb, today):
+    """{job ref: (step text, source)} for every job on Jobs, from the one resolver (shared/next_step.py). Jobs with no
+    step at all are left out. A problem on one job leaves that job out and never stops the run."""
+    chain = chain_from_rows(rows(wb, "Rules"))
+    cards = {ref(c.get("Job ref")): c for c in rows(wb, "Job cards")}
+    out = {}
+    for j in rows(wb, "Jobs"):
+        jr = ref(j.get("Job ref"))
+        if not jr: continue
+        try: step = resolve(j, cards.get(jr), chain, today)
+        except Exception as e:                  # noqa: BLE001
+            print(f"Next step: {jr} left out ({type(e).__name__})"); continue
+        if step["text"]: out[jr] = (step["text"], step["source"])
+    return out
+
+def write_next_step_columns(wb, steps):
+    """Fill the grey "Next step" and "Next step source" columns on Jobs (added at the end if the master has no such
+    columns yet). Every job row is rewritten, so a step that has gone leaves a blank. Never touches a human column."""
+    from openpyxl.styles import Font, PatternFill
+    ws = wb["Jobs"]
+    head = [str(c.value).strip() if c.value is not None else "" for c in ws[1]]
+    for title in STEP_COLS:
+        if title in head: continue
+        at = len(head) + 1
+        c = ws.cell(1, at, title)
+        c.font, c.fill = Font(name="Arial", bold=True, color="FFFFFF"), PatternFill("solid", fgColor="1F3864")
+        ws.column_dimensions[c.column_letter].width = 60 if title == "Next step" else 14
+        head.append(title)
+    cs, cc, cr = head.index("Next step") + 1, head.index("Next step source") + 1, head.index("Job ref") + 1
+    grey, f = PatternFill("solid", fgColor="EDEDED"), Font(name="Arial", size=10)
+    for r in range(2, ws.max_row + 1):
+        e = steps.get(ref(ws.cell(r, cr).value))
+        for col, v in ((cs, e[0] if e else None), (cc, e[1] if e else None)):
+            c = ws.cell(r, col, v); c.fill, c.font = grey, f
+
+
 XERO_COPY = ROOT / "output" / "xero_invoices.csv"     # output/ is kept in the SharePoint state, never in git
 
 def xero_rows(export=None, settings_path=None, log=print, fetch=None, today=None):
@@ -599,6 +637,7 @@ def job_cards(wb, people=None, xero=None):
     cards_tab = {ref(c.get("Job ref")): c for c in rows(wb, "Job cards")}
     clients = {_txt(c.get("Client ref")): c for c in rows(wb, "Clients")}
     updates = updates_by_job(rows(wb, "Timeline"), ref)
+    chain, today = chain_from_rows(rows(wb, "Rules")), dt.date.today()
     cards, short = {}, []
     for j in rows(wb, "Jobs"):
         jr = ref(j.get("Job ref"))
@@ -622,6 +661,11 @@ def job_cards(wb, people=None, xero=None):
             "folder": _txt(cl.get("SharePoint folder")),
             "pdf": _txt(c.get("Card PDF")),
         })
+        try:                                        # the one next step, as on the board (the desk reads this, not "Next action")
+            step = resolve(j, cards_tab.get(jr), chain, today)
+            if step["text"]: card["Next step"] = step["text"]
+        except Exception as e:                      # noqa: BLE001
+            print(f"Job cards: no next step for {jr} ({type(e).__name__})")
         if people.get(jr): card["people"] = people[jr]
         ups = updates.get(jr, [])
         if ups: card.update({"Updates": ups, "Updated": ups[0]["date"], "Latest update": ups[0]["what"]})
@@ -706,6 +750,8 @@ def main(argv=None):
     ap.add_argument("--publish", action="store_true",
                     help="also write today's board to the SharePoint 'Job board' List (needs BOARD_SITE_ID and BOARD_LIST_ID)")
     ap.add_argument("--force", action="store_true", help="with --publish: rebuild today's board even if it is already up")
+    ap.add_argument("--write-master", action="store_true",
+                    help="also write Jobs 'Next step' and 'Next step source' into the --out copy (the daily run only; never the mid-day board run)")
     ap.add_argument("--jobs-only", action="store_true", help="with --publish: write only the All jobs list, not the board")
     a = ap.parse_args(argv)
     if Path(a.out).resolve() == Path(a.master).resolve(): sys.exit("--out must be a copy, not the master itself")
@@ -713,7 +759,7 @@ def main(argv=None):
     today = dt.date.fromisoformat(a.today) if a.today else dt.date.today()
     # --publish (the daily run): the board goes to the SharePoint List and the copy is deleted straight after, so the
     # master is opened read only and no copy is saved. Without --publish the copy gets the All tasks tab and fee columns.
-    wb = openpyxl.load_workbook(a.master, read_only=a.publish)
+    wb = openpyxl.load_workbook(a.master, read_only=a.publish and not a.write_master)   # writing columns needs it editable
     if a.jobs_only:                              # only the All jobs list: no tasks, no Xero (its token rotates)
         publish_board([], today, a.settings, wb=wb, jobs_only=True); return
     tasks, est = build_tasks(wb, today, xero_rows(a.xero, a.settings))
@@ -722,6 +768,12 @@ def main(argv=None):
     hours = team_hours(today)
     board = publish_board(tasks, today, a.settings, a.force, wb=wb) if a.publish else None
     if board is None: board = P.pick_board(tasks, hours)
+    if a.write_master:                           # the daily run's grey columns; a problem here never stops the board
+        try:
+            write_next_step_columns(wb, next_steps(wb, today))
+            if a.publish: wb.save(a.out)             # without --publish the save below covers it
+        except Exception as e:                       # noqa: BLE001
+            print(f"Next step columns not written ({type(e).__name__}: {str(e)[:200]})")
     if not a.publish:
         write_all_tasks(wb, tasks, {t["id"] for t in board})
         write_fee_columns(wb, est)

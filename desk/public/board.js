@@ -79,7 +79,7 @@ function demoStore() {
       if (!j) throw new Error(`There is no job ${ref}.`);
       const what = j["Job in short"] || ref, id = `${ref}|priority|staff`;
       const t = { id, kind: "priority", title: `Work on ${what}`, job_ref: ref, score: 0, effort_h: 1, due: j.Deadline || null, value: null,
-        why: `Made today's priority by ${me}.`, about_task: [j["In plain English"], j["Next action"] && `Next action on the job card: ${j["Next action"]}`].filter(Boolean),
+        why: `Made today's priority by ${me}.`, about_task: [j["In plain English"], j["Next step"] && `Next step: ${j["Next step"]}`].filter(Boolean),
         you_need: [], client: { name: j.Client }, job: what, words: [], steps: [], done_looks_like: "", links: [], email: null,
         ask: "Surveyor", person: me, detail: "", on_board: true, rank: 0, pinned: true, claimed_by: me, notes: [], done: null, snoozed_until: null };
       const k = `${key(b)}-priority`, kept = JSON.parse(localStorage.getItem(k) || "[]").filter((x) => x.id !== id);

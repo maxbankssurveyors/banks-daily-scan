@@ -29,7 +29,8 @@ SCRIPT_COLS = [("Last inbound (date | from | role)", "last_inbound"), ("Last out
                ("Days since client contact", "days_since_client_contact"), ("Next chase due", "next_chase_due"), ("External deadline (date | source)", "external_deadline"),
                ("Linked refs", "linked_refs"), ("Unsent drafts (count | oldest)", "unsent_drafts"), ("Unread important", "unread_important"),
                ("Script flags", "script_flags"), ("Cross-reference detail", "cross_reference_detail"), ("Client email differs", "client_email_differs"),
-               ("Evidence pack", "evidence_pack"), ("Last evidence update", "last_evidence_update")]
+               ("Evidence pack", "evidence_pack"), ("Last evidence update", "last_evidence_update"),
+               ("Next step", "next_step"), ("Next step source", "next_step_source")]   # filled by register/tasks.py --write-master
 CLAUDE_COLS = ["Verified stage", "Waiting on (who + why)", "Next action (specific)", "Action owner", "Corrections / contradictions",
                "Plain-English summary", "Confidence", "Needs human check", "Last deep check"]
 KEYS = {"Clients": ["Client ref"], "Jobs": ["Job ref", "Monday link", "Instruction name"], "Timeline": ["Message id", "Job ref", "Date", "Event", "Detail"],

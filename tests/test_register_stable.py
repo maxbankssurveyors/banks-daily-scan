@@ -87,7 +87,7 @@ import run_report as RR
 def jobs_book(path, rows):
     wb = Workbook(); wb.active.title = "Clients"; wb["Clients"].append(["Client ref"])
     j = wb.create_sheet("Jobs")
-    j.append(["Job ref", "Client ref", "Job status", "Next action (specific)", "Next action", "Action owner", "Owner", "Internal deadline", "Deadline"])
+    j.append(["Job ref", "Client ref", "Job status", "Next action (specific)", "Next action", "Action owner", "Owner", "Internal deadline", "Deadline", "Last deep check", "Confidence"])
     for r in rows: j.append(r)
     wb.save(path)
 p = Path(tempfile.mkdtemp()) / "new.xlsx"
@@ -97,7 +97,7 @@ jobs_book(p, [
     ["C3-1", "C3", "Active", "x", None, None, None, f"Submitted 2026-10-01; backlog if no progress by 2026-11-26", None],
     ["C4-1", "C4", "Active", "x", None, None, None, "Our action overdue: application - no movement since 2026-10-01", None],
     ["C5-1", "C5", "Active", "x", None, None, None, "check: Pay fee and submit via the Planning Portal not evidenced (due 2024-08-01)", None],
-    ["C6-1", "C6", "Active", "Book the visit", "scan says", "Josh", "Luke", "Visit target passed (target 2026-12-01)", None],
+    ["C6-1", "C6", "Active", "Book the visit", "scan says", "Josh", "Luke", "Visit target passed (target 2026-12-01)", None, "2026-12-10", "high"],   # a fresh card: its step leads
     ["C7-1", "C7", "Dormant (no activity 12 months+)", "x", None, None, None, "OVERDUE: submission late (deadline 2023-05-01)", None],
     ["C8-1", "C8", "Active", "x", None, None, None, "Submission not evidenced - check (no activity since 2026-09-01; deadline was 2026-10-01)", None],
     ["C9-1", "C9", "Active", "x", None, None, None, "PLANNING BACKLOG: no progress since 2026-08-01 (submitted 2026-07-01) - chase council", None],
