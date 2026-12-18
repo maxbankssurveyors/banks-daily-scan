@@ -665,7 +665,7 @@ check("job items never show on the board", !(await call("/api/board", { w: worke
   check("priority pin: no new item", world.created === made && count("C11-1|priority|staff") === 0);
 
   // a job with nothing on today's board: a new staff-made task for today
-  card("C12-1", { Client: "Fell Estate", "Job in short": "Rent review", "In plain English": "Reviewing the rent.", "Next action": "Ring the agent" });
+  card("C12-1", { Client: "Fell Estate", "Job in short": "Rent review", "In plain English": "Reviewing the rent.", "Next step": "Ring the agent" });
   r = await prio("C12-1", { body: { by: "Mallory" } });
   const P12 = "C12-1|priority|staff", pf = byTask(P12)?.fields || {}, pt = JSON.parse(pf.Task || "{}");
   check("priority, job not on the board: 201 {task_id, created: true}", r.status === 201 && r.json?.task_id === P12 && r.json.created === true

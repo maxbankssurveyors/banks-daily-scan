@@ -372,6 +372,6 @@ function nextStep(r) {
     const doneWhen = dw.trim().replace(/^done when\s*/i, "");
     return { action, why, by, how: how.split(" · ").map((x) => x.trim()).filter(Boolean), doneWhen: doneWhen.charAt(0).toUpperCase() + doneWhen.slice(1) };
   }
-  const l = lines(r["Next action"])[0];
+  const l = lines(r["Next step"])[0];
   return l ? { action: l, why: "", by: "", how: [], doneWhen: "" } : null;
 }

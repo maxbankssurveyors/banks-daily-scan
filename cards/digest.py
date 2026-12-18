@@ -33,8 +33,12 @@ ROUNDUP = re.compile(r"week ahead|planning monitor|debtors|weekly|round-?up", re
 # Evidence hash format: "v2-k" + 16 hex. The "k" (never a hex digit) marks the evidence-only hash (8 Dec 2026); a card
 # whose hash is "v2-" + hex was hashed the old way (whole facts dict) - see run_cards.cards_step for the one-off switch.
 HASH_PREFIX = f"v{CARD_FORMAT}-k"
+REFUSED_HASH = f"v{CARD_FORMAT}-refused"   # a refused card: current format (its PDF still renders) but never a real digest hash, so it is re-asked next run
 DAYCOUNT = re.compile(r"\d+\s*(?:day|week)s?(?:\(s\))?", re.I)   # "342 days late", "3 day(s)", "2 weeks": change daily
 HASH_FACTS = ("service", "monday_stage", "deadline", "fee")         # the only register facts the card's story needs
+DOC_PER_JOB, DOC_CHARS = 5, 800     # document-text events per job (newest first) and characters of each
+MONDAY_CHARS, CLIENT_UPDATES = 1500, 6   # one clip for a Monday update; client-level updates added to each Active job
+GRANT_SKIP = ("client_ref", "job_ref", "file", "modified")
 ATT_PER_JOB, ATT_CHARS = 5, 1500   # attachment events per job (newest first) and characters of text from each
 CLIENT_CALLS = 6   # newest client-level phone calls (job not certain) added to each of that client's cards
 
@@ -106,8 +110,15 @@ class Sources:
         self.contacts = by_job(rows("job_contacts.csv"))
         self.background = by_job(rows("job_background.csv"))
         self.invoices = by_job(rows("invoices.csv"))
-        self.mupdates = by_job(rows("monday_updates.csv"))
+        mu = rows("monday_updates.csv")
+        self.mupdates = by_job(mu)
         self.mextra = by_job(rows("monday_extra.csv"))
+        # Monday updates on a client's item or board with no job ref: shown on each Active job of that client, marked client-level
+        self.mclient = collections.defaultdict(list)
+        for r in mu:
+            if not norm_ref(r.get("job_ref") or "") and (r.get("client_ref") or "").strip(): self.mclient[r["client_ref"].strip()].append(r)
+        # what the scan read out of each job's documents (facts.csv, grant_docs.csv); a missing file means no DOC events
+        self.docfacts, self.docgrant = by_job(rows("facts.csv")), by_job(rows("grant_docs.csv"))
         self.mtasks = collections.defaultdict(list)
         for r in rows("monday_tasks.csv"):
             k = norm_ref(r.get("ref") or "") or norm_ref(r.get("name") or "")
@@ -175,26 +186,29 @@ class Sources:
                     try: self._att_text[key] = json.loads(line)[1] or ""
                     except (ValueError, IndexError): pass
 
-    def job_emails(self, ref, party_emails):
-        """Emails linked to the job, minus noise: weak links (property name, postcode, client address) only count
-        when someone on the job is on the email."""
+    def job_emails(self, ref):
+        """Emails linked to the job, minus noise: high and medium links are kept, strong or weak; a weak link
+        from a noise sender is dropped."""
         keep = []
         for m in self.msgs.get(ref, []):
-            if m.get("is_draft") == "True" or m.get("link_confidence") not in ("high", "medium"): continue
+            if m.get("is_draft") == "True": continue
+            weak = False
+            if m.get("link_confidence") not in ("high", "medium"):
+                # a low link on a quiet job is kept, marked weak: nothing else on the job may be the email's real home
+                lr = m.get("link_rule") or ""
+                if m.get("link_confidence") != "low" or not ("(quiet job)" in lr or "(quiet)" in lr): continue
+                weak = True
             if m.get("mailbox") == "calls": keep.append(m); continue   # a call has no email addresses to check; its link is enough
             rule = m.get("link_rule") or ""; strong = any(s in rule for s in STRONG)
-            addrs = {(m.get("frm") or "").lower()} | {a.strip().lower() for a in (m.get("to") or "").split(";")}
-            if not strong and (NOISE.search(m.get("frm") or "") or not (addrs & party_emails)): continue
-            keep.append(m)
+            if not strong and NOISE.search(m.get("frm") or ""): continue   # high and medium links are kept; only noise drops
+            keep.append(dict(m, weak_link=True) if weak else m)
         return keep + self.client_calls.get(ref.split("-")[0], [])[-CLIENT_CALLS:]
 
     def preload(self, refs):
         """Load the email bodies for many jobs in one pass over messages.jsonl."""
         ids = []
         for ref in refs:
-            cref = ref.split("-")[0]
-            pe = {(c.get("email") or "").lower() for c in self.contacts.get(ref, []) if c.get("role") not in ("other", "client?", "")} | self.client_emails.get(cref, set())
-            ids += [m["message_id"] for m in self.job_emails(ref, pe)]
+            ids += [m["message_id"] for m in self.job_emails(ref)]
         self.load_bodies(ids)
         self.load_attachment_texts([a["key"] for ref in refs for a in self.job_attachments(ref)])
 
@@ -282,7 +296,6 @@ def build(src, ref, today):
         if e in seen or (c.get("role") == "other" and NOISE.search(e)): continue
         seen.add(e)
         people.append({k: c.get(k, "") for k in ("name", "email", "phone", "organisation", "role", "last_seen")})
-    party_emails = {p["email"] for p in people if p.get("role") not in ("other", "client?", "")} | src.client_emails.get(cref, set())
     # ---- events ----
     ev = []
     def add(kind, date, src_chip, text, **extra):
@@ -300,10 +313,12 @@ def build(src, ref, today):
         opening = next((b.get("opening") for f in docs for p, b in bg.items() if p and p.endswith(f["name"])), "")
         if opening: txt += f" | opening text: {clip(opening, 300)}"
         add("F", date, "FILE", txt, who=", ".join(sorted({f.get('modified_by') or '' for f in fs} - {''}))[:60])
-    keep = src.job_emails(ref, party_emails)
+    keep = src.job_emails(ref)
     src.load_bodies([m["message_id"] for m in keep])
     involved = set()
-    for m in keep: involved |= {(m.get("frm") or "").lower()} | {a.strip().lower() for a in (m.get("to") or "").split(";")}
+    for m in keep: involved |= {(m.get("frm") or "").lower()} | {a.strip().lower() for a in (m.get("to") or "").split(";")} | {a.strip().lower() for a in (m.get("cc") or "").split(";")}
+    involved.discard("")   # a blank from/cc must not make a contact with no email look involved
+    # the people list still hides other/client? roles unless they are on a kept email
     people = [p for p in people if p["email"] in involved or p.get("role") not in ("other", "client?", "")][:12]
     dedupe = set()
     for m in sorted(keep, key=lambda m: m.get("date") or ""):
@@ -314,7 +329,8 @@ def build(src, ref, today):
         dedupe.update([k, k2])
         who = (b.get("frm_name") or m.get("frm")) if m.get("direction") == "in" else ("to " + (m.get("to") or "")[:80])
         lvl = "CLIENT CALL, job not certain: " if m.get("client_level") else ""
-        add("E", m.get("date"), mailbox_chip(m.get("mailbox")), f"{lvl}{'IN' if m.get('direction') == 'in' else 'OUT'} {who} [{m.get('role') or ''}] – {clip(m.get('subject'), 120)}",
+        weak = " (weak link, may be another job)" if m.get("weak_link") else ""
+        add("E", m.get("date"), mailbox_chip(m.get("mailbox")), f"{lvl}{'IN' if m.get('direction') == 'in' else 'OUT'} {who} [{m.get('role') or ''}] – {clip(m.get('subject'), 120)}{weak}",
             body=b.get("body") or "", source=m["message_id"], internal=(m.get("role") == "internal"))
     for r in src.drafts.get(ref, []):
         add("D", r.get("modified"), mailbox_chip(r.get("mailbox")), f"UNSENT DRAFT (tags: {r.get('tags') or '-'}) to {r.get('to') or '(no recipient)'} – {clip(r.get('subject'), 120)} – {clip(r.get('preview'), 300)}")
@@ -350,7 +366,20 @@ def build(src, ref, today):
     for r in src.invoices.get(ref, []):
         add("I", r.get("date"), "FILE", f"Invoice {r.get('invoice_no')} £{r.get('total_gbp') or r.get('total') or ''} to {r.get('billed_to')}")
     for r in src.mupdates.get(ref, []):
-        add("M", r.get("date"), "MONDAY", f"{r.get('author')}: {clip(r.get('text'), 500)}")
+        add("M", r.get("date"), "MONDAY", f"{r.get('author')}: {clip(r.get('text'), MONDAY_CHARS)}")
+    if any(str(x.get("Job status") or "") == "Active" for x in all_rows):
+        for r in sorted(getattr(src, "mclient", {}).get(cref, []), key=lambda r: r.get("date") or "")[-CLIENT_UPDATES:]:
+            add("M", r.get("date"), "MONDAY", f"client-level update (not tied to one job) {r.get('author')}: {clip(r.get('text'), MONDAY_CHARS)}")
+    docs = collections.OrderedDict()   # file -> (date, [what the scan read from it])
+    job_doc = lambda r: not (r.get("file") or "").startswith(("email:", "attachment:"))   # only job-folder documents: emails and attachments are E/A events
+    for r in filter(job_doc, getattr(src, "docfacts", {}).get(ref, [])):
+        dd = docs.setdefault(r.get("file") or "", [r.get("modified") or "", []])
+        dd[1].append(f"{r.get('kind')}: {r.get('value')}" + (f" ({clip(r.get('evidence'), 150)})" if r.get("evidence") else ""))
+    for r in filter(job_doc, getattr(src, "docgrant", {}).get(ref, [])):
+        dd = docs.setdefault(r.get("file") or "", [r.get("modified") or "", []])
+        dd[1].append("; ".join(f"{k}: {v}" for k, v in r.items() if v and k not in GRANT_SKIP))
+    for fn, (dte, bits) in sorted(docs.items(), key=lambda kv: kv[1][0], reverse=True)[:DOC_PER_JOB]:
+        add("DOC", dte, "FILE", f"Document '{fn.split('/')[-1]}': {clip(' | '.join(bits), DOC_CHARS)}")
     for r in src.mextra.get(ref, []):
         cols = json.loads(r.get("columns") or "{}")
         label = {"todo_lb": "Luke's old To Do list", "todo_jb": "Jessica's old To Do list", "todo_ms": "MS old To Do list"}.get(r["board"], "Monday " + r["board"].replace("_", " "))
@@ -377,13 +406,13 @@ def build(src, ref, today):
         first = next((e["date"] for e in ev if re.match(r"\d{4}-\d\d-\d\d", e["date"] or "")), "")
         facts["client_since"] = f"not on the master; earliest evidence on this job is {first}" if first else ""
     recent = (today - dt.timedelta(days=150)).isoformat()
-    important = lambda e: e["kind"] in ("D", "X", "I", "P") or e["date"] >= recent   # "undated" sorts after every real date
+    important = lambda e: e["kind"] in ("D", "X", "I", "P") or (e["date"] >= recent and not (e["kind"] == "DOC" and e["date"] == "undated"))   # "undated" sorts after every real date
     keep_ev = [e for e in ev if important(e)][-45:]
     older = [e for e in ev if e not in keep_ev]
     keep_ev = sorted(older[:4] + [e for e in older[4:] if e["kind"] in ("E", "N", "M")][-10:] + keep_ev, key=lambda e: (e["date"], e["kind"]))
     dropped = collections.Counter(e["kind"] for e in ev if e not in keep_ev)
     n_e = sum(1 for e in keep_ev if e["kind"] == "E")
-    count = collections.Counter()
+    count = collections.Counter(); emails_cut = 0
     for i, e in enumerate(keep_ev):
         count[e["kind"]] += 1; e["id"] = f"{e['kind']}{count[e['kind']]}"
         if e["kind"] == "E":   # newest emails get more of their text
@@ -391,7 +420,9 @@ def build(src, ref, today):
             raw = e.pop("body")
             if e.pop("internal", False):   # a round-up email to ourselves: only its lines about this job
                 raw = " / ".join(l.strip() for l in raw.splitlines() if l.strip() and about_this_job(l))
-            body = body_text(raw, 600 if rank < 8 else 180)
+            lim = 600 if rank < 8 else 180
+            body = body_text(raw, lim)
+            if len(body_text(raw, 10 ** 9)) > lim: emails_cut += 1
             if body: e["text"] += " | " + body
     events = [{k: e[k] for k in ("id", "date", "src", "text") if k in e} for e in keep_ev]
     c = src.cards.get(ref, {})
@@ -407,7 +438,8 @@ def build(src, ref, today):
         previous.update({k: str(c.get(k) or "") for k in PREVIOUS_TEXT})
         previous["keep_wording"] = KEEP_WORDING
     dg = {"ref": ref, "facts": facts, "people": people, "events": events,
-          "older_not_shown": {k: v for k, v in dropped.items()}, "human": human, "previous_card": previous}
+          "older_not_shown": {k: v for k, v in dropped.items()}, "human": human,
+          "trimmed": {"events_dropped": sum(dropped.values()), "emails_cut": emails_cut}, "previous_card": previous}
     dg["hash"] = evidence_hash(facts, people, ev_key, human)
     dg["today"] = today.isoformat()
     return dg

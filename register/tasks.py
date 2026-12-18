@@ -38,6 +38,9 @@ sys.path.insert(0, str(ROOT))
 from shared import priority as P          # noqa: E402
 from register import fees as FEES         # noqa: E402
 from register import rules as RR          # noqa: E402  old step names -> today's (current_name)
+from shared.next_step import (            # noqa: E402,F401  the one resolver; re-exported so callers and tests keep working
+    TITLE_MAX, DUE_BY, date_words, card_action, DRAFT_TASK, no_draft, CARD_KINDS, card_kind, NEXT_KINDS, next_kind,
+    SETUP_STEP, SIGNED_TERMS, rules_chain, chain_from_rows, reached, chain_step, card_fresh, resolve, step_key, day, num, rows)
 
 CFG = ROOT / "config"
 JOBREF = re.compile(r"\bC?\s?(\d{1,3})\s?-\s?(\d{1,3})\b", re.I)
@@ -47,32 +50,13 @@ TAB = "All tasks"
 COLS = ["Task id", "Job ref", "Client", "Task", "Kind", "Due", "Score £/h", "Cost of delay £/day", "Effort h",
         "Why", "Source", "Status", "On today's board", "Person"]
 WIDTHS = [30, 9, 26, 60, 9, 11, 10, 12, 8, 90, 14, 10, 10, 10]
-TITLE_MAX = 72                     # a title stays short; a longer card line is kept whole in the task's "detail"
-CARD_FRESH_DAYS = 14               # a job card leads the next task when it was checked this recently
 
 
 def ref(s):
     m = JOBREF.search(str(s or ""))
     return f"C{int(m.group(1))}-{int(m.group(2))}" if m else None
 
-def day(v):
-    if isinstance(v, dt.datetime): return v.date()
-    if isinstance(v, dt.date): return v
-    m = ISO.search(str(v or ""))
-    try: return dt.date.fromisoformat(m.group(1)) if m else None
-    except ValueError: return None
-
-def num(v):
-    try: return float(v)
-    except (TypeError, ValueError): return FEES.money(v)
-
-
-# ---------------------------------------------------------------- reading
-def rows(wb, tab):
-    if tab not in wb.sheetnames: return []
-    it = wb[tab].iter_rows(values_only=True)
-    head = [str(h).strip() if h is not None else "" for h in next(it, [])]
-    return [dict(zip(head, r)) for r in it if any(v not in (None, "") for v in r)]
+# day, num and rows have one copy, in shared/next_step.py (imported above)
 
 def read_xero(path):
     """Xero sales invoices export -> list of {job, date, net, total, number, status, due}."""
@@ -154,21 +138,6 @@ def team_hours(today, cfg_dir=CFG):
 
 
 # ---------------------------------------------------------------- task kinds
-NEXT_KINDS = [
-    ("none", r"^(wait|await|monitor|receive decision|nothing)"),
-    ("bill", r"\braise\b.*\bfee account\b|raise (the )?invoice|send (the )?invoice"),
-    ("chase", r"^chase"),
-    ("review", r"^(review|check)"),
-    ("build", r"\b(write|draft|draw|prepare|complete|do the|progress the work|inspect|measure|mark items|issue the report|produce)\b"),
-]
-
-def next_kind(text):
-    t = str(text or "").strip().lower()
-    if not t or t in ("-", "—"): return None
-    for kind, pat in NEXT_KINDS:
-        if re.search(pat, t): return kind
-    return "admin"
-
 def court(text):
     """'us (reply owed to client)' -> ('us', 'client'); 'them (council)' -> ('them', 'council')."""
     t = str(text or "").strip().lower()
@@ -306,103 +275,8 @@ def titled(make, names, n=TITLE_MAX):
 
 
 # ---------------------------------------------------------------- the job card's next action
-DUE_BY = re.compile(r"\s*\((?:by|do by|due)\s+([^)]+)\)\s*\.?\s*$", re.I)
-
-def date_words(s):
-    """'8 Dec 2026', '8 December 2026' or '2026-12-08' -> a date, else None."""
-    s = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", str(s or "").strip().rstrip("."))
-    for f in ("%d %b %Y", "%d %B %Y", "%Y-%m-%d", "%d/%m/%Y"):
-        try: return dt.datetime.strptime(s, f).date()
-        except ValueError: pass
-    return None
-
-def card_action(text):
-    """'1. Luke: Open the application. (by 8 Dec 2026)' -> ('Open the application', 'Luke', date(2026, 12, 8)),
-    from the first line. No name or no date -> None for it."""
-    line = next((l for l in str(text or "").splitlines() if l.strip()), "").strip()
-    line = re.sub(r"^(?:\d+\s*[.)]|[-•*])\s*", "", line)
-    due, m = None, DUE_BY.search(line)
-    if m: due, line = date_words(m.group(1)), line[:m.start()]
-    person, m = None, re.match(r"^([A-Z][\w'’.-]*(?:\s+(?:and\s+)?[A-Z][\w'’.-]*){0,2}):\s+(.+)$", line)
-    if m: person, line = m.group(1), m.group(2)
-    return no_draft(line.strip().rstrip(".").strip()), person, due
-
-# A drafted email sits in one person's Outlook, so no one else can finish or check it (Maxwell, 14 Dec 2026).
-# The task is to send the email; the draft is only context, in the brief.
-DRAFT_TASK = re.compile(
-    r"^(?:finish(?:\s+off)?|complete|check|review|approve|look over|tidy up|finali[sz]e|send|sign off)\s+"
-    r"(?:(?:the|your|a|an|[A-Z][a-z]+['’]s)\s+)?(?:unsent\s+)?draft(?:ed)?\s+(?:email|e-mail|reply|response|message|letter)?\s*"
-    r"(?:(?:in|from)\s+(?:the\s+|[A-Z][a-z]+['’]s\s+)?drafts(?:\s+folder)?\s+)?(?:to|for)\s+(?P<who>.+?)"
-    r"(?:\s+(?:about|on|re|regarding|asking (?:for|about))\s+(?P<what>.+?))?(?:,?\s+because\s+(?P<why>.+))?$", re.I)
-
-def no_draft(action):
-    """'Finish the draft reply to Jane Tucker about the access licence' -> 'Send Jane Tucker an email about the access
-    licence'. Anything else comes back as it was."""
-    m = DRAFT_TASK.match(str(action or "").strip())
-    if not m: return action
-    out = f"Send {m.group('who').strip()} an email about {(m.group('what') or 'this job').strip()}"
-    return out + (f" because {m.group('why').strip()}" if m.group("why") else "")
-
-CARD_KINDS = [
-    ("none", r"^(wait|await|monitor|nothing|no action)\b"),
-    ("bill", r"^(raise|send|issue|prepare|draft)\b.*\b(fee account|invoice)"),
-    ("respond", r"^(reply|respond|email|e-mail|answer|write back)\b"),
-    ("chase", r"^(chase|follow up|remind)\b"),
-    ("build", r"^(draft|write|prepare|rewrite|draw|produce)\b"),
-    ("check", r"^check\b"),
-    ("review", r"^review\b"),
-]
-
-def card_kind(text):
-    """The kind of a card or staff action, from its first verb; anything else is admin."""
-    t = str(text or "").strip().lower()
-    if not t or t in ("-", "—"): return None
-    for kind, pat in CARD_KINDS:
-        if re.search(pat, t): return kind
-    return "admin"
-
-def card_fresh(job, today, days=CARD_FRESH_DAYS):
-    """The job card can lead the next task: checked within `days` of today and its Confidence is not low."""
-    d = day(job.get("Last deep check"))
-    if not d or (today - d).days > days: return False
-    return str(job.get("Confidence") or "").strip().lower() != "low"
-
 
 # ---------------------------------------------------------------- the Rules chain
-SETUP_STEP = re.compile(r"\bissue (a |the )?c-?ref\b|\b(create|set up|make) (the |a )?job folder\b", re.I)
-SIGNED_TERMS = re.compile(r"\bchase (the )?signed terms\b|\bwait for the client to sign the terms\b", re.I)
-
-def rules_chain(wb):
-    """{(service, step lower): (task no., following step)} from the Rules tab."""
-    out = {}
-    for r in rows(wb, "Rules"):
-        sv, step = str(r.get("Service (standard)") or "").strip(), str(r.get("Task (do this)") or "").strip()
-        if sv and step: out[(sv, step.lower())] = (num(r.get("Task no.")), str(r.get("Then next task") or "").strip())
-    return out
-
-def reached(job):
-    """Steps in "Stages reached (timeline)": 'A (2026-04-01) > B (2026-05-08)' -> ['a', 'b']."""
-    txt = str(job.get("Stages reached (timeline)") or "")
-    return [re.sub(r"\s*\(\d{4}-\d{2}-\d{2}\)\s*$", "", x).strip().lower() for x in txt.split(">") if x.strip()]
-
-def chain_step(step, service, chain, done):
-    """The Rules chain's next action, moved on past steps already done: one that only sets up the job ref or folder
-    (the job is on the master with a ref), and "Chase signed terms" once Stages reached (`done`) shows it or a later
-    step. -> the step to do, or None if the chain has nothing after it."""
-    seen = set()
-    # the master may still hold a step's old name: today's name, when the Rules tab has that and not the old one
-    fix = lambda x: x if (service, x.lower()) in chain else RR.current_name(x, service)
-    step = fix(step) if step else step
-    done = set(done) | {fix(d).lower() for d in done}
-    while step and step.lower() not in seen:
-        seen.add(step.lower())
-        no = (chain.get((service, step.lower())) or (None,))[0]
-        later = step.lower() in done or (no is not None and any(
-            (chain.get((service, d)) or (None,))[0] is not None and chain[(service, d)][0] >= no for d in done))
-        if not (SETUP_STEP.search(step) or (SIGNED_TERMS.search(step) and later)): return step
-        step = (chain.get((service, step.lower())) or (None, None))[1]
-    return None
-
 def cadence_for(party, cad):
     p = party.lower()
     for k in (p, p.split(" ")[0], "agent/surveyor" if "agent" in p else "", "default"):
@@ -456,26 +330,23 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
                 "service": service, "estimated": not typed, "fee": fee}
         waited = num(j.get("Days since activity")) or 0.0
         who, party = court(j.get("Waiting on / whose court"))
-        fresh = card_fresh(j, today)
+        card = cards.get(jr)
+        fresh = card_fresh(j, card)
 
-        # where the next task comes from: staff override, then a fresh job card, then the Rules chain
-        override = str((cards.get(jr) or {}).get("Override: next action") or "").strip()
-        person = cdue = None
-        if override:
-            src, (nxt, person, cdue) = "staff", card_action(override)
-            nk = card_kind(nxt)
-        elif fresh and str(j.get("Next action (specific)") or "").strip():
-            src, (nxt, person, cdue) = "card", card_action(j.get("Next action (specific)"))
-            nk = card_kind(nxt)
-        else:
-            src, nxt = "next", str(j.get("Next action") or "").strip()
-            if nxt: nxt = chain_step(nxt, service, chain, reached(j)) or ""
-            nk = next_kind(nxt)
+        # where the next task comes from: staff override, a fresh job card, the Rules chain (see shared/next_step.py).
+        # The Monday text is not a task here: only the board's step column shows it.
+        step = resolve(j, card, chain, today)
+        src, nxt, nk, person, cdue = step["source"], step["text"], step["kind"], step["person"], step["due"]
+        if src == "monday": src, nxt, nk, person, cdue = "next", "", None, "", None
         extra = {"person": person or ""}
-        if len(nxt) > TITLE_MAX: extra["detail"] = nxt
+        if step["detail"]: extra["detail"] = step["detail"]
 
-        def add(kind, text, source, **kw):
-            t = dict(base, kind=kind, task=text, source=source, id=f"{jr}|{kind}|{source}")
+        def add(kind, text, source, subject, **kw):
+            # the id is the job, the kind and what the task is about, never where it came from: a card, staff or chain
+            # step that says the same thing keeps one id (and so its done, snooze and notes) when the source changes
+            if re.fullmatch(r"(court|chaser\d*|card|staff|next|deadline|service)", step_key("", "", subject).split("|")[2]):
+                subject = "x-" + str(subject)     # never an old-format source name: board_list.legacy_id reads those as old ids
+            t = dict(base, kind=kind, task=text, source=source, id=step_key(jr, kind, subject))
             t.update(kw)
             t.setdefault("value", unbilled)
             t["person"] = who_does(kind, t.get("person"), roles)
@@ -489,24 +360,25 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
         names = who_for(j, who, party, staff, fresh) if who else []
         if who == "us":
             if waited > pol["wait_cap_days"]:
-                add("check", titled(lambda n: f"Check a reply to {n} is still owed ({int(waited)} days)", names), "court",
+                add("check", titled(lambda n: f"Check a reply to {n} is still owed ({int(waited)} days)", names), "court", party,
                     value=max(unbilled, fee), waited=waited, party=party,
                     reason=f"No activity for {int(waited)} days, so this may be out of date")
             else:
-                add("respond", titled(lambda n: f"Reply to {n}", names), "court", waited=waited, party=party)
+                add("respond", titled(lambda n: f"Reply to {n}", names), "court", party, waited=waited, party=party)
         elif who == "them":
             c = cadence_for(party, cad)
             if waited > c and is_client(party):
                 # clients are never chased by the Chaser: a person phones them and follows up by email
-                add("chase", titled(lambda n: f"Call and email {n}: no reply in {int(waited)} days", names), "court",
+                add("chase", titled(lambda n: f"Call and email {n}: no reply in {int(waited)} days", names), "court", party,
                     waited=waited, cadence=c, party=party)
             elif waited > c and not chaser_covers(j, party, mode):
-                add("chase", titled(lambda n: f"Chase {n}: no reply in {int(waited)} days", names), "court",
+                add("chase", titled(lambda n: f"Chase {n}: no reply in {int(waited)} days", names), "court", party,
                     waited=waited, cadence=c, party=party)
         for i, u in enumerate(chaser_urgent(j)):
             # every automatic chase went unanswered: a person phones them
             m = re.match(r"URGENT: phone (\S+)", u)
-            add("chase", short(u.replace("URGENT: phone", "Phone", 1)), "chaser" + (str(i + 1) if i else ""), waited=waited,
+            add("chase", short(u.replace("URGENT: phone", "Phone", 1)), "chaser" + (str(i + 1) if i else ""),
+                "chaser-" + (m.group(1) if m else "other") + (str(i + 1) if i else ""), waited=waited,
                 party=m.group(1) if m else "other", reason="The Chaser's emails had no reply")
 
         # 2. the next task, with any due date: the job's deadline first, else the card's "(by ...)" date
@@ -520,12 +392,12 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
             xs = sorted(xj.get(jr, []), key=lambda x: x["date"] or dt.date.min)
             if xs:
                 x = xs[-1]
-                add("check", f"Check if Xero invoice {x['number']} already covers this fee", src, value=fee,
+                add("check", f"Check if Xero invoice {x['number']} already covers this fee", src, x["number"], value=fee,
                     reason=f"Xero has {x['number']} of {_d(x['date'])} for £{x['total']:,.2f}", **extra)
             elif unbilled > 0:
-                add("bill", short(nxt) or "Raise fee account", src, **extra)
+                add("bill", short(nxt) or "Raise fee account", src, "fee-account", **extra)
             else:
-                add("check", "Check a fee account is still due", src, value=fee,
+                add("check", "Check a fee account is still due", src, "fee-account", value=fee,
                     reason="The fee on the master is already billed", **extra)
         elif nk in ("respond", "chase") and src != "next":
             # the card's own words for the reply or chase the court found: one task, not two
@@ -537,20 +409,20 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
             if nk == "chase": kw.setdefault("waited", waited); kw.setdefault("cadence", cadence_for(party or "client", cad))
             else: kw.setdefault("waited", waited if who == "us" else 0)
             kw.setdefault("party", party or "")
-            add(nk, short(nxt), src, **kw, **due_kw, **extra)
+            add(nk, short(nxt), src, "next-step", **kw, **due_kw, **extra)
         elif nk in ("build", "admin", "review", "chase", "check"):
             kw = {"waited": waited, "cadence": cadence_for("client", cad)} if nk == "chase" else {}
-            add(nk, short(nxt), src, **kw, **due_kw, **extra)
+            add(nk, short(nxt), src, "next-step", **kw, **due_kw, **extra)
         elif dl and not dl[3]:
-            add("admin", f"Check the job is on track for {dl[2]} ({_d(dl[0])})", "deadline",
+            add("admin", f"Check the job is on track for {dl[2]} ({_d(dl[0])})", "deadline", "deadline-date",
                 due=dl[0], loss=dl[1], due_label=dl[2])
         if dl and dl[3]:
-            add("check", f"Confirm or update {dl[2]}: {_d(dl[0])} has passed", "deadline", value=fee,
+            add("check", f"Confirm or update {dl[2]}: {_d(dl[0])} has passed", "deadline", "deadline-date", value=fee,
                 reason=f"The date passed {(today - dl[0]).days} days ago")
 
         # 3. no service: the fee estimate and the Rules chain need one
         if not service:
-            add("check", "Set the service for this job (Service column on Jobs)", "service", value=fee,
+            add("check", "Set the service for this job (Service column on Jobs)", "service", "set-service", value=fee,
                 reason="The fee estimate and the next steps need it")
 
     # client value counts once: on the client's best reply-to-client task
@@ -618,6 +490,44 @@ def write_fee_columns(wb, est):
         a, b = ws.cell(r, ce, e[0] if e else None), ws.cell(r, cb, e[1] if e else None)
         for c in (a, b): c.fill, c.font = grey, f
         a.number_format = "£#,##0"
+
+
+STEP_COLS = ("Next step", "Next step source")
+
+def next_steps(wb, today):
+    """{job ref: (step text, source)} for every job on Jobs, from the one resolver (shared/next_step.py). Jobs with no
+    step at all are left out. A problem on one job leaves that job out and never stops the run."""
+    chain = chain_from_rows(rows(wb, "Rules"))
+    cards = {ref(c.get("Job ref")): c for c in rows(wb, "Job cards")}
+    out = {}
+    for j in rows(wb, "Jobs"):
+        jr = ref(j.get("Job ref"))
+        if not jr: continue
+        try: step = resolve(j, cards.get(jr), chain, today)
+        except Exception as e:                  # noqa: BLE001
+            print(f"Next step: {jr} left out ({type(e).__name__})"); continue
+        if step["text"]: out[jr] = (step["text"], step["source"])
+    return out
+
+def write_next_step_columns(wb, steps):
+    """Fill the grey "Next step" and "Next step source" columns on Jobs (added at the end if the master has no such
+    columns yet). Every job row is rewritten, so a step that has gone leaves a blank. Never touches a human column."""
+    from openpyxl.styles import Font, PatternFill
+    ws = wb["Jobs"]
+    head = [str(c.value).strip() if c.value is not None else "" for c in ws[1]]
+    for title in STEP_COLS:
+        if title in head: continue
+        at = len(head) + 1
+        c = ws.cell(1, at, title)
+        c.font, c.fill = Font(name="Arial", bold=True, color="FFFFFF"), PatternFill("solid", fgColor="1F3864")
+        ws.column_dimensions[c.column_letter].width = 60 if title == "Next step" else 14
+        head.append(title)
+    cs, cc, cr = head.index("Next step") + 1, head.index("Next step source") + 1, head.index("Job ref") + 1
+    grey, f = PatternFill("solid", fgColor="EDEDED"), Font(name="Arial", size=10)
+    for r in range(2, ws.max_row + 1):
+        e = steps.get(ref(ws.cell(r, cr).value))
+        for col, v in ((cs, e[0] if e else None), (cc, e[1] if e else None)):
+            c = ws.cell(r, col, v); c.fill, c.font = grey, f
 
 
 XERO_COPY = ROOT / "output" / "xero_invoices.csv"     # output/ is kept in the SharePoint state, never in git
@@ -715,7 +625,7 @@ def unpaid_invoices(invs):
     return sorted(out, key=lambda i: (i["date"], i["number"]))
 
 
-def job_cards(wb, people=None, xero=None):
+def job_cards(wb, people=None, xero=None, today=None):
     """The master -> ({ref: card}, [short rows]) for every job on the Jobs tab: the Job cards row (as on the job's
     PDF), with the job's status, stage, owner and fee from Jobs, the client's contact details from Clients, the
     people seen on the job's emails (people_by_job) and the job's unpaid Xero invoices (xero: {job ref: invoices},
@@ -727,6 +637,7 @@ def job_cards(wb, people=None, xero=None):
     cards_tab = {ref(c.get("Job ref")): c for c in rows(wb, "Job cards")}
     clients = {_txt(c.get("Client ref")): c for c in rows(wb, "Clients")}
     updates = updates_by_job(rows(wb, "Timeline"), ref)
+    chain, today = chain_from_rows(rows(wb, "Rules")), today or dt.date.today()
     cards, short = {}, []
     for j in rows(wb, "Jobs"):
         jr = ref(j.get("Job ref"))
@@ -750,6 +661,11 @@ def job_cards(wb, people=None, xero=None):
             "folder": _txt(cl.get("SharePoint folder")),
             "pdf": _txt(c.get("Card PDF")),
         })
+        try:                                        # the one next step, as on the board (the desk reads this, not "Next action")
+            step = resolve(j, cards_tab.get(jr), chain, today)
+            if step["text"]: card["Next step"] = step["text"]
+        except Exception as e:                      # noqa: BLE001
+            print(f"Job cards: no next step for {jr} ({type(e).__name__})")
         if people.get(jr): card["people"] = people[jr]
         ups = updates.get(jr, [])
         if ups: card.update({"Updates": ups, "Updated": ups[0]["date"], "Latest update": ups[0]["what"]})
@@ -789,7 +705,7 @@ def publish_board(tasks, today, settings_path, force=False, wb=None, jobs_only=F
     def extras():                               # All jobs and report packs: after the board, so research never delays it
         if wb is not None:                          # every job for "All jobs"; a problem here never stops the board
             try:
-                BL.publish_jobs(lst, *job_cards(wb))
+                BL.publish_jobs(lst, *job_cards(wb, today=today))
             except Exception as e:                  # noqa: BLE001
                 print(f"Job board: all jobs not written ({type(e).__name__}: {str(e)[:200]})")
             try:                                    # the report packs for the Reports page (register/report_packs.py)
@@ -826,7 +742,7 @@ def publish_board(tasks, today, settings_path, force=False, wb=None, jobs_only=F
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--master", required=True)
-    ap.add_argument("--out", required=True, help="where to save the copy (never the live master; not saved with --publish)")
+    ap.add_argument("--out", required=True, help="where to save the copy (never the live master; saved without --publish, or when --write-master is set)")
     ap.add_argument("--xero", help="Xero sales invoices export (CSV). Without it, Xero is read live if settings.env has XERO_CLIENT_ID")
     ap.add_argument("--settings", default=str(ROOT / "settings.env"))
     ap.add_argument("--today", help="YYYY-MM-DD (default: today)")
@@ -834,6 +750,8 @@ def main(argv=None):
     ap.add_argument("--publish", action="store_true",
                     help="also write today's board to the SharePoint 'Job board' List (needs BOARD_SITE_ID and BOARD_LIST_ID)")
     ap.add_argument("--force", action="store_true", help="with --publish: rebuild today's board even if it is already up")
+    ap.add_argument("--write-master", action="store_true",
+                    help="also write Jobs 'Next step' and 'Next step source' into the --out copy (the daily run only; never the mid-day board run)")
     ap.add_argument("--jobs-only", action="store_true", help="with --publish: write only the All jobs list, not the board")
     a = ap.parse_args(argv)
     if Path(a.out).resolve() == Path(a.master).resolve(): sys.exit("--out must be a copy, not the master itself")
@@ -841,7 +759,7 @@ def main(argv=None):
     today = dt.date.fromisoformat(a.today) if a.today else dt.date.today()
     # --publish (the daily run): the board goes to the SharePoint List and the copy is deleted straight after, so the
     # master is opened read only and no copy is saved. Without --publish the copy gets the All tasks tab and fee columns.
-    wb = openpyxl.load_workbook(a.master, read_only=a.publish)
+    wb = openpyxl.load_workbook(a.master, read_only=a.publish and not a.write_master)   # writing columns needs it editable
     if a.jobs_only:                              # only the All jobs list: no tasks, no Xero (its token rotates)
         publish_board([], today, a.settings, wb=wb, jobs_only=True); return
     tasks, est = build_tasks(wb, today, xero_rows(a.xero, a.settings))
@@ -850,6 +768,12 @@ def main(argv=None):
     hours = team_hours(today)
     board = publish_board(tasks, today, a.settings, a.force, wb=wb) if a.publish else None
     if board is None: board = P.pick_board(tasks, hours)
+    if a.write_master:                           # the daily run's grey columns; a problem here never stops the board
+        try:
+            write_next_step_columns(wb, next_steps(wb, today))
+            if a.publish: wb.save(a.out)             # without --publish the save below covers it
+        except Exception as e:                       # noqa: BLE001
+            print(f"Next step columns not written ({type(e).__name__}: {str(e)[:200]})")
     if not a.publish:
         write_all_tasks(wb, tasks, {t["id"] for t in board})
         write_fee_columns(wb, est)

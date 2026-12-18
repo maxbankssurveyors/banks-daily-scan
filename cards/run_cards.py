@@ -12,6 +12,7 @@ import sys, csv, json, re, time, shutil, hashlib, datetime as dt
 from pathlib import Path
 from urllib.parse import quote
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # shared/ lives at the repo root
 from common import OUT, CFG, WORK, HERE, CARD_FILE, OLD_CARD_FILES, settings, read_sheet, norm_ref, d, uk, save_json, load_json
 import digest, ai_step, validate, to_register, render
 
@@ -53,7 +54,7 @@ def old_hash(row):
     """True for an AI card in today's format whose evidence hash was taken the old way (whole facts dict, before 8 Dec
     2026: "v2-" + hex, no "k"). Such a hash can never match again, so without the switch below every card is rewritten."""
     h = str((row or {}).get("Evidence hash") or "")
-    return current_format(row) and not h.startswith(digest.HASH_PREFIX)
+    return current_format(row) and not h.startswith(digest.HASH_PREFIX) and h != digest.REFUSED_HASH   # a refused card is re-asked, never restamped
 
 def prune_cache(cache, digests):
     """Drop cached AI cards of the jobs processed today whose evidence hash is not today's: they can never be used
@@ -99,6 +100,16 @@ def cards_step(new_xlsx, live_xlsx, cfg, log, only_refs=None, force=False, today
     refs = [r for r in refs if r in src.jobs or r in src.files or r in live_cards]   # a job folder with no register row still gets a card
     src.preload(refs)
     digests = {r: digest.build(src, r, today) for r in refs}
+    try:   # what the trim left out, for the Missed tab; never stops the cards. A partial run (only_refs) must not overwrite the full list
+        if only_refs: raise StopIteration
+        import csv as _csv
+        with open(OUT / "digest_trimmed.csv", "w", newline="", encoding="utf-8") as f_:
+            w_ = _csv.writer(f_); w_.writerow(["job_ref", "events_dropped", "emails_cut"])
+            for r_ in refs:
+                t_ = digests[r_].get("trimmed") or {}
+                if t_.get("events_dropped") or t_.get("emails_cut"): w_.writerow([r_, t_.get("events_dropped", 0), t_.get("emails_cut", 0)])
+    except StopIteration: pass
+    except Exception as e_: log(f"  digest_trimmed.csv not written: {e_}")
     dirty = [r for r in refs if force or str((live_cards.get(r) or {}).get("Evidence hash") or "") != digests[r]["hash"]]
     redo = {r for r in refs if wording_redo(live_cards.get(r))}   # flagged before the tighter rules: rewrite once
     dirty += [r for r in sorted(redo) if r not in dirty]
@@ -109,8 +120,8 @@ def cards_step(new_xlsx, live_xlsx, cfg, log, only_refs=None, force=False, today
     dirty = [r for r in dirty if r not in restamp]
     raw_limit = str(cfg.get("cards_ai_per_run") or "0").strip()   # 0 or blank: every job that changed gets a new card today
     limit = int(raw_limit) if raw_limit.isdigit() and int(raw_limit) > 0 else len(refs)   # a number: at most that many AI cards this run
-    size = {r: change_size(digests[r], live_cards.get(r) or {}, today) for r in dirty}
-    dirty.sort(key=lambda r: (r not in (only_refs or ()), -size[r], -src.priority(r)))   # biggest change first, then priority
+    card_day = {r: str((live_cards.get(r) or {}).get("Card updated") or "")[:10] for r in dirty}   # never carded = blank = first
+    dirty.sort(key=lambda r: (r not in (only_refs or ()), card_day[r], -src.priority(r)))   # oldest card first, then priority
     # cache: a card already made for exactly this evidence (an earlier run that could not save, or a retry after someone
     # saved the register) costs nothing, so every cached card is used and does not count towards the daily limit
     cache = WORK / "ai_cache"; cache.mkdir(exist_ok=True)
@@ -122,7 +133,7 @@ def cards_step(new_xlsx, live_xlsx, cfg, log, only_refs=None, force=False, today
     log(f"  job cards: {len(refs)} jobs, {len(dirty)} changed since their last card, {len(cards)} from the cache (free), {len(todo)} sent to the AI"
         + (f", {len(restamp)} unchanged cards moved to the evidence-only hash (no AI)" if restamp else "")
         + (f", {len(waiting)} wait for the next run (daily limit {limit})" if waiting else ""))
-    if todo: log("  biggest changes first: " + ", ".join(f"{r} ({size[r]})" for r in todo[:10]) + (f" ... smallest sent {size[todo[-1]]}" if len(todo) > 10 else ""))
+    if todo: log("  oldest cards first: " + ", ".join(f"{r} (card {card_day[r] or 'none'})" for r in todo[:10]) + (f" ... last sent card {card_day[todo[-1]] or 'none'}" if len(todo) > 10 else ""))
     new, usage = ai_step.run([digests[r] for r in todo], cfg, log) if todo else ({}, {"calls": 0})
     for r, c in new.items(): save_json(cache / f"{r}-{digests[r]['hash']}.json", c)
     cards.update(new)
@@ -139,6 +150,9 @@ def cards_step(new_xlsx, live_xlsx, cfg, log, only_refs=None, force=False, today
             problems = [p for p in problems if not p.startswith("wording:")]
             if why_no_folder: problems.append(why_no_folder)
             cells = to_register.ai_cells(dg, card, problems, gl, today); changed.append(r); checks += bool(problems)
+            if any(p.startswith(validate.REFUSED) for p in problems):   # refused: no cached copy, so the next run asks the AI again
+                try: (cache / f"{r}-{dg['hash']}.json").unlink()
+                except OSError: pass
         elif r in restamp:   # same card, new-style hash; the fact cells still refresh from the digest
             cells = {"Evidence hash": dg["hash"]}
         elif r in dirty:
@@ -185,6 +199,20 @@ def card_rows(xlsx):
     _, rows = read_sheet(wb, "Job cards"); _, cl = read_sheet(wb, "Clients")
     return {norm_ref(str(r.get("Job ref") or "")): r for r in rows}, {str(c.get("Client ref") or ""): c for c in cl}
 
+def step_inputs(xlsx):
+    """-> ({job ref: Jobs row}, Rules chain): what the shared next-step resolver needs beside the Job cards row.
+    Fails soft: a missing tab or a bad Rules tab gives empty inputs and the PDF falls back to the card row alone."""
+    try:
+        from openpyxl import load_workbook
+        from shared.next_step import rules_chain
+        wb = load_workbook(xlsx, read_only=True)
+        _, jobs = read_sheet(wb, "Jobs")
+        jobs = {norm_ref(str(r.get("Job ref") or "")): r for r in jobs}
+        return jobs, rules_chain(wb)
+    except Exception as e:
+        print(f"  next-step inputs unavailable, Context File uses the card alone: {str(e)[:120]}", flush=True)
+        return {}, {}
+
 # Columns of a Job cards row that change every run without the card's text changing: not part of the PDF fingerprint.
 NOT_READER = {"Card updated", "Evidence hash", "Days late", "Days since activity", "Checks", "Confidence"}
 PDF_MANIFEST = WORK / "pdf_manifest.json"   # {ref: fingerprint of the card text last saved to SharePoint}; kept by the state
@@ -198,6 +226,7 @@ def publish_pdfs(xlsx, refs, cfg, sp, log, manifest_path=None):
     """Render the changed cards and (if WRITE_CARDS_TO_SHAREPOINT=yes) save each into its job folder.
     A card whose text is the same as the copy last saved to SharePoint is not uploaded again (manifest in output/)."""
     rows, clients = card_rows(xlsx)
+    jobs, chain = step_inputs(xlsx)
     pdir = WORK / "pdf"; pdir.mkdir(exist_ok=True)
     write = cfg.get("WRITE_CARDS_TO_SHAREPOINT", "no").lower() == "yes" and sp is not None
     clients_path = cfg.get("CLIENTS_PATH", "Banks Chartered surveyors/Clients")
@@ -210,7 +239,7 @@ def publish_pdfs(xlsx, refs, cfg, sp, log, manifest_path=None):
         if not row or not row.get("Evidence hash"): continue   # no PDF until the job's card has been written
         n_made += 1
         p = pdir / CARD_FILE.format(ref=r)
-        render.card_pdf(row, clients.get(r.split("-")[0], {}), p)
+        render.card_pdf(row, clients.get(r.split("-")[0], {}), p, jobs.get(r), chain)
         link = str(row.get("Card PDF") or "")
         if write and link:
             h = reader_hash(row, link)
@@ -258,11 +287,12 @@ def remove_basic_pdfs(remove, cfg, sp, log):
 
 def make_pack(xlsx, refs, title=None, today=None):
     rows, clients = card_rows(xlsx)
+    jobs, chain = step_inputs(xlsx)
     sel = [rows[r] for r in refs if r in rows]
     (WORK / "packs").mkdir(exist_ok=True)
     today = today or dt.date.today()
     out = WORK / "packs" / f"Job cards {today:%Y-%m-%d} ({len(sel)} jobs).pdf"
-    render.pack_pdf(sel, clients, out, title=title, today=today)
+    render.pack_pdf(sel, clients, out, title=title, today=today, jobs=jobs, chain=chain)
     return out
 
 def make_sp(cfg, log):

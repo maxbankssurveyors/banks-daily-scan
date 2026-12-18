@@ -153,7 +153,7 @@ today2 = D(2026, 12, 7)
 wb3 = openpyxl.Workbook(); wb3.remove(wb3.active)
 JC3 = ["Job ref", "Client (folder)", "Service (standard)", "Fee / value £", "Job status", "Waiting on / whose court",
        "Days since activity", "Next action", "Stage (auto)", "Stages reached (timeline)", "Ball in court (thread)",
-       "Last inbound (date | from | role)", "Waiting on (who + why)", "Next action (specific)", "Confidence", "Last deep check"]
+       "Last inbound (date | from | role)", "Waiting on (who + why)", "Next action (specific)", "Confidence", "Last deep check", "Last evidence update"]
 SV = "Planning - Test service"
 CARD1 = ("1. Ann: Open the application on the council's website and check it shows everything we sent. (by 8 Dec 2026)\n"
          "2. Bob: Update the stage. (by 8 Dec 2026)")
@@ -171,8 +171,8 @@ jobs3 = [
     ["C913-1", "Test Four", SV, 3750, "Active", "us (reply owed to council)", 4, "Issue C-ref and create job folder", "Chase signed terms",
      "Chase signed terms (2026-11-05)", "us (reply owed to council (Testville): Jane Testperson)", "2026-12-03 | Jane Testperson | council (Testville)",
      "COUNCIL – Testville Council: reviewing it.", CARD1, "high", "2026-12-07"],
-    # a card checked too long ago, and a low-confidence card: the chain is used
-    ["C914-1", "Test Five", SV, 1000, "Active", None, 1, "Draw the site plan", None, None, None, None, None, CARD1, "high", "2026-11-01"],
+    # a card checked before the latest evidence, and a low-confidence card: the chain is used
+    ["C914-1", "Test Five", SV, 1000, "Active", None, 1, "Draw the site plan", None, None, None, None, None, CARD1, "high", "2026-11-01", "2026-12-01"],
     ["C915-1", "Test Six", SV, 1000, "Active", None, 1, "Draw the site plan", None, None, None, None, None, CARD1, "low", "2026-12-07"],
     # a staff override on the Job cards tab beats the card
     ["C916-1", "Test Seven", SV, 1000, "Active", None, 1, "Draw the site plan", None, None, None, None, None, CARD1, "high", "2026-12-07"],
@@ -211,7 +211,7 @@ check("Chase signed terms skipped once Stages reached shows it", [x["task"] for 
 check("Chase signed terms kept when only the terms were sent", [x["task"] for x in nx("C912-1")] == ["Chase signed terms"])
 c913 = nx("C913-1")
 check("a fresh card leads: one task from its first line, (by) date; admin is for Admin", len(c913) == 1 and c913[0]["source"] == "card"
-      and c913[0]["id"] == "C913-1|admin|card" and c913[0]["person"] == "Admin" and c913[0]["due"] == D(2026, 12, 8)
+      and c913[0]["id"] == "C913-1|admin|next-step" and c913[0]["person"] == "Admin" and c913[0]["due"] == D(2026, 12, 8)
       and c913[0]["task"].startswith("Open the application") and len(c913[0]["task"]) <= T.TITLE_MAX
       and c913[0]["detail"].endswith("everything we sent") and "Due 8 Dec (our target)." in c913[0]["why"])
 check("a reply names the person and the council", [x["task"] for x in by3["C913-1"] if x["source"] == "court"]
@@ -231,6 +231,52 @@ check("our own staff and monday.com are never named", [x["task"] for x in by3["C
 check("a chase uses the card's name for who we wait on", [x["task"] for x in by3["C921-1"] if x["source"] == "court"]
       == ["Call and email Sam Sample (client): no reply in 42 days"])
 check("every title is short", all(len(x["task"]) <= T.TITLE_MAX for x in tasks3))
+
+# --- a task keeps its id when its source changes (the same step from the card, then from the chain)
+def one_job_tasks(card_fresh_ok, extra_jobs=(), invoices=()):
+    w = openpyxl.Workbook(); w.remove(w.active)
+    w.create_sheet("Jobs").append(JC3)
+    ws_ = w["Jobs"]
+    ws_.append(["C922-1", "Test Id", SV, 1000, "Active", None, 1, "Issue C-ref and create job folder", None, None, None, None, None,
+                "1. Ann: Draw the site plan. (by 9 Dec 2026)", "medium" if card_fresh_ok else "low", "2026-12-06"])
+    for r in extra_jobs: ws_.append(r)
+    w.create_sheet("Invoices").append(["Invoice no", "Job ref", "Date", "Total £ (inc VAT)"])
+    w.create_sheet("Job cards").append(["Job ref", "Next action", "Override: next action"])
+    rs = w.create_sheet("Rules"); rs.append(["Service (standard)", "Task no.", "Task (do this)", "Then next task"])
+    rs.append([SV, 1, "Issue C-ref and create job folder", "Draw the site plan"])
+    rs.append([SV, 2, "Draw the site plan", "Submit the application"])
+    return T.build_tasks(w, today2, [])[0]
+via_card, via_next = one_job_tasks(True), one_job_tasks(False)
+check("id: the same job and step from the card, then from the chain, has one id",
+      [(x["source"]) for x in via_card] == ["card"] and [(x["source"]) for x in via_next] == ["next"]
+      and via_card[0]["id"] == via_next[0]["id"] == "C922-1|build|next-step")
+two_bills = [["C923-1", "Test Bills", SV, 1000, "Active", None, 1, "Raise fee account", None, None, None, None, None, None, None, None]]
+bills_wb = openpyxl.Workbook(); bills_wb.remove(bills_wb.active)
+bills_wb.create_sheet("Jobs").append(JC3); [bills_wb["Jobs"].append(r) for r in two_bills]
+for n in ("Invoices", "Job cards", "Rules"): bills_wb.create_sheet(n)
+x1 = [{"job": "C923-1", "date": D(2026, 10, 1), "net": 500.0, "total": 600.0, "number": "INV-9001", "status": "PAID", "due": 0.0}]
+x2 = [{"job": "C923-1", "date": D(2026, 11, 1), "net": 500.0, "total": 600.0, "number": "INV-9002", "status": "PAID", "due": 0.0}]
+id1 = [x["id"] for x in T.build_tasks(bills_wb, today2, x1)[0]]
+id2 = [x["id"] for x in T.build_tasks(bills_wb, today2, x2)[0]]
+check("id: a fee check is keyed by its invoice number, so two invoices make two ids",
+      id1 == ["C923-1|check|inv-9001"] and id2 == ["C923-1|check|inv-9002"])
+check("id: two chases of one job to different parties differ", T.step_key("C1-1", "chase", "the-council") != T.step_key("C1-1", "chase", "the-client"))
+
+# a reworded card keeps the id, so a done mark still holds (same kind = same step)
+def card_ids(text):
+    w = openpyxl.Workbook(); w.remove(w.active)
+    w.create_sheet("Jobs").append(JC3)
+    w["Jobs"].append(["C924-1", "Test Reword", SV, 1000, "Active", None, 1, "Draw the site plan", None, None, None, None, None,
+                      text, "medium", "2026-12-06"])
+    for n in ("Invoices", "Job cards", "Rules"): w.create_sheet(n)
+    return T.build_tasks(w, today2, [])[0]
+run1, run2 = card_ids("1. Ann: Phone the client about access"), card_ids("1. Ann: Ring the client about site access")
+check("id: a reworded card of the same kind keeps its id", len(run1) == len(run2) == 1 and run1[0]["task"] != run2[0]["task"]
+      and run1[0]["id"] == run2[0]["id"] == "C924-1|admin|next-step")
+from shared import board_list as BLX
+done_row = {run1[0]["id"]: {"Done": '{"by": "Bo", "at": "2026-12-07T09:00:00Z"}'}}
+check("id: a done mark from run 1 keeps the reworded task off the board in run 2", BLX.carry_over(run2, done_row, today2)[0] == [])
+check("id: no new id looks like an old-format one", not any(BLX.legacy_id(x["id"]) for x in tasks3 + tasks + run1 + via_card))
 
 # who does it: a role, never a person (Maxwell, 18 Dec 2026): surveying work is the Surveyor's, admin work is Admin's
 roles = T.staff_roles()

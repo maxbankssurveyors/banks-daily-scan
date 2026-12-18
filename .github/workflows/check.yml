@@ -42,8 +42,17 @@ jobs:
           python tests/test_invoices.py
           python tests/test_agents_foundation.py
           python tests/test_priority.py
+          python tests/test_next_step.py
+          python tests/test_next_step_columns.py
+          python tests/test_next_step_consistency.py
+          python tests/test_rules_sync.py
           python tests/test_fees.py
           python tests/test_xero.py
+          python tests/test_link_overrides.py
           python tests/test_board_list.py
           python tests/test_briefs.py
           python tests/test_board_timeline.py
+          python tests/test_missed.py
+          python tests/test_job_status.py
+          python tests/test_scan_incremental.py
+          python tests/test_cards_incremental.py

@@ -533,7 +533,9 @@ def to_json(services):
     return {"services": services, "rules": out}
 
 
-if __name__ == "__main__":   # python -m register.rules: rewrite job_rules.json from the chains above
+if __name__ == "__main__" and __import__("os").path.basename(globals().get("__file__", "")) == "rules.py":
+    # python -m register.rules: rewrite job_rules.json from the chains above. Not when merge_progress.py or build.py
+    # exec() this file as their own __main__ (their __file__ is theirs), or every build would try to rewrite it.
     import json, sys
     from pathlib import Path
     p = Path(__file__).resolve().parents[1] / "job_rules.json"

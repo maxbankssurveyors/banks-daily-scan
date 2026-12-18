@@ -283,5 +283,18 @@ check("default runner: claude -p headless with no tools, strict MCP, no settings
 check("prompt: steps are this job's real actions; the draft never mentions colleagues or invented dates",
       "Never a step to read the card" in B.RULES and "never mention colleagues" in B.RULES and "never a named person" in B.RULES and "ask Luke" not in B.RULES and "Do not invent a date" in B.RULES)
 
+# the brief's step is the task's own, never a card step the board did not pick
+step_t = task("C902-1", kind="admin", title="Send the terms", source="next")
+fs = B.gather(step_t, ix, GLOSSARY, STAFF, TODAY)
+check("brief step matches the task: a differing card step is not shown",
+      "Chase Jane Tucker" not in " ".join(B.task_lines(step_t, fs)))
+step_t["detail"] = "Send the terms to the client with the standard cover note"
+fs = B.gather(step_t, ix, GLOSSARY, STAFF, TODAY)
+ln = " ".join(B.task_lines(step_t, fs))
+check("brief step shows the task's own longer line", "standard cover note" in ln and "Chase Jane Tucker" not in ln)
+step_t["detail"] = "Send the terms"
+check("brief step left out when it equals the title",
+      "Next step" not in " ".join(B.task_lines(step_t, B.gather(step_t, ix, GLOSSARY, STAFF, TODAY))))
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

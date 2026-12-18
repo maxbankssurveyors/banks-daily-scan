@@ -16,7 +16,12 @@ itself did not happen. A problem in this step never fails the run or touches the
 """
 import datetime as dt, html, json, os, re
 from collections import defaultdict
+import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from shared.next_step import resolve, chain_from_rows      # noqa: E402  the one next-step resolver (shared/next_step.py)
 
 KEYS = {"Clients": ["Client ref"], "Jobs": ["Job ref"]}
 TIMELINE_KEY = ["Message id", "Job ref", "Date", "Event", "Detail"]
@@ -37,7 +42,7 @@ LIVE = "Active"   # the master's Job status is the truth: only Active jobs are l
 # Only a date named as a deadline or target counts (as in tasks.py due_from); "no movement since D", "submitted D",
 # "check: ... not evidenced (due D)" and "backlog if no progress by D" are not due dates.
 INTERNAL_DUE = re.compile(r"\b(deadline|target)(?: was)? (\d{4}-\d{2}-\d{2})", re.I)
-TABS = ("Clients", "Jobs", "Timeline", "Unmatched correspondents")
+TABS = ("Clients", "Jobs", "Timeline", "Unmatched correspondents", "Job cards", "Rules")   # the last two only feed resolve()
 
 
 def _s(v):
@@ -146,10 +151,17 @@ def compare(old, new, today=None):
         h, rows = new["Jobs"]
         status = _first(h, ["Job status"])
         check = _first(h, ["Needs human check"])
+        cards = {_s(c.get("Job ref")): c for c in new.get("Job cards", ([], []))[1]}
+        chain = chain_from_rows(new.get("Rules", ([], []))[1])
         for r in rows:
             ref = _s(r.get("Job ref"))
             if not ref: continue
-            nxt, own = _pick(r, h, NEXT_STEP), _pick(r, h, OWNER)   # the card's next action, else the scan's
+            own = _pick(r, h, OWNER)
+            try:                                       # the same step the board shows; a problem here only costs this line
+                step = resolve(r, cards.get(ref), chain, today)
+                nxt = step["text"]
+            except Exception:                          # noqa: BLE001
+                nxt = _pick(r, h, NEXT_STEP)
             if check and _s(r.get(check)).lower() in ("yes", "y", "true", "1") and not (status and CLOSED.search(_s(r.get(status)))):
                 ch["needs_check"].append({"ref": ref, "client": _s(r.get("Client ref")), "next": nxt})
             if status and _s(r.get(status)) != LIVE: continue   # Quiet, Dormant, Complete...: not live, so not overdue

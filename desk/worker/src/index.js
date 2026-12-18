@@ -977,7 +977,7 @@ function priorityTask(id, ref, card, short, me) {
   const links = [];
   if (httpsUrl(card.folder)) links.push({ href: httpsUrl(card.folder), label: "Job folder", kind: "folder" });
   if (httpsUrl(card.pdf)) links.push({ href: httpsUrl(card.pdf), label: "Job card", kind: "card" });
-  const about = [str(card["In plain English"]).trim(), str(card["Next action"]).trim() && `Next action on the job card: ${str(card["Next action"]).trim()}`]
+  const about = [str(card["In plain English"]).trim(), str(card["Next step"]).trim() && `Next step: ${str(card["Next step"]).trim()}`]
     .filter(Boolean);
   return JSON.stringify({
     id, kind: "priority", title: `Work on ${short}`.slice(0, 255), job_ref: ref, score: 0, effort_h: 1,

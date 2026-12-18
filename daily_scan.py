@@ -51,6 +51,9 @@ MAILBOXES = [m.strip() for m in cfg.get("MAILBOXES", "").split(",") if m.strip()
 INVOICE_BACKFILL_PER_RUN = int(cfg.get("INVOICE_BACKFILL_PER_RUN") or 300)
 # One-off catch-up, also read here: PDF attachments cached as unreadable before OCR existed are read again with OCR, this many a run.
 ATTACHMENT_OCR_PER_RUN = int(cfg.get("ATTACHMENT_OCR_PER_RUN") or 150)
+# Unmatched mail from the last 90 days: its attachments are read for job refs, at most this many emails needing a download a run.
+UNMATCHED_ATTACHMENT_DAYS = 90
+ATTACHMENT_UNMATCHED_PER_RUN = int(cfg.get("ATTACHMENT_UNMATCHED_PER_RUN") or 200)
 G = "https://graph.microsoft.com/v1.0"
 CARD_PDF = re.compile(r"^(00 Job card - |(00 )?C\d{1,3}-\d{1,3} Context File)", re.I)   # job cards saved by cards/run_cards.py
 NOW = dt.datetime.now(dt.timezone.utc).replace(microsecond=0, tzinfo=None)
@@ -387,8 +390,8 @@ def run():
             if m and row["confidence"] in ("high", "medium") and "third party" not in row["value"]: known.setdefault(m.group(0).lower(), row["ref"])
     tl = OUT / "job_timeline.csv"
     old_tl = list(csv.DictReader(open(tl, encoding="utf-8"))) if tl.exists() else []
-    AUTO = re.compile(r"^(automatic reply|auto(matic)?[- ]?reply|out of (the )?office|undeliverable|delivery (status|has failed)|mail delivery|read:)", re.I)
     import mail_layer as ML
+    AUTO = ML.AUTO   # one copy of the auto-reply subject test, in mail_layer
     # ---- config tables (yellow tables; edit the CSVs in config/) ----
     def cfg(name):
         p = HERE / "config" / f"{name}.csv"
@@ -397,7 +400,8 @@ def run():
     CONF = dict(own_domain=OWN, aliases=[(r["from_ref"], r["to_ref"], r.get("only_if_text_contains", "")) for r in cfg("ref_aliases")],
                 keywords=[(r["category"], r["phrase"]) for r in cfg("keywords")], roles=[(r["domain_pattern"], r["role"]) for r in cfg("domain_roles")],
                 cadence={r["role"]: int(r["days"]) for r in cfg("chase_cadence")}, deep_check_per_run=int(SET.get("deep_check_per_run", 15)),
-                rules=RULES["rules"], classify=lambda t: classify(t))
+                rules=RULES["rules"], classify=lambda t: classify(t),
+                link_overrides={r["message_id"]: r["job_ref"] for r in cfg("link_overrides") if r.get("message_id") and r.get("job_ref")})
     # ---- mail store: every message in every folder of each mailbox, full history, updated incrementally ----
     MS = OUT / "messages.jsonl"; store = {}
     if MS.exists():
@@ -469,6 +473,7 @@ def run():
                                           sent=m.get("sentDateTime") or "", received=m.get("receivedDateTime") or "", frm=frm,
                                           frm_name=(((m.get("from") or {}).get("emailAddress") or {}).get("name") or ""), to=addrs(m.get("toRecipients")),
                                           cc=addrs(m.get("ccRecipients")), subject=subj, body=ML.trim_body(((m.get("uniqueBody") or {}).get("content") or "")),
+                                          body_refs=ML.body_refs(((m.get("uniqueBody") or {}).get("content") or "")),
                                           is_draft=bool(m.get("isDraft")), is_read=m.get("isRead"), has_attachments=bool(m.get("hasAttachments")),
                                           attachments=[a.get("name", "") for a in (m.get("attachments") or [])], importance=m.get("importance", ""),
                                           categories=m.get("categories") or [], flag=(m.get("flag") or {}).get("flagStatus", ""))
@@ -548,6 +553,16 @@ def run():
     book = CM.tel_map(CA.phone_book(client_rows, prev_contacts, set(OWN_PHONES)), learned_numbers, answer_nums, set(OWN_PHONES))
     for t_, c_ in book.items():
         if c_ in clients_ml: clients_ml[c_]["emails"].add(t_)
+    # Clients-tab email addresses are client addresses too (rule 3, client level); existing addresses win
+    try:
+        taken_ = {e_ for d_ in clients_ml.values() for e_ in d_["emails"]}
+        tab_ = ML.tab_client_emails(client_rows, OWN, taken_)
+        n_tab = 0
+        for e_, c_ in tab_.items():
+            if c_ in clients_ml: clients_ml[c_]["emails"].add(e_); n_tab += 1
+        log(f"  mail: {n_tab} client addresses from the register's Clients tab")
+    except Exception as e:
+        log(f"  could not use Clients-tab addresses, carrying on: {str(e)[:100]}")
     log(f"  calls: {len(book)} client phone numbers known ({len(answer_nums)} from staff answers, {len(learned_numbers)} learned from calls)")
     cj = collections.defaultdict(set)
     for c in prev_contacts:
@@ -594,7 +609,7 @@ def run():
     mu_p = OUT / "monday_updates.csv"
     mon_up = list(csv.DictReader(open(mu_p, encoding="utf-8"))) if mu_p.exists() else []
     for u in mon_up:
-        if u["job_ref"] in jobs_ml: jobs_ml[u["job_ref"]].setdefault("monday_updates", []).append(dict(date=u["date"], author=u["author"], text=u["text"][:1500], reply_to=u["reply_to"]))
+        if u["job_ref"] in jobs_ml: jobs_ml[u["job_ref"]].setdefault("monday_updates", []).append(dict(date=u["date"], author=u["author"], text=u["text"], reply_to=u["reply_to"]))
     # ---- link, extract, flag (pass 1 to learn links, pass 2 with this run's changes queued) ----
     log(f"matching {len(store)} messages to {len(jobs_ml)} jobs (a few minutes; no progress lines during this step) ...")
     changes = collections.defaultdict(set)
@@ -699,8 +714,20 @@ def run():
         if not mm or not (j_ and conf_ in ("high", "medium") and mm.get("has_attachments")): continue
         names = [n_ for n_ in (mm.get("attachments") or []) if n_.lower().endswith((".pdf", ".docx", ".xlsx", ".xlsm"))]
         if mm.get("attachments") and not names: continue                       # only images / other files: nothing to read
-        if names and all(f"att:{mid}/{n_}" in cache for n_ in names): continue  # already read in an earlier run
+        # already done in an earlier run: rows exist, or cached by the normal path. Text the unmatched path cached ("unm:" marker) has no rows yet.
+        if ML.attachments_done(mid, names, attachments, cache): continue
         todo.append((mid, j_))
+    # unmatched recent mail: read its attachments for a job ref (rule 1a). Cached texts cost no download; downloads are capped a run.
+    unm_ids, att_refs_new = set(), [False]   # att_refs_new: some message got att_refs this run
+    try:
+        cached_refs, to_read_unm = ML.unmatched_attachment_plan(store, res["links"], cache, TODAY, ATTACHMENT_UNMATCHED_PER_RUN, UNMATCHED_ATTACHMENT_DAYS)
+        for mid, refs_ in cached_refs.items():   # already read: no download
+            if refs_ and store[mid].get("att_refs") != refs_: store[mid]["att_refs"] = refs_; att_refs_new[0] = True
+        unm_ids = set(to_read_unm)
+        for mid in to_read_unm: todo.append((mid, ""))
+        log(f"  unmatched mail: {len(to_read_unm)} emails' attachments to read for job refs (cap {ATTACHMENT_UNMATCHED_PER_RUN} a run), {len(cached_refs)} read from the cache")
+    except Exception as e:
+        log(f"  unmatched mail attachments skipped: {str(e)[:100]}")
     # one-off: PDFs cached as unreadable before OCR existed are read again with OCR (a batch a run; each is tried once)
     retry = {}
     if ocr_available():
@@ -771,6 +798,16 @@ def run():
             for nm in ocr_done:
                 k_ = f"ocr:att:{mid}/{nm}"
                 if k_ not in cache: cache[k_] = TODAY.isoformat(); cw.write(json.dumps([k_, TODAY.isoformat()]) + "\n")
+            if mid in unm_ids:   # unmatched mail: only the refs in its attachments are kept (rule 1a), no facts or rows yet
+                try:
+                    for akey, nm, at, new_read in out:
+                        if new_read and akey not in cache: cache[akey] = at; cw.write(json.dumps([akey, at]) + "\n")
+                        if "unm:" + akey not in cache: cache["unm:" + akey] = TODAY.isoformat(); cw.write(json.dumps(["unm:" + akey, TODAY.isoformat()]) + "\n")
+                    refs_ = ML.body_refs("\n".join(at for _, _, at, _ in out if at))
+                    if refs_: mm["att_refs"] = refs_; att_refs_new[0] = True
+                except Exception as e:
+                    log(f"  unmatched attachment refs skipped: {str(e)[:80]}")
+                out = []   # nothing more for unmatched mail: fall through to the progress checkpoint
             for akey, nm, at, new_read in out:
                 if new_read and (akey not in cache or (at and not cache[akey])):   # new, or an OCR re-read that found text
                     cache[akey] = at; cw.write(json.dumps([akey, at]) + "\n")
@@ -786,6 +823,15 @@ def run():
                 log(f"  {done_n}/{len(todo)} job emails' attachments read, about {left} min left"); save_partials()
     cw.flush(); save_partials()
     if todo: log(f"  attachments done in {int((time.time() - t0) / 60)} min")
+    try:
+        if att_refs_new[0]: save_store()   # attachment refs found on unmatched mail link it from the next run
+    except Exception as e:
+        log(f"  could not save attachment refs: {str(e)[:100]}")
+    # job refs that name no job on the master: never linked, listed for the Missed tab (message_id, ref, where_found)
+    try:
+        CM.save_csv(OUT / "unknown_refs.csv", ML.unknown_refs(store, res["links"], jobs_ml, CONF["aliases"], TODAY, UNMATCHED_ATTACHMENT_DAYS), ["message_id", "ref", "where_found"])
+    except Exception as e:
+        log(f"  unknown_refs.csv not written: {str(e)[:100]}")
     # ---- facts from the body of every job email (cheap, so all of them every run) ----
     log("  extracting facts from job email bodies ...")
     for mid, (j_, c_, r_, conf_) in res["links"].items():
@@ -823,6 +869,7 @@ def run():
         cols = cols or list(dict.fromkeys(k for r_ in rows_ for k in r_))
         with open(OUT / name, "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore"); w.writeheader(); w.writerows(rows_)
+    wcsv("link_override_rejects.csv", res["override_rejects"], ["message_id", "job_ref", "reason"])   # staff corrections naming no job on the master
     wcsv("messages_index.csv", res["messages"]); wcsv("email_findings.csv", res["findings"]); wcsv("drafts.csv", res["drafts"])
     wcsv("unread_important.csv", res["unread"], ["job_ref", "mailbox", "date", "frm", "role", "subject"]); wcsv("job_contacts.csv", res["contacts"])
     wcsv("curated_notes.csv", res["curated"], ["job_ref", "date", "source", "line"]); wcsv("keyword_hits.csv", res["keywords"])
@@ -912,7 +959,7 @@ def run():
         open_drafts = [t for t in ev if t["event"] == "draft"]
         rows.append(dict(job_ref=jr, client_ref=j["client"], folder_name=" | ".join(sorted(j["names"])), service=j["service"] or "", file_count=len(j["files"]),
                          last_file=max((f["modified"] for f in j["files"]), default=""), last_email_in=li, last_email_out=lo, whose_court=court, days_since_activity=days,
-                         status=status, stage=cur["stage"] if cur else "", next_action=pay_action or (rules[top + 1]["stage"] if top is not None and top + 1 < len(rules) else ("" if cur else (rules[0]["stage"] if rules else ""))),
+                         status=status, stage=cur["stage"] if cur else "", next_action=pay_action,   # the money step only; register/merge_progress.py sets the rest (one chain, shared/next_step.py)
                          stages_reached=" > ".join(f"{rules[o]['stage']} ({d})" for o, d in sorted(reached.items(), key=lambda kv: kv[1])),
                          references=";".join(sorted(j["refs"])), unsent_draft_subjects=" | ".join(t["detail"] for t in open_drafts)[:500], duplicate_folders="yes" if len(dupes.get(jr, [])) > 1 else "",
                          last_refreshed=TODAY.isoformat(), **{k: v for k, v in res["fields"].get(jr, {}).items()},

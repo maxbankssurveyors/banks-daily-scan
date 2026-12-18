@@ -120,7 +120,8 @@ rows = {REF: row}
 real = (run_cards.card_rows, run_cards.render.card_pdf, run_cards.WORK)
 work = Path(tempfile.mkdtemp())
 run_cards.card_rows = lambda x: (rows, {})
-run_cards.render.card_pdf = lambda r, c, p: Path(p).write_bytes(b"%PDF " + json.dumps(r, default=str).encode())
+run_cards.step_inputs = lambda x: ({}, {})
+run_cards.render.card_pdf = lambda r, c, p, job=None, chain=None: Path(p).write_bytes(b"%PDF " + json.dumps(r, default=str).encode())
 run_cards.WORK = work
 try:
     cfg = {"WRITE_CARDS_TO_SHAREPOINT": "yes"}; sp = SP(); m = work / "pdf_manifest.json"; quiet = lambda s: None
@@ -175,6 +176,45 @@ check("old-style hash, no evidence since the card: no AI call, card kept, new ha
       sent == [] and res["changed"] == [] and row["Where it's at"] == "Plans drawn." and str(row["Evidence hash"]).startswith(digest.HASH_PREFIX))
 sent, res, row = step(dt.datetime(2026, 11, 25))
 check("old-style hash with evidence since the card: sent to the AI", sent == [REF])
+
+# ---- CC people: a CC'd address shows as a person; a contact with no email never does ----
+s = fake_src()
+s.contacts[REF] += [{"name": "Cara Copied", "email": "cara@example.com", "role": "other", "last_seen": "2026-12-02"},
+                    {"name": "No Email", "email": "", "role": "other", "last_seen": "2026-12-03"},
+                    {"name": "Not Involved", "email": "zed@example.com", "role": "other", "last_seen": "2026-12-04"}]
+s.msgs[REF] = [dict(message_id="cc1", job_ref=REF, frm="ann@example.com", to="staff@banks.example.com", cc="cara@example.com", direction="in", date="2026-12-02",
+                    subject="Plans", link_rule="6 signals", link_confidence="high", is_draft="False", mailbox="x")]
+names = {p["name"] for p in digest.build(s, REF, T1)["people"]}
+check("a CC'd address shows up as a person on the card", "Cara Copied" in names)
+check("a contact with no email is not shown, and an uninvolved other is not shown", "No Email" not in names and "Not Involved" not in names)
+
+# ---- the daily limit takes the oldest cards first (three changed jobs, a limit of two) ----
+def step_many(cards_by_ref, cfg):
+    wb = Workbook(); wb.active.title = "Jobs"; wb["Jobs"].append(["Job ref"])
+    ws = wb.create_sheet("Job cards"); ws.append(["Job ref", "Evidence hash", "Card updated", "Where it's at"])
+    for r, upd in cards_by_ref.items():
+        wb["Jobs"].append([r]); ws.append([r, digest.HASH_PREFIX + "stale", upd, "Plans drawn."])
+    p = Path(tempfile.mkdtemp()) / "new.xlsx"; wb.save(p)
+    sent = []
+    saved = (digest.Sources, run_cards.ai_step.run, run_cards.WORK)
+    fs = fake_src()
+    for r in cards_by_ref:
+        if r != REF: fs.jobs[r] = [dict(fs.jobs[REF][0], **{"Job ref": r})]
+    digest.Sources = lambda wb, wl=None: fs
+    run_cards.ai_step.run = lambda dgs, cfg, log: (sent.extend(d["ref"] for d in dgs), ({}, {"calls": 0}))[1]
+    run_cards.WORK = p.parent
+    try: run_cards.cards_step(p, None, cfg, lambda s: None, only_refs=list(cards_by_ref), today=T1)
+    finally: digest.Sources, run_cards.ai_step.run, run_cards.WORK = saved
+    return sent
+sent = step_many({"C901-2": dt.datetime(2026, 12, 5), "C901-1": dt.datetime(2026, 11, 1), "C901-3": dt.datetime(2026, 12, 1)},
+                 {"cards_ai_per_run": "2"})
+check("deferred_oldest_first: the two oldest cards are done first", sent == ["C901-1", "C901-3"])
+# ---- trim counts, for the Missed tab ----
+check("a small job: nothing trimmed", digest.build(fake_src(), REF, T1)["trimmed"] == {"events_dropped": 0, "emails_cut": 0})
+s = fake_src(); s.mupdates[REF] = [{"date": f"2026-12-{1 + i % 7:02d}", "author": "Sam", "text": f"Update number {i}."} for i in range(60)]
+tr = digest.build(s, REF, T1)["trimmed"]
+g = digest.build(s, REF, T1)
+check("more than 45 recent events: the ones left out are counted", tr["events_dropped"] >= 1 and tr["events_dropped"] == 61 - len(g["events"]) and tr["emails_cut"] == 0)
 
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

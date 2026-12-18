@@ -663,7 +663,7 @@ def research(packs, existing, wb, rows, ref, cfg, log=print, cap=40, today=None,
         p = packs[pid]
         client = clients.get(str((jobs.get(p["job_ref"]) or {}).get("Client ref") or "").strip(), {})
         ev = digests.get(p["job_ref"]) or {}
-        ev = {k: v for k, v in ev.items() if k not in ("hash", "previous_card")}
+        ev = {k: v for k, v in ev.items() if k not in ("hash", "previous_card", "trimmed")}
         evj = json.dumps(ev, ensure_ascii=False, default=str)
         if len(evj) > MAX_EVIDENCE: ev["events"] = ev.get("events", [])[: max(5, len(ev.get("events", [])) * MAX_EVIDENCE // len(evj))]
         ev["found_in_documents"] = scan.found(p["job_ref"])
