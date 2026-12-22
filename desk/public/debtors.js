@@ -1,4 +1,4 @@
-// Debtors list: every invoice with money still to pay, as Xero shows it, oldest first. Built from the All jobs rows
+// Debtors list: every invoice with money still to pay, as Xero shows it, oldest first until a heading is clicked. Built from the All jobs rows
 // (the pipeline adds each job's "Unpaid invoices" and "Owed £" from the Xero copy, register/tasks.job_cards), so it
 // needs no extra request. Read only: chasing is done from Xero, never from here.
 
@@ -34,7 +34,31 @@ export function debtLines(jobs, today) {
   return out.sort((a, b) => (b.days ?? 1e9) - (a.days ?? 1e9) || a.client.localeCompare(b.client));
 }
 
-export const debtorsUI = { q: "", age: "" };
+// one per table column: heading, the value it sorts on, and whether the first click puts the biggest or newest first
+export const COLUMNS = [
+  { key: "client", label: "Client", val: (l) => l.client },
+  { key: "job", label: "Job", val: (l) => l.ref },
+  { key: "number", label: "Invoice", val: (l) => l.number },
+  { key: "date", label: "Sent", val: (l) => l.date, down: true },
+  { key: "days", label: "Days", val: (l) => l.days, down: true },
+  { key: "total", label: "Invoice total", val: (l) => l.total, down: true },
+  { key: "due", label: "Still owed", val: (l) => l.due, down: true },
+  { key: "who", label: "Who", val: (l) => l.who },
+];
+
+// a sorted copy; lines with nothing in that column go last whichever way round
+export function sortLines(lines, key, down) {
+  const { val } = COLUMNS.find((c) => c.key === key);
+  const blank = (v) => v == null || v === "";
+  return [...lines].sort((a, b) => {
+    const x = val(a), y = val(b);
+    if (blank(x) || blank(y)) return blank(x) - blank(y);
+    const n = typeof x === "number" || typeof y === "number" ? x - y : String(x).localeCompare(String(y), "en-GB", { numeric: true });
+    return down ? -n : n;
+  });
+}
+
+export const debtorsUI = { q: "", age: "", sort: "days", down: true };
 
 export function renderDebtors(root, jobs, open, today) {
   const ui = debtorsUI, all = debtLines(jobs, today);
@@ -46,7 +70,7 @@ export function renderDebtors(root, jobs, open, today) {
   const big = el("p", "debt-big"); big.append(el("strong", null, money(sum(all))), el("span", null, " owed to the firm"));
   const clients = new Set(all.map((l) => l.client)).size;
   head.append(big, el("p", "debt-sub", all.length
-    ? `${all.length} unpaid invoice${all.length === 1 ? "" : "s"} from ${clients} client${clients === 1 ? "" : "s"}, oldest first. From Xero, read each morning.`
+    ? `${all.length} unpaid invoice${all.length === 1 ? "" : "s"} from ${clients} client${clients === 1 ? "" : "s"}. From Xero, read each morning. Click a column heading to sort.`
     : "Nothing is owed, as far as Xero shows. Xero is read each morning."));
 
   const bar = el("div", "jobs-bar");
@@ -60,7 +84,15 @@ export function renderDebtors(root, jobs, open, today) {
   const wrap = el("div", "debt-wrap");
   const table = el("table", "debt-table");
   const tr = el("tr");
-  for (const h of ["Client", "Job", "Invoice", "Sent", "Days", "Invoice total", "Still owed", "Who"]) { const th = el("th", null, h); th.scope = "col"; tr.append(th); }
+  const heads = COLUMNS.map((c) => {
+    const th = el("th"), b = el("button", "debt-sort", c.label); th.scope = "col"; b.type = "button";
+    b.onclick = () => {                       // same heading again turns it round
+      ui.down = ui.sort === c.key ? !ui.down : !!c.down;
+      ui.sort = c.key; draw();
+    };
+    th.append(b); tr.append(th);
+    return th;
+  });
   const thead = el("thead"); thead.append(tr);
   const tbody = el("tbody");
   table.append(thead, tbody); wrap.append(table);
@@ -93,7 +125,11 @@ export function renderDebtors(root, jobs, open, today) {
       b.onclick = () => { ui.age = ui.age === a.key ? "" : a.key; draw(); };
       return b;
     }));
-    const rows = base.filter((l) => !ui.age || l.age === ui.age);
+    const rows = sortLines(base.filter((l) => !ui.age || l.age === ui.age), ui.sort, ui.down);
+    heads.forEach((th, i) => {
+      if (COLUMNS[i].key === ui.sort) th.setAttribute("aria-sort", ui.down ? "descending" : "ascending");
+      else th.removeAttribute("aria-sort");
+    });
     count.textContent = `${rows.length} of ${all.length} invoices, ${money(sum(rows))} still owed`
       + (ui.age ? `: ${AGES.find((a) => a.key === ui.age).label.toLowerCase()} only, click it again to show all` : "");
     tbody.replaceChildren(...rows.map((l) => {

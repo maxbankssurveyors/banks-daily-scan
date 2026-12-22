@@ -904,6 +904,11 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .debt-table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .debt-table th { background: var(--soft); text-align: left; padding: 10px; border-bottom: 1px solid var(--line-strong); font-size: 14px; color: var(--plum); white-space: nowrap; }
 .debt-table td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.debt-sort { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; color: inherit; cursor: pointer; white-space: nowrap; }
+.debt-sort::after { content: "\2195"; margin-left: 4px; opacity: .35; }
+.debt-table th[aria-sort="ascending"] .debt-sort::after { content: "\2191"; opacity: 1; }
+.debt-table th[aria-sort="descending"] .debt-sort::after { content: "\2193"; opacity: 1; }
+.debt-sort:hover { text-decoration: underline; }
 .debt-table tbody tr { cursor: pointer; transition: background var(--fast); }
 .debt-table tbody tr:hover, .debt-table tbody tr:focus-visible { background: var(--icon-tint); outline: none; }
 .debt-table tbody td:first-child { box-shadow: inset 5px 0 0 var(--age, transparent); padding-left: 14px; }
@@ -918,7 +923,9 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .debt-list li { padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl); }
 @media (max-width: 760px) {
   .debt-wrap { background: none; border: 0; box-shadow: none; }
-  .debt-table thead { display: none; }
+  .debt-table thead, .debt-table thead tr { display: block; }
+  .debt-table thead tr { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .debt-table th { padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-ctl); }
   .debt-table { display: block; }
   .debt-table tbody { display: grid; gap: 10px; }
   .debt-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; padding: 12px 14px 12px 16px; background: var(--surface); border: 1px solid var(--line); border-left: 6px solid var(--age, var(--line-strong)); border-radius: var(--r-card); box-shadow: var(--shadow); }
