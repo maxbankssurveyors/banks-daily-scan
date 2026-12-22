@@ -22,16 +22,23 @@ def main(script):
             old.rmdir()
     log = d / f"{now:%H%M%S}-{step}.log"
     t0 = dt.datetime.now(dt.timezone.utc)
+    env = {k: v for k, v in os.environ.items() if k != "GITHUB_STEP_SUMMARY"}   # the run page is public too
     with open(log, "w", encoding="utf-8", errors="replace") as f:
-        rc = subprocess.run(["bash", "-e", script], stdout=f, stderr=subprocess.STDOUT).returncode
+        p = subprocess.Popen(["bash", "-e", script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+                             encoding="utf-8", errors="replace")
+        for line in p.stdout:
+            if line.startswith("::add-mask::"):      # GitHub must see this to hide the secret; the log must not keep it
+                print(line, end="", flush=True)
+            else:
+                f.write(line); f.flush()
+        rc = p.wait()
     secs = int((dt.datetime.now(dt.timezone.utc) - t0).total_seconds()); took = f"{secs // 60}m {secs % 60}s"
     if rc == 0:
         print(f"done ({took})")
-    else:   # the last line says why (an error type or our own exit message); emails and long numbers are hidden
+    else:   # only the kind of error: its message can name a client, a file or a cell's value
         last = next((l for l in reversed(log.read_text(encoding="utf-8", errors="replace").splitlines()) if l.strip()), "")
-        last = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<email>", last)
-        last = re.sub(r"\d[\d ]{4,}\d", "<number>", last)[:200]
-        print(f"failed (exit {rc}, {took}): {last}")
+        kind = re.match(r"(?:[A-Za-z_]\w*\.)*([A-Z]\w*(?:Error|Exception))(?=:|\s*$)", last)
+        print(f"failed (exit {rc}, {took})" + (f": {kind.group(1)}" if kind else ""))
         print(f"Full log (if the state was saved): SharePoint state, output/ci_logs/{now:%Y-%m-%d}/{log.name}")
     return rc
 

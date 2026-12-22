@@ -314,8 +314,6 @@ def run(old_path, new_path, out_dir, cfg, log, sp=None, token_fn=None, write=Fal
                     kept_edits=list(kept_edits or []))
     (out_dir / "run_changes.json").write_text(json.dumps(log_json, indent=1, ensure_ascii=False), encoding="utf-8")
     log(f"  run report: {len(ch['changed'])} field changes, {len(ch['timeline'])} timeline entries, {len(ch['overdue'])} overdue")
-    if os.environ.get("GITHUB_STEP_SUMMARY"):  # shows the report on the GitHub Actions run page
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f: f.write(md + "\n")
     if write and sp:
         folder = cfg.get("REPORT_FOLDER") or (cfg.get("REGISTER_PATH", "").rsplit("/", 1)[0] + "/Scan reports")
         stamp = f"{now:%Y-%m-%d %H%M}"
