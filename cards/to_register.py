@@ -72,6 +72,13 @@ def glossary_lookup(glossary, terms, texts):
             seen |= names; out.append(f"{name}: {meaning}")
     return "\n".join(out)
 
+def _who(row, sent):
+    """" [Jane Tucker (client) → Luke]": who sent the emails a history row cites, from their headers, never the AI."""
+    found = list(dict.fromkeys(sent[c] for c in row.get("cites") or [] if c in sent))
+    if not found: return ""
+    more = f"; +{len(found) - 2} more" if len(found) > 2 else ""
+    return f" [{'; '.join(found[:2])}{more}]"
+
 def ai_cells(dg, card, problems, glossary, today):
     from validate import reader_text
     wf = card.get("waiting_for") or {}
@@ -98,7 +105,8 @@ def ai_cells(dg, card, problems, glossary, today):
     first = (card.get("next_steps") or [{}])[0]
     kd = card.get("key_date") or {}
     key = (f"{kd.get('date')} – {kd.get('what')}" + (" (this date has passed)" if kd.get("passed") else "")) if kd.get("date") else ""
-    tl = [f"{r.get('date')} · {r.get('src') or 'FILE'} · {r.get('text')}" for r in card.get("history") or []]
+    sent = {e.get("id"): e.get("from_to") for e in dg.get("events", []) if e.get("from_to")}
+    tl = [f"{r.get('date')} · {r.get('src') or 'FILE'} · {r.get('text')}{_who(r, sent)}" for r in card.get("history") or []]
     rc = card.get("register_correction") or {}
     why = str(wf.get("what") or "") + (f" Waiting since {wf['since']}." if wf.get("since") else "")
     return {"Job in short": card.get("job_title") or "", "In plain English": card.get("summary") or "", "Client story": card.get("client_story") or "",

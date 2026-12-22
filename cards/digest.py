@@ -331,7 +331,7 @@ def build(src, ref, today):
         lvl = "CLIENT CALL, job not certain: " if m.get("client_level") else ""
         weak = " (weak link, may be another job)" if m.get("weak_link") else ""
         add("E", m.get("date"), mailbox_chip(m.get("mailbox")), f"{lvl}{'IN' if m.get('direction') == 'in' else 'OUT'} {who} [{m.get('role') or ''}] – {clip(m.get('subject'), 120)}{weak}",
-            body=b.get("body") or "", source=m["message_id"], internal=(m.get("role") == "internal"))
+            body=b.get("body") or "", source=m["message_id"], internal=(m.get("role") == "internal"), from_to=m.get("from_to") or "")
     for r in src.drafts.get(ref, []):
         add("D", r.get("modified"), mailbox_chip(r.get("mailbox")), f"UNSENT DRAFT (tags: {r.get('tags') or '-'}) to {r.get('to') or '(no recipient)'} – {clip(r.get('subject'), 120)} – {clip(r.get('preview'), 300)}")
     # Week-ahead notes and internal round-up emails cover many jobs at once: keep only the lines about this job.
@@ -424,7 +424,7 @@ def build(src, ref, today):
             body = body_text(raw, lim)
             if len(body_text(raw, 10 ** 9)) > lim: emails_cut += 1
             if body: e["text"] += " | " + body
-    events = [{k: e[k] for k in ("id", "date", "src", "text") if k in e} for e in keep_ev]
+    events = [{k: e[k] for k in ("id", "date", "src", "text", "from_to") if e.get(k) or (k != "from_to" and k in e)} for e in keep_ev]
     c = src.cards.get(ref, {})
     human = {"override_waiting_on": str(c.get("Override: waiting on") or ""), "override_next_action": str(c.get("Override: next action") or ""),
              "human_note": str(c.get("Human note") or ""), "jobs_tab_notes": facts["jobs_tab_notes"]}

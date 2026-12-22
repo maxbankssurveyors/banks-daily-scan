@@ -589,7 +589,8 @@ def updates_by_job(timeline, ref, n=5):
         ev = _txt(r.get("Event")).lower()
         label = UPDATE_LABEL.get(ev, ev.capitalize() or "Update")
         who = _txt(r.get("Who / party"))
-        if ev == "email in" and who: label += " from " + ("the client" if who.lower() == "client" else who)
+        if ev in ("email in", "email out") and _txt(r.get("From → to")): label += ", " + _txt(r.get("From → to"))
+        elif ev == "email in" and who: label += " from " + ("the client" if who.lower() == "client" else who)
         what = label + (f": {_txt(r.get('Detail'))}" if _txt(r.get("Detail")) else "")
         if _txt(r.get("Stage it marks")): what += f" (stage: {_txt(r.get('Stage it marks'))})"
         if len(what) > 160: what = what[:157].rstrip() + "..."

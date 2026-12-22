@@ -218,10 +218,10 @@ def finalise(built: Path, live: Path | None, out_dir: Path, cfg_dir: Path, gen_f
     tl = rows("job_timeline.csv")
     if tl:
         tl = board_timeline.merge(tl, out_dir / "board_events.csv")   # every board event, every day: the file is the record
-        cols = ["Job ref", "Client ref", "Client (folder)", "Date", "Event", "Stage it marks", "Detail", "Who / party", "Mailbox", "Folder", "isDraft", "isRead", "Message id", "Matched keywords", "One-line summary"]
+        cols = ["Job ref", "Client ref", "Client (folder)", "Date", "Event", "Stage it marks", "Detail", "Who / party", "Mailbox", "Folder", "isDraft", "isRead", "Message id", "Matched keywords", "One-line summary", "From → to"]
         data = [{"Job ref": t["job_ref"], "Client ref": t["job_ref"].split("-")[0], "Client (folder)": folder_of.get(t["job_ref"].split("-")[0], ""), "Date": t["date"], "Event": t["event"],
                  "Stage it marks": t.get("stage_marked", ""), "Detail": t.get("detail", ""), "Who / party": t.get("who / party", ""), "Mailbox": t.get("mailbox", ""), "Folder": t.get("folder", ""),
-                 "isDraft": t.get("is_draft", ""), "isRead": t.get("is_read", ""), "Message id": t.get("message_id", ""), "Matched keywords": t.get("matched_keywords", "")} for t in tl]
+                 "isDraft": t.get("is_draft", ""), "isRead": t.get("is_read", ""), "Message id": t.get("message_id", ""), "Matched keywords": t.get("matched_keywords", ""), "From → to": t.get("from_to", "")} for t in tl]
         pos = wb.sheetnames.index("Timeline") if "Timeline" in wb.sheetnames else None
         ws = table_tab(wb, "Timeline", cols, data, [10, 9, 24, 11, 10, 30, 60, 22, 22, 14, 7, 7, 14, 24, 40])
         if pos is not None: wb.move_sheet(ws, offset=pos - wb.sheetnames.index("Timeline"))

@@ -11,6 +11,7 @@ Inputs (all plain data):
 Outputs: dict of tables (lists of dicts) + per-job fields, see process().
 """
 import re, json, collections, functools, datetime as dt
+from shared import senders
 OWN_NUMBERS = set()   # the firm's own phone numbers (OWN_PHONES setting): never a client's; set by daily_scan.py
 
 # ---------------------------------------------------------------- references
@@ -466,6 +467,8 @@ def process(messages, jobs, clients, config, today, prev_queue=None, run_changes
     links = link_all(messages, ctx)
     # tables
     msg_rows, findings, drafts, unread, contacts, curated, kw_rows, dl_rows = [], [], [], [], {}, [], [], []
+    book, staff = senders.name_book(messages.values()), config.get("staff") or []
+    who_is = lambda a: role_of(a, roles, client_emails, own)
     per = collections.defaultdict(lambda: dict(msgs=[], refs=set(), deadlines=[], kws=[], drafts=[], unread=[]))
     for mid, m in messages.items():
         j, c, rule, conf = links[mid]
@@ -479,7 +482,8 @@ def process(messages, jobs, clients, config, today, prev_queue=None, run_changes
         msg_rows.append(dict(message_id=mid, conversation_id=m.get("conversation_id", ""), mailbox=m.get("mailbox"), folder=m.get("folder"), date=recv,
                              direction="draft" if m.get("is_draft") else ("out" if out else "in"), frm=m.get("frm"), to=";".join(m.get("to") or []), cc=";".join(m.get("cc") or []),
                              subject=(m.get("subject") or "")[:200], is_draft=m.get("is_draft"), is_read=m.get("is_read"), job_ref=j, client_ref=c,
-                             link_rule=rule, link_confidence=conf, keywords=";".join(k[1] for k in kws), refs=";".join(v for _, v in refs), role=role_other))
+                             link_rule=rule, link_confidence=conf, keywords=";".join(k[1] for k in kws), refs=";".join(v for _, v in refs), role=role_other,
+                             from_to=senders.label(m, who_is, book, own, staff)))
         if conf == "low" or (not j and c):
             findings.append(dict(message_id=mid, date=recv, subject=m.get("subject", "")[:150], frm=m.get("frm"), client_ref=c, link_rule=rule, link_confidence=conf))
         # drafts (from isDraft, never the sender field)

@@ -266,7 +266,8 @@ def _master_email(col, tl, event, staff):
     return {"date": c["date"], "who": txt(c.get("who"), 120), "role": txt(c.get("role"), 80),
             "subject": txt(row.get("Detail"), 200) if row else None,
             "summary": txt(row.get("One-line summary"), 300) if row else None,
-            "mailbox_owner": _mailbox_owner(row.get("Mailbox"), staff) if row else None}
+            "mailbox_owner": _mailbox_owner(row.get("Mailbox"), staff) if row else None,
+            "from_to": txt(row.get("From → to"), 200) if row else None}
 
 def gather(task, wb, glossary=None, staff=None, today=None):
     """Facts for one task, from the workbook (or an Index of it). Pure: reads only what it is given.
@@ -283,6 +284,7 @@ def gather(task, wb, glossary=None, staff=None, today=None):
 
     events = [{"date": iso(t.get("Date")), "what": txt(t.get("Event"), 40), "detail": txt(t.get("Detail"), 300),
                "party": txt(t.get("Who / party"), 80), "summary": txt(t.get("One-line summary"), 300),
+               "from_to": txt(t.get("From → to"), 200),
                "stage": txt(t.get("Stage it marks"), 120)}
               for t in tl if str(t.get("Event") or "").lower() not in ("file", "photos")][-6:]
     files = [txt(t.get("Detail"), 200) for t in tl if str(t.get("Event") or "").lower() == "file"][-8:]
@@ -290,6 +292,7 @@ def gather(task, wb, glossary=None, staff=None, today=None):
     email = None
     if last_in:
         email = {"from": txt(last_in.get("Who / party"), 120), "date": iso(last_in.get("Date")),
+                 "from_to": txt(last_in.get("From → to"), 200),
                  "subject": txt(last_in.get("Detail"), 300), "summary": txt(last_in.get("One-line summary"), 400),
                  "mailbox_owner": _mailbox_owner(last_in.get("Mailbox"), staff)}
     ours = _master_email(job.get("Last outbound (date | to | role)"), tl, "email out", staff)
@@ -380,6 +383,7 @@ def fixed_parts(task, facts, staff=None):
         who = e.get("from") or ""
         if who.lower() in ("other", "others"): who = "another party"
         elif who[:1].islower(): who = "the " + who          # a role from the Timeline ("client", "council (Fylde)")
+        if e.get("from_to"): who = e["from_to"].split(" → ")[0]   # the sender by name
         email = {"from": who or "someone outside the firm", "date": e["date"],
                  "summary": e.get("summary") or e.get("subject") or "", "owner": e["mailbox_owner"], "href": ""}
     ask = "Surveyor"   # who to ask for a professional view: the role, never a named person
@@ -446,7 +450,8 @@ def _email_line(e, ours=True):
     """'Our last email: 26 Oct 2026, to x ("Subject"), from Luke's mailbox.'"""
     bits = [day_text(e["date"])]
     who = _who(e.get("who"), e.get("role"))
-    if who: bits.append(("to " if ours else "from ") + who)
+    if e.get("from_to"): bits.append(e["from_to"])
+    elif who: bits.append(("to " if ours else "from ") + who)
     line = ("Our last email: " if ours else "Their last email: ") + ", ".join(bits)
     if e.get("subject"): line += f' ("{_s(e["subject"], 90)}")'
     if e.get("mailbox_owner"): line += f", in {e['mailbox_owner']}'s mailbox"

@@ -56,3 +56,4 @@ jobs:
           python tests/test_job_status.py
           python tests/test_scan_incremental.py
           python tests/test_cards_incremental.py
+          python tests/test_senders.py

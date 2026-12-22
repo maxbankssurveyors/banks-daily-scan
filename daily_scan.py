@@ -401,7 +401,8 @@ def run():
                 keywords=[(r["category"], r["phrase"]) for r in cfg("keywords")], roles=[(r["domain_pattern"], r["role"]) for r in cfg("domain_roles")],
                 cadence={r["role"]: int(r["days"]) for r in cfg("chase_cadence")}, deep_check_per_run=int(SET.get("deep_check_per_run", 15)),
                 rules=RULES["rules"], classify=lambda t: classify(t),
-                link_overrides={r["message_id"]: r["job_ref"] for r in cfg("link_overrides") if r.get("message_id") and r.get("job_ref")})
+                link_overrides={r["message_id"]: r["job_ref"] for r in cfg("link_overrides") if r.get("message_id") and r.get("job_ref")},
+                staff=[r["name"].strip() for r in cfg("staff") if (r.get("name") or "").strip()])
     # ---- mail store: every message in every folder of each mailbox, full history, updated incrementally ----
     MS = OUT / "messages.jsonl"; store = {}
     if MS.exists():
@@ -843,7 +844,7 @@ def run():
     store_start = min(((mm["received"] or mm["sent"])[:10] for mm in store.values() if (mm["received"] or mm["sent"])), default="9999")
     timeline = [t for t in old_tl if t["event"].startswith("email") and t["date"] < store_start] + [t for t in old_tl if t["event"] == "invoice"]
     for t in timeline:
-        for k in ("mailbox", "folder", "is_draft", "is_read", "message_id", "matched_keywords"): t.setdefault(k, "")
+        for k in ("mailbox", "folder", "is_draft", "is_read", "message_id", "matched_keywords", "from_to"): t.setdefault(k, "")
     seen_int = set()
     for row in sorted(res["messages"], key=lambda r: (r["mailbox"] != "luke@" + OWN, r["date"])):
         if not row["job_ref"] or row["link_confidence"] not in ("high", "medium"): continue
@@ -855,7 +856,7 @@ def run():
                          "stage_marked": "", "detail": ("UNSENT DRAFT: " if row["direction"] == "draft" else "") + row["subject"][:150],
                          "who / party": row["role"] if row["direction"] != "draft" else ("needs review" if "Needs Luke" in (mm.get("categories") or []) else "draft"),
                          "mailbox": row["mailbox"], "folder": row["folder"], "is_draft": row["is_draft"], "is_read": row["is_read"],
-                         "message_id": row["message_id"], "matched_keywords": row["keywords"]})
+                         "message_id": row["message_id"], "matched_keywords": row["keywords"], "from_to": row["from_to"]})
     for jr in jobs: jobs[jr]["emails"] = []
     for row in res["messages"]:
         if row["job_ref"] in jobs and row["link_confidence"] in ("high", "medium") and row["direction"] != "draft":
@@ -926,7 +927,7 @@ def run():
             i = RR.step_for(j["service"] or "", "invoice", nth=n_inv[t["job_ref"]]); n_inv[t["job_ref"]] += 1
             t["stage_marked"] = rules_[i]["stage"] if i is not None and i < len(rules_) else ""
     with open(tl, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=["job_ref", "date", "event", "stage_marked", "detail", "who / party", "mailbox", "folder", "is_draft", "is_read", "message_id", "matched_keywords"], extrasaction="ignore")
+        w = csv.DictWriter(f, fieldnames=["job_ref", "date", "event", "stage_marked", "detail", "who / party", "mailbox", "folder", "is_draft", "is_read", "message_id", "matched_keywords", "from_to"], extrasaction="ignore")
         w.writeheader(); w.writerows(timeline)
     with open(rf, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f); w.writerow(["job_ref", "reference"])
