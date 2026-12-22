@@ -26,7 +26,6 @@ def run_merge(live_rules=None):
     """merge_progress on one made-up job. live_rules: (service, {step: Then next task}) written as the live master's Rules tab."""
     d = Path(tempfile.mkdtemp())
     for f in ("services.py", "rules.py", "merge_progress.py"): shutil.copy(REG / f, d / f)
-    shutil.copy(REG / "data" / "sla.tsv", d / "sla.tsv")
     with open(d / "jobs_progress.csv", "w", newline="", encoding="utf-8") as f:
         csv.writer(f).writerow(["job_ref", "folder_name", "service", "found_in", "invoiced_gbp", "invoice_count", "confidence"])
     (d / "invoices_clean.tsv").write_text("job_ref\tservice\n", encoding="utf-8")
