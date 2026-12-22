@@ -64,6 +64,9 @@ def load_triggers(path=CFG / "report_triggers.csv"):
              "not_job": rx(r["not_job"]), "done": rx(r["done_files"])} for r in rows if (r.get("report_type") or "").strip()]
 
 
+JOB_REF = re.compile(r"\bC(\d{1,5})-(\d{1,4})(?!\d)", re.I)
+
+
 def files_by_job(timeline, ref):
     """Timeline tab -> {job ref: [file names, file events and sent emails, lower case]}."""
     out = {}
@@ -71,6 +74,8 @@ def files_by_job(timeline, ref):
         ev = _txt(r.get("Event")).lower()
         if "file" not in ev and ev != "email out": continue     # a letter sent by email counts as written
         jr = ref(r.get("Job ref"))
+        named = JOB_REF.findall(_txt(r.get("Detail")))
+        if named and jr not in {f"C{a}-{b}" for a, b in named}: continue      # another job's report, kept here as an example
         if jr: out.setdefault(jr, []).append((_txt(r.get("Detail")) + " " + _txt(r.get("Stage it marks"))).lower())
     return out
 

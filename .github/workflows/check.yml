@@ -48,6 +48,7 @@ jobs:
           python tests/test_next_step_columns.py
           python tests/test_next_step_consistency.py
           python tests/test_rules_sync.py
+          python tests/test_report_triggers.py
           python tests/test_fees.py
           python tests/test_xero.py
           python tests/test_link_overrides.py

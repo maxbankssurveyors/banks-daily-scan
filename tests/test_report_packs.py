@@ -136,12 +136,6 @@ check("a terms of business pack already started leaves once the document is in t
 def stage_job(service, stage, name="Job"):
     return {"Service (standard)": service, "Stage (auto)": stage, "Instruction name": name}
 T = RP.load_triggers()
-check("new triggers fire on the master's real stages",
-      "accountants_letter" in RP.wanted(stage_job("Grants - Countryside Stewardship Capital", "Answer any RPA information request"), T, [])
-      and "form_of_appointment" in RP.wanted(stage_job("Utilities & compensation - Offshore wind / transmission", "Advise client on the notice / consultation"), T, [])
-      and "terms_of_business" not in RP.wanted(stage_job("Valuation", "Send fee proposal and terms of engagement"), T, [])
-      and "rle1_answers" in RP.wanted(stage_job("Grants - SFI", "If needed: update land with the RPA (land cover, field boundaries, add land to SBI)"), T, []))
-
 # questions that don't fit the job are dropped from the pack, not left blank
 FARM_IDS = {"stock", "store", "engineering", "fill", "caravan", "occupation", "housing_need", "part6_reason"}
 PS = RP.load_templates()["planning_statement"]
@@ -153,7 +147,7 @@ farm = ps_pack("retrospective livestock shed extension", "Retrospective permissi
 check("test_farm_questions_kept_for_farm", FARM_IDS <= {q["id"] for q in farm["questions"]})
 sfi_t = [t for t in RP.load_triggers() if t["type"] == "sfi_advice_letter"]
 def sfi_wanted(name):
-    return "sfi_advice_letter" in RP.wanted({"Service (standard)": "Grants - SFI", "Stage (auto)": "Prepare the application",
+    return "sfi_advice_letter" in RP.wanted({"Service (standard)": "Grants - SFI", "Stage (auto)": "Draft the SFI actions and payments in the SFI calculator",
                                              "Instruction name": name}, sfi_t, [])
 check("test_sfi_chase_gets_no_advice_pack", not sfi_wanted("SFI chase for payment") and not sfi_wanted("SFI query on the offer"))
 check("sfi advice letter still wanted for a plain SFI job", sfi_wanted("SFI advice letter for the farm"))
