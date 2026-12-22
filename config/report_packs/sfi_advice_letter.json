@@ -114,6 +114,10 @@
       "when": "SFI long form",
       "kit_ref": [
         "Total area (acres and ha)"
+      ],
+      "options": [
+        "Quote the area in the intro",
+        "Leave the area out of the intro"
       ]
     },
     {
@@ -152,6 +156,10 @@
       "when": "no SBI",
       "kit_ref": [
         "SBI held?"
+      ],
+      "options": [
+        "Happy to register with the RPA by phone",
+        "Not happy to register by phone"
       ]
     },
     {
@@ -266,6 +274,10 @@
       "judgement": true,
       "kit_ref": [
         "Window eligibility (area on the window's reference date; live ELM revenue agreements)"
+      ],
+      "options": [
+        "Eligible for the window now open",
+        "Not eligible for the window now open"
       ]
     },
     {
@@ -331,6 +343,10 @@
       ],
       "kit_ref": [
         "Meeting outcome: apply now or client deciding"
+      ],
+      "options": [
+        "Agreed to apply now",
+        "Client still deciding"
       ]
     },
     {
@@ -350,6 +366,10 @@
       "judgement": true,
       "kit_ref": [
         "Other schemes to mention"
+      ],
+      "options": [
+        "No other scheme in this letter",
+        "Another scheme to mention"
       ]
     },
     {
@@ -375,6 +395,10 @@
         {
           "from": "firm"
         }
+      ],
+      "options": [
+        "Keep the scheme status paragraph",
+        "Leave the scheme status paragraph out"
       ]
     },
     {
@@ -418,6 +442,10 @@
       "judgement": true,
       "kit_ref": [
         "Fee basis"
+      ],
+      "options": [
+        "Current fee basis",
+        "Earlier fee basis for this client"
       ]
     },
     {
@@ -427,6 +455,10 @@
       "judgement": true,
       "kit_ref": [
         "Fee example base"
+      ],
+      "options": [
+        "Estimated grant",
+        "Round figure"
       ]
     },
     {
@@ -453,7 +485,11 @@
           "from": "firm"
         }
       ],
-      "when": "Capital Grants letter"
+      "when": "Capital Grants letter",
+      "options": [
+        "Short letter only",
+        "Add points to note, next steps and annex"
+      ]
     },
     {
       "id": "csf_needed",
@@ -488,6 +524,10 @@
       "when": "Capital Grants letter",
       "kit_ref": [
         "CSF support held"
+      ],
+      "options": [
+        "Yes, CSF visit or letter in last 2 years",
+        "No CSF visit or letter in last 2 years"
       ]
     },
     {

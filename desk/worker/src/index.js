@@ -738,6 +738,23 @@ const NO_FORMS = "The client form is not set up yet. Ask Maxwell.";
 const FORM_QS = 60, FORM_Q = 500, FORM_HINT = 300, FORM_START = 2000;
 const FROM_FORM = "client form";
 const clip = (v, n) => str(v).slice(0, n);
+// a question's `only` ({other id: [options]}), read against the saved pack state exactly as applies() in pack.js does
+function questionApplies(q, all, answers) {
+  if (!obj(q.only)) return true;
+  return Object.entries(q.only).every(([id, wanted]) => {
+    const other = id !== q.id && all.find((x) => obj(x) && x.id === id);
+    if (!other || !Array.isArray(wanted) || !wanted.length) return true;
+    const a = obj(answers[id]);
+    if (a?.na) return true;
+    const text = str(a?.answer ?? other.answer);
+    if (!a?.ticked || !text.trim()) return false;
+    const parts = text.replace(/^\s*\[check\]\s*/i, "").split(";").map((x) => x.trim());
+    const has = (o) => parts.includes(String(o).trim());
+    if (wanted.some(has)) return true;
+    const known = (Array.isArray(other.options) ? other.options : []).some(has);
+    return !known && (!a.agent || !!str(answers[q.id]?.answer ?? q.answer).trim());   // see applies()
+  });
+}
 
 async function clientForm(request, env, me, rawId) {
   let id;
@@ -768,8 +785,10 @@ async function clientForm(request, env, me, rawId) {
   const p = obj(parseJson(item.fields?.Task, null)) || {};
   const st = obj(parseJson(item.fields?.Notes, null)) || {};
   const answers = obj(st.answers) || {};
-  const questions = (Array.isArray(p.questions) ? p.questions : []).filter((q) => {
-    if (!obj(q) || !str(q.id) || q.judgement) return false;
+  const all = Array.isArray(p.questions) ? p.questions : [];
+  const questions = all.filter((q) => {
+    if (!obj(q) || !str(q.id) || q.judgement || q.later) return false;   // later: waits on work not done yet
+    if (!questionApplies(q, all, answers)) return false;
     const onForm = Array.isArray(q.get) && q.get.some((s) => obj(s) && s.from === "client_form");   // a fact the client knows
     if (q.who !== "client" && !onForm && !(q.status == null && q.group === "client")) return false;   // old packs say group only
     const a = obj(answers[q.id]);

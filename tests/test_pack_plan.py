@@ -139,5 +139,27 @@ check("site question from the client's address is [check]", sp["questions"][0]["
 check("other master answers stay found", sp["questions"][1]["answer"] == "X Ltd")
 check("a [check] site answer plans as check", PP.plan(sp, True)["questions"][0]["status"] == "check")
 
+# the reviewer's reasons for blanks
+whys = {"a": "client_only", "b": "site_visit", "c": "not_yet", "d": "judgement", "e": "not_found", "f": "not_applicable",
+        "g": "not_yet", "h": "not_yet", "i": "not_found"}
+qs = [{"id": i, "q": "x", "who": "office", "get": [{"from": "evidence"}]} for i in "abcdef"]
+qs += [{"id": "g", "q": "x", "who": "office", "get": [{"from": "evidence"}], "answer": "known"},
+       {"id": "h", "q": "x", "who": "surveyor", "judgement": True, "later": True},
+       {"id": "i", "q": "x", "who": "client", "get": [{"from": "evidence"}, {"from": "photos"}]}]
+p = pack(qs, tried={"evidence": True, "photos": 0}); p["research"]["reasons"] = whys
+p = PP.plan(p, True)
+check("each reason is plain English", [q_of(p, i)["tried"] for i in "abcdef"] == [[PP.REVIEWED[whys[i]]] for i in "abcdef"]
+      and len({q_of(p, i)["tried"][0] for i in "abcdef"}) == 6 and not any("_" in q_of(p, i)["tried"][0] for i in "abcdef"))
+check("not_yet sets later on an ask question only", q_of(p, "c")["later"] is True
+      and [i for i in "abcdefghi" if "later" in q_of(p, i)] == ["c"])
+check("a reason does not apply to an answered question or a judgement one", q_of(p, "g")["status"] == "found"
+      and "tried" not in q_of(p, "g") and q_of(p, "h")["tried"] == ["for the surveyor to decide"])
+check("the photos note stays with a reason", q_of(p, "i")["tried"] == [PP.REVIEWED["not_found"], "no photos added yet"])
+
+# a whole folder of documents is counted, not listed on every question
+p = PP.plan(pack([{"id": "a", "q": "x", "who": "office", "get": [{"from": "documents", "words": "a"}]}],
+                 tried={"documents": [f"Letter {i}.pdf" for i in range(300)]}), True)
+check("many documents are counted", q_of(p, "a")["tried"] == ["not in the 300 documents read from the job folder"])
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

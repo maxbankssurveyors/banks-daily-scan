@@ -24,6 +24,15 @@ NO_SITE = "no site postcode or address on the master"
 PERSON = "only a person can answer this"
 NO_PHOTOS = "no photos added yet"
 NOT_IN_PHOTOS = "not visible in the photos added"
+DOCS_NAMED = 8          # more documents than this are counted, not listed: the note is repeated on every question
+REVIEWED = {            # why the reviewer found nothing (research["reasons"]), in plain English
+    "client_only": "only the client knows this",
+    "site_visit": "needs a visit to the site",
+    "not_yet": "does not exist yet",
+    "judgement": "needs the surveyor's opinion",
+    "not_found": "searched for in the job's files and public records, not found",
+    "not_applicable": "does not seem to fit this job",
+}
 SURVEYOR_ONLY = re.compile(r"^\s*surveyor to decide", re.I)     # an older pack's way of saying judgement
 JUDGEMENT = "for the surveyor to decide"
 
@@ -43,6 +52,7 @@ def _reason(s, tried):
     if kind == "evidence": return EVIDENCE
     if kind == "documents":
         docs = tried.get("documents") or []
+        if len(docs) > DOCS_NAMED: return f"not in the {len(docs)} documents read from the job folder"
         return f"not in the documents read: {', '.join(docs)}" if docs else NO_DOCS
     if kind == "public":
         pub = tried.get("public") or {}
@@ -76,10 +86,11 @@ def plan(pack, researched):
     """Set each question's status (and tried, for ask) and pack["plan"]. researched: the pack's research is current.
     -> the pack."""
     tried = (pack.get("research") or {}).get("tried") or {}
+    reviewed = (pack.get("research") or {}).get("reasons") or {}
     counts = {"found": 0, "check": 0, "ask": {"office": 0, "surveyor": 0, "client": 0}}
     to_try = False
     for q in pack.get("questions", []):
-        q.pop("tried", None)
+        q.pop("tried", None); q.pop("later", None)
         srcs = _sources(q)
         if any(s.get("from") != "master" for s in srcs): to_try = True
         judgement = start_status(q) == "judgement" or bool(SURVEYOR_ONLY.match(q.get("q") or ""))
@@ -95,6 +106,10 @@ def plan(pack, researched):
         if judgement:
             q["who"] = "surveyor"; reasons = [JUDGEMENT]
         elif not srcs: reasons = [PERSON]
+        elif reviewed.get(q.get("id")) in REVIEWED:          # the reviewer looked: its reason says more than the sources
+            why = reviewed[q["id"]]
+            if why == "not_yet": q["later"] = True
+            reasons = [REVIEWED[why]] + [_reason(s, tried) for s in srcs if s.get("from") == "photos"]
         else:
             reasons = []
             for s in srcs:

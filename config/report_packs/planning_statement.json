@@ -1,19 +1,278 @@
 {
   "type": "planning_statement",
   "report": "Planning Statement",
+  "retired": [
+    "resubmission"
+  ],
   "questions": [
     {
       "id": "frame",
       "who": "surveyor",
-      "q": "Which type: new, resubmission, retrospective, small farm works, engineering works or caravan annex? Full or householder?",
-      "get": [
-        {
-          "from": "evidence"
-        }
-      ],
+      "q": "What kind of job is this?",
       "kit_ref": [
         "Frame (new, resubmission, retrospective, small works)"
+      ],
+      "judgement": true,
+      "options": [
+        "New farm building",
+        "Cover over an existing store",
+        "Yard, track or ground works",
+        "Horses: stables or arena",
+        "Change of use or other business",
+        "New home or annex",
+        "Already built (retrospective)",
+        "Trying again after a refusal"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "why_principle",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why is it acceptable here in principle?",
+      "options": [
+        "Farming belongs in the countryside",
+        "Supports a rural business",
+        "Farm diversification",
+        "Replaces an existing building",
+        "Reuses an existing building",
+        "Green Belt: a farm building is allowed",
+        "Green Belt: already developed land",
+        "Inside or beside the village",
+        "Could be done without this permission"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "why_needed",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why is it needed?",
+      "options": [
+        "Not enough space now",
+        "Stock, feed or machinery left outside",
+        "Existing buildings are not suitable",
+        "Wet ground, mud or dirty run-off",
+        "Animal health or welfare",
+        "Safer or easier to use",
+        "The business or family is growing",
+        "A grant or adviser supports it",
+        "Local demand for it"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "why_here",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why this spot and this size?",
+      "options": [
+        "Sits with the existing buildings",
+        "Uses the existing access",
+        "No better place on the holding",
+        "Avoids the best farmland",
+        "Avoids land that floods",
+        "On hardstanding or a used yard",
+        "Size matches the need, no more",
+        "Height is needed for machinery"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "why_looks",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why will it look right?",
+      "options": [
+        "Usual design for a local farm building",
+        "Matches the buildings beside it",
+        "No taller than the buildings beside it",
+        "Screened by trees, hedges or buildings",
+        "Little seen from roads or footpaths",
+        "Muted colours or natural materials",
+        "New planting is offered",
+        "Tidies up the site"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "why_neighbours",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why won't neighbours be affected?",
+      "options": [
+        "Homes are far enough away",
+        "Buildings or trees in between",
+        "No change to how the site is used",
+        "Quiet use, or normal hours",
+        "Already a noisy area",
+        "No complaints so far",
+        "It will reduce smell, noise or flies",
+        "Nearest home belongs to the farm"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "why_roads",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why is it fine for the roads?",
+      "options": [
+        "Uses the existing access",
+        "Little or no extra traffic",
+        "Fewer trips than now",
+        "Good visibility at the access",
+        "Room to park and turn on site",
+        "Safer than the present access"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "weak_point",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "What might the council object to?",
+      "options": [
+        "Nothing stands out",
+        "Green Belt or open countryside",
+        "How it looks in the landscape",
+        "Neighbours: noise, smell or privacy",
+        "Roads or access",
+        "Flooding or drainage",
+        "Wildlife, trees or hedges",
+        "Listed building or conservation area",
+        "Whether it is really needed"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "weak_answer",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "How do we answer that?",
+      "options": [
+        "The evidence shows no real harm",
+        "A planning condition controls it",
+        "The design was changed to deal with it",
+        "A specialist report supports us",
+        "The benefits outweigh it",
+        "The council allowed similar nearby",
+        "It is no worse than what is there now"
+      ],
+      "pick": "many",
+      "only": {
+        "weak_point": [
+          "Green Belt or open countryside",
+          "How it looks in the landscape",
+          "Neighbours: noise, smell or privacy",
+          "Roads or access",
+          "Flooding or drainage",
+          "Wildlife, trees or hedges",
+          "Listed building or conservation area",
+          "Whether it is really needed"
+        ]
+      }
+    },
+    {
+      "id": "why_refusal",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "What has changed since the refusal?",
+      "options": [
+        "The design or size has changed",
+        "The site has moved",
+        "New specialist report",
+        "Better proof of need",
+        "Planning policy has changed",
+        "Inspector accepted the other points",
+        "Council missed or misread evidence"
+      ],
+      "pick": "many",
+      "only": {
+        "frame": [
+          "Trying again after a refusal"
+        ]
+      },
+      "kit_ref": [
+        "Answer to the dismissal reason (specialist report lines)"
       ]
+    },
+    {
+      "id": "why_benefits",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "What are the main benefits?",
+      "options": [
+        "Keeps the farm viable",
+        "Better animal welfare",
+        "Less pollution",
+        "Local jobs or services",
+        "More food grown or stored",
+        "Gains for wildlife",
+        "Tidier or safer site",
+        "Keeps an old building in use"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "pre_app_line",
+      "q": "How do we mention the pre-application advice?",
+      "who": "surveyor",
+      "judgement": true,
+      "options": [
+        "None was sought",
+        "The council was supportive",
+        "Concerns raised, now dealt with",
+        "Do not mention it"
+      ],
+      "pick": "one"
+    },
+    {
+      "id": "bng",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Biodiversity net gain: which applies?",
+      "options": [
+        "Exempt: house or garden application",
+        "Exempt: already built",
+        "Exempt: tiny habitat loss",
+        "Exempt: small site",
+        "A biodiversity metric is done",
+        "A biodiversity metric is needed"
+      ],
+      "pick": "one"
+    },
+    {
+      "id": "conditions",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Which conditions are we happy to accept?",
+      "kit_ref": [
+        "Condition offer list and strategy"
+      ],
+      "options": [
+        "Built to the approved drawings",
+        "Agreed materials or colours",
+        "Planting scheme",
+        "Farm use only",
+        "Limited working hours",
+        "Drainage details",
+        "No extra outside lighting",
+        "Bird or bat boxes",
+        "None offered"
+      ],
+      "pick": "many",
+      "reason": true
     },
     {
       "id": "applicant",
@@ -45,7 +304,8 @@
       ]
     },
     {
-      "id": "site", "site": true,
+      "id": "site",
+      "site": true,
       "who": "surveyor",
       "q": "Site address, the site name as the council spells it, and grid reference",
       "get": [
@@ -161,6 +421,7 @@
     },
     {
       "id": "stock",
+      "applies": "(?i)farm|agricultur|livestock|holding|part 6|caravan|worker",
       "who": "client",
       "q": "Current stock numbers by type. Are you happy for stock and business figures to appear on the public register?",
       "get": [
@@ -185,7 +446,16 @@
       "prefill": "client.livestock",
       "kit_ref": [
         "Stock numbers by type"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "New farm building",
+          "Cover over an existing store",
+          "Yard, track or ground works",
+          "Already built (retrospective)",
+          "Trying again after a refusal"
+        ]
+      }
     },
     {
       "id": "use",
@@ -251,12 +521,6 @@
       "kit_ref": [
         "Pre-app requests or reports on the site"
       ]
-    },
-    {
-      "id": "pre_app_line",
-      "q": "Surveyor to decide: what should the statement say about the pre-application advice?",
-      "who": "surveyor",
-      "judgement": true
     },
     {
       "id": "precedent",
@@ -446,11 +710,15 @@
       "who": "office",
       "q": "Average annual rainfall at the nearest Met Office station (1991-2020), for the rainfall over a midden or store",
       "get": [],
-      "when": "Stores and middens",
       "kit_ref": [
         "Average annual rainfall",
         "Rainfall over the midden (m³ a year)"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "Cover over an existing store"
+        ]
+      }
     },
     {
       "id": "access",
@@ -528,21 +796,6 @@
       ]
     },
     {
-      "id": "bng",
-      "who": "surveyor",
-      "judgement": true,
-      "q": "Surveyor to decide: biodiversity net gain route (exempt and why, or a metric), and which bird or bat boxes to offer"
-    },
-    {
-      "id": "conditions",
-      "who": "surveyor",
-      "judgement": true,
-      "q": "Surveyor to decide: conditions to offer, their wording and timing",
-      "kit_ref": [
-        "Condition offer list and strategy"
-      ]
-    },
-    {
       "id": "related_apps",
       "who": "surveyor",
       "q": "Which application this resubmits, and any parallel, companion or sister application on the holding",
@@ -581,22 +834,16 @@
           "from": "evidence"
         }
       ],
-      "when": "Resubmissions only",
       "kit_ref": [
         "Appeal outcome, reasons, paragraph numbers",
         "What the Inspector accepted (quotes)",
         "s70A risk (within 2 years of a dismissed appeal)"
-      ]
-    },
-    {
-      "id": "resubmission",
-      "who": "surveyor",
-      "judgement": true,
-      "q": "Surveyor to decide: how we answer the refusal or appeal reason (specialist report lines to use)",
-      "when": "Resubmissions only",
-      "kit_ref": [
-        "Answer to the dismissal reason (specialist report lines)"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "Trying again after a refusal"
+        ]
+      }
     },
     {
       "id": "business_risk",
@@ -614,10 +861,14 @@
           "from": "evidence"
         }
       ],
-      "when": "Resubmissions only",
       "kit_ref": [
         "Business-risk narrative"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "Trying again after a refusal"
+        ]
+      }
     },
     {
       "id": "enforcement",
@@ -628,21 +879,29 @@
           "from": "evidence"
         }
       ],
-      "when": "Retrospective applications only",
       "kit_ref": [
         "Enforcement officer name, role, inspection month, concern"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "Already built (retrospective)"
+        ]
+      }
     },
     {
       "id": "retro_split",
       "who": "surveyor",
       "judgement": true,
       "q": "Surveyor to decide: one application or several, use class of each part, whether any use is ancillary, and how much of the enforcement emails to mention",
-      "when": "Retrospective applications only",
       "kit_ref": [
         "Elements, and one application or several",
         "Ancillary or separate; use class"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "Already built (retrospective)"
+        ]
+      }
     },
     {
       "id": "appeal_warning",
@@ -653,7 +912,11 @@
           "from": "evidence"
         }
       ],
-      "when": "Retrospective applications only"
+      "only": {
+        "frame": [
+          "Already built (retrospective)"
+        ]
+      }
     },
     {
       "id": "title",
@@ -689,10 +952,14 @@
           "words": "block plan|location plan"
         }
       ],
-      "when": "Retrospective applications only",
       "kit_ref": [
         "Area of each use and site (m², ha, acres)"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "Already built (retrospective)"
+        ]
+      }
     },
     {
       "id": "retro_site",
@@ -709,12 +976,16 @@
           "from": "evidence"
         }
       ],
-      "when": "Retrospective applications only",
       "kit_ref": [
         "Surface type, level, drainage",
         "Wash-water disposal",
         "Surfacing under and around the building"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "Already built (retrospective)"
+        ]
+      }
     },
     {
       "id": "retro_use",
@@ -735,12 +1006,16 @@
           "words": "licence|occupation agreement"
         }
       ],
-      "when": "Retrospective applications only",
       "kit_ref": [
         "Vehicle arrival (driven or transporter), movements, security",
         "Operator, customers, hours, staff of a building use",
         "Occupier's premises and distance (locational need)"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "Already built (retrospective)"
+        ]
+      }
     },
     {
       "id": "grant",
@@ -758,13 +1033,22 @@
           "from": "evidence"
         }
       ],
-      "when": "Grant-funded works",
       "kit_ref": [
         "Grant item, agreement number, start date, CSF approval date"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "New farm building",
+          "Cover over an existing store",
+          "Yard, track or ground works",
+          "Already built (retrospective)",
+          "Trying again after a refusal"
+        ]
+      }
     },
     {
       "id": "store",
+      "applies": "(?i)farm|agricultur|livestock|holding|part 6|caravan|worker",
       "who": "client",
       "q": "What is stored and what drains to it, how long has the structure been there, how often is it emptied and spread, and any odour or fly complaints?",
       "get": [
@@ -778,16 +1062,21 @@
           "from": "evidence"
         }
       ],
-      "when": "Roof or cover over an existing structure only",
       "kit_ref": [
         "What the store holds; what drains to it",
         "Age of the existing structure (lawful status)",
         "Complaints about odour or flies",
         "Emptying and spreading routine"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "Cover over an existing store"
+        ]
+      }
     },
     {
       "id": "part6_reason",
+      "applies": "(?i)farm|agricultur|livestock|holding|part 6|caravan|worker",
       "who": "surveyor",
       "q": "Why full permission and not farm permitted development (Part 6): which limit applies (25 m classified road, 400 m protected building, fill source), and the measured distance?",
       "get": [
@@ -804,15 +1093,22 @@
           "words": "site plan"
         }
       ],
-      "when": "Farm buildings, roofs and engineering works",
       "kit_ref": [
         "Part 6 reason for full permission (limit and measured distance)",
         "Why full permission, not Part 6",
         "Part 6 exclusions (A.1(h) 25 m classified road, A.1(i) 400 m protected building)"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "New farm building",
+          "Cover over an existing store",
+          "Yard, track or ground works"
+        ]
+      }
     },
     {
       "id": "engineering",
+      "applies": "(?i)farm|agricultur|livestock|holding|part 6|caravan|worker",
       "who": "surveyor",
       "q": "Engineering works: area filled (ha), existing water or ground level against the yard (m AOD), inlets, outlets, culverts and flood storage role, and finished surface and levels",
       "get": [
@@ -821,16 +1117,21 @@
           "words": "topo|drainage|BNG|PEA|drawing"
         }
       ],
-      "when": "Engineering works only",
       "kit_ref": [
         "Area of the feature filled (ha)",
         "Existing water/ground level vs adjoining yard level (m AOD)",
         "Inlet, outlet, culverts, link to ditch; flood storage role",
         "Finished surface and levels"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "Yard, track or ground works"
+        ]
+      }
     },
     {
       "id": "fill",
+      "applies": "(?i)farm|agricultur|livestock|holding|part 6|caravan|worker",
       "who": "client",
       "q": "Fill: where it comes from, volume, tonnage, loads, filling period and hours, and any waste exemption or permit",
       "get": [
@@ -841,11 +1142,15 @@
           "from": "evidence"
         }
       ],
-      "when": "Engineering works only",
       "kit_ref": [
         "Fill source, volume, tonnage, loads, filling period, hours",
         "Waste exemption or permit for imported fill"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "Yard, track or ground works"
+        ]
+      }
     },
     {
       "id": "ecology",
@@ -857,13 +1162,18 @@
           "words": "eDNA|PEA|ecology|GCN"
         }
       ],
-      "when": "Ponds and engineering works",
       "kit_ref": [
         "GCN / amphibian survey result and date"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "Yard, track or ground works"
+        ]
+      }
     },
     {
       "id": "caravan",
+      "applies": "(?i)farm|agricultur|livestock|holding|part 6|caravan|worker",
       "who": "client",
       "q": "Caravan annex: length, width, internal height, cladding, roof and colour, two sections assembled on site, and its position and distance from the house",
       "get": [
@@ -878,17 +1188,22 @@
           "from": "evidence"
         }
       ],
-      "when": "Caravan annex only",
       "kit_ref": [
         "Unit size (length, width), GEA",
         "Internal floor-to-ceiling height (3.05 m limit)",
         "Cladding, roof, colour",
         "Two sections, assembled on site, movable",
         "Position in the garden, distance from the main dwelling"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "New home or annex"
+        ]
+      }
     },
     {
       "id": "occupation",
+      "applies": "(?i)farm|agricultur|livestock|holding|part 6|caravan|worker",
       "who": "client",
       "q": "Who will live in the annex, under any lease or payment, and is any separate plot made?",
       "get": [
@@ -899,10 +1214,14 @@
           "from": "evidence"
         }
       ],
-      "when": "Caravan annex only",
       "kit_ref": [
         "Occupation terms (rent, lease, separate plot)"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "New home or annex"
+        ]
+      }
     },
     {
       "id": "building_spec",
@@ -920,14 +1239,19 @@
           "words": "drawing|specification"
         }
       ],
-      "when": "New farm buildings only",
       "kit_ref": [
         "Ventilation and cladding of livestock bays",
         "Reason for eaves height"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "New farm building"
+        ]
+      }
     },
     {
       "id": "housing_need",
+      "applies": "(?i)farm|agricultur|livestock|holding|part 6|caravan|worker",
       "who": "client",
       "q": "How much covered housing do you have now, how many head need it at the peak, and which health or welfare problems will the building prevent?",
       "get": [
@@ -945,11 +1269,15 @@
           "words": "planning statement|vet"
         }
       ],
-      "when": "New livestock buildings only",
       "kit_ref": [
         "Existing housing space vs stock housed at peak",
         "Welfare risks of the stock stage housed"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "New farm building"
+        ]
+      }
     },
     {
       "id": "replaced",
@@ -967,10 +1295,14 @@
           "topic": "register"
         }
       ],
-      "when": "Retrospective farm buildings only",
       "kit_ref": [
         "Building replaced (size, use, date removed)"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "Already built (retrospective)"
+        ]
+      }
     },
     {
       "id": "build_dates",
@@ -988,10 +1320,14 @@
           "from": "evidence"
         }
       ],
-      "when": "Retrospective farm buildings only",
       "kit_ref": [
         "Build start and completion dates"
-      ]
+      ],
+      "only": {
+        "frame": [
+          "Already built (retrospective)"
+        ]
+      }
     }
   ],
   "photos": [

@@ -81,6 +81,11 @@
       ],
       "kit_ref": [
         "Agency basis (sole, joint, sub-agent); lead agent details"
+      ],
+      "options": [
+        "Sole agent",
+        "Joint agent",
+        "Sub-agent"
       ]
     },
     {
@@ -129,7 +134,11 @@
       "id": "print_acreage",
       "q": "Surveyor to decide: print the acreage now or not?",
       "who": "surveyor",
-      "judgement": true
+      "judgement": true,
+      "options": [
+        "Print the acreage now",
+        "Leave the acreage off for now"
+      ]
     },
     {
       "id": "guide_price",
@@ -268,7 +277,11 @@
       "id": "subject_to_planning",
       "q": "Surveyor to decide: use the \"(Subject to planning)\" line for further potential or not?",
       "who": "surveyor",
-      "judgement": true
+      "judgement": true,
+      "options": [
+        "Use the \"Subject to planning\" line",
+        "Leave the \"Subject to planning\" line out"
+      ]
     },
     {
       "id": "dev_potential",
@@ -586,6 +599,10 @@
       ],
       "kit_ref": [
         "Pre-emption, options, restrictions"
+      ],
+      "options": [
+        "Yes, a title problem to settle first",
+        "No title problem to settle first"
       ]
     },
     {
@@ -608,6 +625,10 @@
       ],
       "kit_ref": [
         "Hazards for viewers"
+      ],
+      "options": [
+        "Yes, there are hazards for viewers",
+        "No hazards for viewers"
       ]
     },
     {
@@ -714,6 +735,11 @@
       "when": "land is in the sale",
       "kit_ref": [
         "Overage retained on sale"
+      ],
+      "options": [
+        "Yes, an overage on the land",
+        "No overage on the land",
+        "Leave the overage to the surveyor"
       ]
     },
     {
@@ -732,7 +758,11 @@
         }
       ],
       "when": "land is in the sale",
-      "kit_ref": []
+      "kit_ref": [],
+      "options": [
+        "Yes, there are agreements on the land",
+        "No agreements on the land"
+      ]
     }
   ],
   "photos": [

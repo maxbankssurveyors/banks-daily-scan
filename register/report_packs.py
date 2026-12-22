@@ -114,10 +114,12 @@ def build_pack(tpl, jr, job, client, card, visit=""):
     an older template keeps its group. kit_ref stays in the template (the List item has a size limit)."""
     from register.pack_needs import derived_group
     rows = {"client": client, "job": job, "card": card}
+    fit = f"{_txt(job.get('Instruction name'))} {_txt(card.get(PREFILL['card.plain_english'][1]))}"
     qs = []
     for q in tpl.get("questions", []):
-        item = {"id": q["id"], "group": derived_group(q) if "who" in q else q.get("group", "office"), "q": q["q"]}
-        for k in ("who", "get", "judgement"):
+        if q.get("applies") and not re.search(q["applies"], fit): continue     # a question that doesn't fit this job
+        item ={"id": q["id"], "group": derived_group(q) if "who" in q else q.get("group", "office"), "q": q["q"]}
+        for k in ("who", "get", "judgement", "options", "pick", "reason", "only"):
             if k in q: item[k] = q[k]
         if q.get("when"): item["hint"] = q["when"]
         key = PREFILL.get(_prefill_key(q) or "")
@@ -192,7 +194,7 @@ def publish(lst, wanted_packs, existing=None, log=print, finished=lambda pid: Fa
         if dismissed(existing.get(tid, {})): continue          # staff said "not needed": never brought back
         if len(text) > TASK_JSON_MAX and p.get("research"):   # keep the answers and what was tried, drop the raw research copy
             r = p["research"]
-            p = dict(p, research={k: r[k] for k in ("fp", "at", "tried") if r.get(k) is not None} | {"answers": []})
+            p = dict(p, research={k: r[k] for k in ("fp", "at", "tried", "reasons", "evidence") if r.get(k) is not None} | {"answers": []})
             text = json.dumps(p, ensure_ascii=False, separators=(",", ":"))
         if len(text) > TASK_JSON_MAX:
             log(f"Report packs: {pid} is too long for the List; left off"); continue

@@ -39,7 +39,7 @@ HASH_FACTS = ("service", "monday_stage", "deadline", "fee")         # the only r
 DOC_PER_JOB, DOC_CHARS = 5, 800     # document-text events per job (newest first) and characters of each
 MONDAY_CHARS, CLIENT_UPDATES = 1500, 6   # one clip for a Monday update; client-level updates added to each Active job
 GRANT_SKIP = ("client_ref", "job_ref", "file", "modified")
-ATT_PER_JOB, ATT_CHARS = 5, 1500   # attachment events per job (newest first) and characters of text from each
+ATT_PER_JOB, ATT_CHARS = 5, 1500   # daily cards only: attachments per job (newest first) and characters of each; report research reads all
 CLIENT_CALLS = 6   # newest client-level phone calls (job not certain) added to each of that client's cards
 
 def clip(s, n):
@@ -65,6 +65,7 @@ def by_job(rs, key="job_ref"):
 
 class Sources:
     """Everything the digests need, loaded once per run."""
+    full_attachments = False   # report research sets True: every attachment, full text. Daily cards keep the caps.
     def __init__(self, wb_new, wb_live=None):
         from common import read_sheet
         _, jobs = read_sheet(wb_new, "Jobs"); _, clients = read_sheet(wb_new, "Clients")
@@ -159,13 +160,14 @@ class Sources:
                     if not need: break
 
     def job_attachments(self, ref):
-        """The newest readable attachments of the job's emails (one per file name), at most ATT_PER_JOB."""
+        """The readable attachments of the job's emails (one per file name), newest first: ATT_PER_JOB for the daily
+        cards, all of them for report research (full_attachments)."""
         out, names = [], set()
         for r in sorted(self.attachments.get(ref, []), key=lambda r: (r.get("date") or "", r.get("key") or ""), reverse=True):
             nm = (r.get("name") or "").strip().lower()
             if not r.get("key") or nm in names: continue
             names.add(nm); out.append(r)
-            if len(out) >= ATT_PER_JOB: break
+            if not self.full_attachments and len(out) >= ATT_PER_JOB: break
         return out
 
     def load_attachment_texts(self, keys):
@@ -357,12 +359,12 @@ def build(src, ref, today):
         if (r.get("deadline"), r.get("sentence")) in seen_n: continue
         seen_n.add((r.get("deadline"), r.get("sentence")))
         add("X", r.get("date"), "EMAIL", f"Deadline {r.get('deadline')} ({r.get('trigger')}): {clip(r.get('sentence'), 220)}")
-    atts = src.job_attachments(ref)   # the text of the job emails' attachments (newest few), read by daily_scan
+    atts = src.job_attachments(ref)   # the text of the job emails' attachments (see job_attachments), read by daily_scan
     src.load_attachment_texts([a["key"] for a in atts])
     for a in atts:
         t = src._att_text.get(a["key"])
         if t and t.strip():
-            add("A", a.get("date"), "EMAIL", f"Attachment '{a.get('name')}' on email '{clip(a.get('email_subject'), 100)}': {clip(t, ATT_CHARS)}")
+            add("A", a.get("date"), "EMAIL", f"Attachment '{a.get('name')}' on email '{clip(a.get('email_subject'), 100)}': {re.sub(r'\s+', ' ', t).strip() if src.full_attachments else clip(t, ATT_CHARS)}")
     for r in src.invoices.get(ref, []):
         add("I", r.get("date"), "FILE", f"Invoice {r.get('invoice_no')} £{r.get('total_gbp') or r.get('total') or ''} to {r.get('billed_to')}")
     for r in src.mupdates.get(ref, []):

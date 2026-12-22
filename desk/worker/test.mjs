@@ -1198,6 +1198,25 @@ check("past expires_at: expired, no links, nobody's turn", r.json?.agreement.exp
   check("merge: a client answer to a held-back question replaces the unchanged agent answer", A.mail?.answer === "Paid up now" && A.mail.from === "client form"
     && A.kept?.answer === "All paid");
 }
+// ---------------------------------------------------------------- client forms: a question with `only` that does not apply
+{
+  const make = async (n, frame, extra = {}) => {
+    const PID = `C${n}-1|planning_statement`;
+    const Q = (id, o) => ({ id, q: `${id}?`, status: "ask", who: "client", ...o });
+    addItem({ TaskId: `_report|${PID}`, BoardDate: "_reports", Title: "Pack", Task: JSON.stringify({ report: "Planning Statement", client: "Fell Farm",
+      due: "2027-01-15", photos: [], questions: [
+        { id: "frame", q: "frame?", who: "surveyor", judgement: true, options: ["New", "Built"], pick: "many" },
+        Q("built", { only: { frame: ["Built"] } }), Q("plain", {}), Q("orphan", { only: { nope: ["x"] } }),
+      ], ...extra }), Notes: JSON.stringify({ answers: frame ? { frame } : {} }) });
+    const res = await call(`/api/reports/${encodeURIComponent(PID)}/form`, { method: "POST", body: {}, w: worker });
+    return res.json?.form ? JSON.parse(rows("SELECT questions FROM forms WHERE id = ?", res.json.form.id)[0].questions).map((q) => q.id).join(",") : res.status;
+  };
+  check("client form only: other still open (no answer, or unticked) leaves it out", await make(161) === "plain,orphan"
+    && await make(162, { answer: "Built", ticked: false }) === "plain,orphan");
+  check("client form only: ticked answer with the option asks it, without leaves it out", await make(163, { answer: "New; Built", ticked: true }) === "built,plain,orphan"
+    && await make(164, { answer: "New", ticked: true }) === "plain,orphan");
+  check("client form only: other not applicable asks it", await make(165, { answer: "", na: true }) === "built,plain,orphan");
+}
 // ---------------------------------------------------------------- signing emails (desk/sign/README.md "Emailing signers")
 {
   const MAIL_SCOPE = "openid profile email offline_access https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Files.ReadWrite.All";

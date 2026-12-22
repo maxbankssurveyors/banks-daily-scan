@@ -16,28 +16,34 @@ def ocr_available():
     """True when the OCR tools (poppler's pdftoppm and tesseract) are installed; they are not on a normal office PC."""
     return bool(shutil.which("pdftoppm") and shutil.which("tesseract"))
 
-def ocr_pdf(b, maxpages=8, timeout=120):
-    """Text of a scanned PDF via pdftoppm + tesseract, first maxpages pages only. "" if the tools are missing or anything fails."""
+def ocr_pdf(b, maxpages=None, timeout=120):
+    """Text of a scanned PDF via pdftoppm + tesseract. maxpages None reads every page; timeout is per page. "" if the tools are missing or anything fails."""
     if not b or not ocr_available(): return ""
     try:
         env = dict(os.environ, OMP_THREAD_LIMIT="1")   # several attachments are read at once: one core each
         with tempfile.TemporaryDirectory() as d:
             src = os.path.join(d, "in.pdf")
             with open(src, "wb") as f: f.write(b)
-            subprocess.run(["pdftoppm", "-r", "200", "-gray", "-png", "-f", "1", "-l", str(maxpages), src, os.path.join(d, "page")],
-                           check=True, capture_output=True, timeout=timeout * max(1, maxpages))
+            last = ["-l", str(maxpages)] if maxpages else []
+            subprocess.run(["pdftoppm", "-r", "200", "-gray", "-png", "-f", "1", *last, src, os.path.join(d, "page")],
+                           check=True, capture_output=True, timeout=timeout * (maxpages or max(1, _pdf_pages(b))))
             imgs = sorted((x for x in os.listdir(d) if x.startswith("page") and x.endswith(".png")), key=lambda x: int(re.sub(r"\D", "", x) or 0))
             out = []
-            for img in imgs[:maxpages]:
+            for img in imgs[:maxpages]:   # [:None] is every page
                 r = subprocess.run(["tesseract", os.path.join(d, img), "stdout", "-l", "eng"], capture_output=True, timeout=timeout, env=env)
                 if r.returncode == 0: out.append(r.stdout.decode("utf-8", "replace"))
             return "\n".join(out).strip()
     except Exception:
         return ""
 
+def _pdf_pages(b):
+    try: return len(PdfReader(io.BytesIO(b)).pages) if PdfReader else 1
+    except Exception: return 1
+
 def _chars(t): return len(re.sub(r"\s", "", t or ""))
 
-def text_from_bytes(name, b, maxpages=8):
+def text_from_bytes(name, b, maxpages=None):
+    """Text of a PDF, Word or Excel file. maxpages None (the default) reads every page; every sheet and row of a workbook."""
     n = name.lower()
     try:
         if n.endswith(".pdf") and PdfReader:
@@ -55,8 +61,8 @@ def text_from_bytes(name, b, maxpages=8):
             return html.unescape(re.sub(r"<[^>]+>", "", x))
         if n.endswith((".xlsx", ".xlsm")) and openpyxl:
             wb = openpyxl.load_workbook(io.BytesIO(b), read_only=True, data_only=True); rows = []
-            for ws in wb.worksheets[:4]:
-                for row in ws.iter_rows(max_row=200, values_only=True):
+            for ws in wb.worksheets:
+                for row in ws.iter_rows(values_only=True):
                     vals = [str(v) for v in row if v not in (None, "")]
                     if vals: rows.append(" | ".join(vals))
             return "\n".join(rows)

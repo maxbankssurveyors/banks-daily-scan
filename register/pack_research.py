@@ -2,11 +2,13 @@
 pack_research.py - fills in each report pack's questions from every source we can reach, before staff see it.
 
 For each pack (register/report_packs.py) whose job's evidence has changed since it was last researched:
-  1. the job's digest (cards/digest.py: its emails, files, attachments, Monday notes, calls and master facts),
+  1. a whole text copy of the client's job folder, emails and records (register/job_copy.py), plus the job's digest
+     (cards/digest.py) for locating the site,
   2. public records about the site (agents/facts/site_facts.py: flood, rights of way, coal, roads, MOD, planning
      history), for report types that are about a site,
-  3. Claude Code in headless mode, on the firm's Claude plan (no tools, no MCP, an empty folder: it can only read
-     what it is given), answers each question it can, with the source and whether it is sure.
+  3. Claude Code in headless mode (Sonnet), on the firm's Claude plan, answers the questions in batches of 12. It may
+     use Read, Glob and Grep, confined to the job copy (no MCP, no network). Then one Opus call per pack checks the
+     answers and digs into the blanks (Read, Glob, Grep and WebFetch on official domains only).
   4. the site photos staff added to the pack's photo slots, for questions with a photos source: a second, small
      headless Claude Code call that may use only the Read tool, confined to a temp folder holding just those photos
      (at most 12, each under 1.5 MB). Photo answers are always [check] unless a serial plate or label is plainly
@@ -21,9 +23,14 @@ Only questions the agent can try are sent: those with a source other than the ma
 public records and which of them failed and why, and how many photos were read (or why none were). register/pack_plan.py turns that into the "tried" note on every
 question a person must answer.
 
-Each pack keeps its research in the List (pack["research"] = {fp, at, answers, tried}), so a pack is only researched
-again when its job's evidence, its questions or this step's version change. At most `cap` packs a run, soonest due
-first. Nothing here touches email, SharePoint files or Monday: it only reads what the run already has.
+The firm's master spreadsheet is the main source: the client's row and the job's row go into the copy as
+notes/master.json, listed first. Nothing from monday.com is a source.
+
+Each pack keeps its research in the List (pack["research"] = {fp, at, answers, tried, reasons}; reasons is why the
+reviewer found nothing, by question id), so a pack is only researched again when its job's evidence, its questions or
+this step's version change. Only the report types in the setting RESEARCH_TYPES are researched anew; the others keep
+their earlier research. At most `cap` packs a run, soonest due first. Nothing here touches email or SharePoint files:
+it only reads what the run already has.
 """
 import datetime as dt
 import hashlib
@@ -32,6 +39,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -39,8 +47,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PROMPT = Path(__file__).resolve().parent / "pack_research_prompt.md"
 PHOTO_PROMPT = Path(__file__).resolve().parent / "pack_photos_prompt.md"
-VERSION = 3             # raise to research every pack again
+REVIEW_PROMPT = Path(__file__).resolve().parent / "pack_review_prompt.md"
+REASONS_PROMPT = Path(__file__).resolve().parent / "pack_reasons_prompt.md"
+VERSION = 4             # raise to research every pack again
 CLAUDE_SOURCES = {"evidence", "documents", "public", "past_jobs", "visit_notes", "photos"}   # what Claude reads for a question
+BATCH = 12                  # questions a Sonnet call answers
+RESEARCH_TYPES = "planning_statement,sfi_advice_letter,sales_particulars"   # report types researched anew (setting RESEARCH_TYPES; "all")
+WEB_DOMAINS = ("gov.uk", "www.gov.uk", "planning.data.gov.uk", "find-and-update.company-information.service.gov.uk",
+               "find-energy-certificate.service.gov.uk", "magic.defra.gov.uk", "environment.data.gov.uk",
+               "naturalengland.org.uk", "www.naturalengland.org.uk", "historicengland.org.uk", "www.historicengland.org.uk",
+               "ons.gov.uk", "www.ons.gov.uk", "postcodes.io", "api.postcodes.io")   # the only sites the Opus call may open
+FILE_TOOLS = ("Read", "Glob", "Grep")
 PHOTO_MAX = 12              # photos read a pack
 PHOTO_BYTES = 1_500_000     # each photo sent is smaller than this
 PHOTO_EDGE = 1600           # a full-size photo from the job folder is shrunk to this many pixels on its long side
@@ -51,7 +68,6 @@ PHOTOS_RETRY = "photos could not be read this run"   # the only photo failure wo
 SITE_TYPES = {"planning_statement", "class_q", "part6_prior_approval", "sales_particulars", "valuation_redbook",
               "expert_witness", "rle1_answers"}
 NEVER = re.compile(r"^\s*surveyor to decide", re.I)
-MAX_EVIDENCE = 60000    # characters of digest sent per pack
 
 
 def _hash(*parts):
@@ -61,7 +77,7 @@ def _hash(*parts):
 def fingerprint(pack, digest, notes="", photos=()):
     """Changes when the questions, the job's evidence, its stage, the surveyor's site visit notes or (for a pack with
     photo questions) the photos in its slots change."""
-    qs = [(q["id"], q["q"]) + ((q["get"],) if q.get("get") else ()) for q in pack.get("questions", [])]
+    qs = [(q["id"], q["q"]) + ((q["get"],) if q.get("get") else ()) + ((q["options"],) if q.get("reason") else ()) for q in pack.get("questions", [])]
     parts = (qs, (digest or {}).get("hash"), pack.get("stage"), notes or "") + ((list(photos),) if photos else ())
     return f"r{VERSION}-" + _hash(*parts)
 
@@ -92,9 +108,33 @@ def apply_firm(pack, firm):
     return n
 
 
-def apply(pack, research):
+def today_forms(today):
+    """Every way today's date is likely to be written (ISO, long, short month, numeric)."""
+    d, m = today.day, today.strftime("%B")
+    return {today.isoformat(), f"{d} {m} {today.year}", f"{d:02d} {m} {today.year}", f"{d} {today.strftime('%b')} {today.year}",
+            f"{m} {d}, {today.year}", f"{d}/{today.month}/{today.year}", f"{d:02d}/{today.month:02d}/{today.year}"}
+
+
+def is_today(a, today):
+    """True if the answer is just today's date and its quote does not show that date (the date the file was saved or
+    the run happened, not a date in a document)."""
+    plain = lambda s: re.sub(r"(\d)(?:st|nd|rd|th)\b", r"\1", str(s or "").lower())
+    forms = {f.lower() for f in today_forms(today)}
+    text = plain(a.get("answer")).strip().rstrip(".").strip()
+    return text in forms and not any(f in plain(a.get("quote")) for f in forms)
+
+
+def _researched_on(research):
+    """The day the research was done, or None."""
+    try: return dt.date.fromisoformat(str((research or {}).get("at") or "")[:10])
+    except ValueError: return None
+
+
+def apply(pack, research, today=None):
     """Put researched answers into the pack's questions (only where the master gave none). -> the pack."""
-    found = {a["id"]: a for a in (research or {}).get("answers", []) if isinstance(a, dict) and isinstance(a.get("id"), str)}
+    today = today or _researched_on(research) or dt.date.today()   # reused research is judged by its own day
+    found = {a["id"]: a for a in (research or {}).get("answers", []) if isinstance(a, dict) and isinstance(a.get("id"), str)
+             and not is_today(a, today)}
     for q in pack.get("questions", []):
         a = found.get(q["id"])
         if not a or NEVER.match(q.get("q", "")) or not str(a.get("answer") or "").strip(): continue
@@ -105,8 +145,19 @@ def apply(pack, research):
         q["answer"] = text if a.get("sure") else f"[check] {text}"
         q["source"] = str(a.get("source") or "the job's emails and files")[:300]
         if a.get("note"): q["note"] = str(a["note"])[:300]          # for staff only: never shown to the client
+    put_evidence(pack, research)
     pack["research"] = research
     return pack
+
+
+def put_evidence(pack, research):
+    """Put the facts found for the surveyor's reasons on their questions, one per option it still offers."""
+    ev = (research or {}).get("evidence")
+    for q in pack.get("questions", []):
+        if not q.get("reason"): continue
+        q.pop("evidence", None)
+        rows = [e for e in (ev.get(q["id"]) if isinstance(ev, dict) else None) or [] if e.get("o") in q["options"]]
+        if rows: q["evidence"] = rows
 
 
 def to_research(q):
@@ -183,17 +234,23 @@ def public_tried(site, has_site):
         name = names.get(title)
         if name and why not in failed.get(name, ""):
             failed[name] = (failed[name] + "; " + why) if name in failed else why
-    return {"located": bool(site.get("located")), "failed": failed}
+    out = {"located": bool(site.get("located")), "failed": failed}
+    look = site.get("looked_up") or {}
+    if look.get("point"): out.update(point=look["point"], point_from=look.get("point_from"), point_source=look.get("point_source"))
+    return out
 
 
 # ---------------------------------------------------------------- inputs
+SOURCES = {}                # "src": the digest Sources object digests_for last built, for the job copy
+
+
 def digests_for(refs, wb, today, log):
     """-> {ref: digest} built from the run's scan outputs (empty if they are not on this machine)."""
     cards_dir = str(ROOT / "cards")
     if cards_dir not in sys.path: sys.path.insert(0, cards_dir)
     try:
         import digest as D
-        src = D.Sources(wb)
+        src = D.Sources(wb); src.full_attachments = True; SOURCES["src"] = src
     except Exception as e:                  # noqa: BLE001 - no scan outputs here (a board-only run): no evidence
         log(f"Report packs: research has no job evidence this run ({type(e).__name__}: {str(e)[:120]})")
         return {}
@@ -238,11 +295,22 @@ class Scan:
     def __init__(self):
         from collections import defaultdict
         self.grant, self.facts, self.background, self.files = (defaultdict(list) for _ in range(4))
+        self._file_rows = _csv("files_index.csv")
         for name, store in (("grant_docs.csv", self.grant), ("facts.csv", self.facts),
                             ("job_background.csv", self.background), ("files_index.csv", self.files)):
             for r in _csv(name):
                 jr = (r.get("job_ref") or "").strip().upper()
                 if jr: store[jr].append(r)
+
+    def client_files(self, client_ref):
+        """Every files_index row in the client's folder (ref is the client ref or one of its job refs), one per file id."""
+        c = (client_ref or "").strip().upper(); seen, out = set(), []
+        for r in self._file_rows:
+            ref = (r.get("ref") or "").strip().upper()
+            if not c or not (ref == c or ref.startswith(c + "-")): continue
+            if r.get("id") in seen: continue
+            seen.add(r.get("id")); out.append(r)
+        return out
 
     def found(self, jr):
         keep = lambda r, ks: {k: (r.get(k) or "")[:600] for k in ks if r.get(k)}
@@ -273,14 +341,13 @@ class Scan:
         return out[:n]
 
 
-def read_docs(files, token_fn, drive, log, chars=7000, total=40000):
-    """Download the job's key documents (read only) and return their text, clipped. -> [{name, modified, text}]."""
+def read_docs(files, token_fn, drive, log):
+    """Download the job's key documents (read only) and return their whole text, every page. -> [{name, modified, text}]."""
     if not files or not token_fn or not drive: return []
     import requests
     from readers import text_from_bytes
-    out, used = [], 0
+    out = []
     for f in files:
-        if used >= total: break
         try:
             r = requests.get(f"https://graph.microsoft.com/v1.0/drives/{drive}/items/{f['id']}/content",
                              headers={"Authorization": "Bearer " + token_fn()}, timeout=120)
@@ -289,8 +356,6 @@ def read_docs(files, token_fn, drive, log, chars=7000, total=40000):
         except Exception as e:              # noqa: BLE001
             log(f"Report packs: a document was not read ({type(e).__name__})"); continue
         if not t: continue
-        t = t[: min(chars, total - used)]
-        used += len(t)
         out.append({"name": f["name"], "modified": (f.get("modified") or "")[:10], "text": t})
     return out
 
@@ -352,30 +417,50 @@ def site_postcode(pack, client, ev):
     return home, "the client's address on the master"
 
 
-def site_for(pack, client, cache, log, ev=None):
-    """Public records about the site -> site_facts bundle, with looked_up = {postcode or address, from}."""
+def located_point(pc, texts):
+    """Grid references, RPA parcel IDs and map coordinates in the job's text beat the postcode centroid.
+    -> {"lat", "lon", "method", "source"} or None. The postcode centroid is fetched so locate can pick the grid ref nearest it."""
+    if not texts: return None
+    from agents.facts import locate_site as LS
+    res = LS.locate(postcode=pc or None, texts=list(texts), polygon=False)
+    pt = res.get("point")
+    if res.get("status") != "found" or not pt or res.get("method") == "postcode_centroid": return None
+    return {"lat": pt["lat"], "lon": pt["lon"], "method": res["method"], "source": (pt.get("source") or {}).get("dataset")
+            or "the job's documents and emails"}
+
+
+def site_for(pack, client, cache, log, ev=None, texts=()):
+    """Public records about the site -> site_facts bundle, with looked_up = {postcode or address, from}.
+    texts: the job copy's text. A point found in it (grid reference, RPA parcel) is used before the postcode."""
     if not needs_site(pack): return {}
     pc, where = site_postcode(pack, client, ev or {})
     addr = str(client.get("Address") or "").strip()
     if not pc and addr: where = "the client's address on the master"
-    key = pc or addr
+    pt = None
+    try: pt = located_point(pc, texts)
+    except Exception as e:                  # noqa: BLE001
+        log(f"Report packs: site not located from the documents ({type(e).__name__}: {str(e)[:120]})")
+    key = f"point:{pt['lat']:.5f},{pt['lon']:.5f}" if pt else (pc or addr)
     if not key: return {}
     if key not in cache:
         try:
             from agents.facts import site_facts as SF
-            cache[key] = SF.site_facts(postcode=pc or None, address=None if pc else addr, timeout_s=150)
+            if pt: cache[key] = SF.site_facts(lat=pt["lat"], lon=pt["lon"], timeout_s=150)
+            else: cache[key] = SF.site_facts(postcode=pc or None, address=None if pc else addr, timeout_s=150)
         except Exception as e:              # noqa: BLE001
             log(f"Report packs: public records not read ({type(e).__name__}: {str(e)[:120]})")
             cache[key] = {}
     if not cache[key]: return {}
-    return dict(cache[key], looked_up={"postcode": pc, "address": None if pc else addr, "from": where})
+    look = {"postcode": pc, "address": None if pc else addr, "from": where}
+    if pt: look.update(point={"lat": pt["lat"], "lon": pt["lon"]}, point_from=pt["method"], point_source=pt["source"])
+    return dict(cache[key], looked_up=look)
 
 
 def extra_sources(p, pid, client, ev, tried, existing, jobs_rows, PS, log):
     """Add the surveyor's site visit notes, the client's earlier jobs, GOV.UK scheme pages and Companies House to the
     evidence for one pack, and record in tried what each gave."""
     notes = str(staff_state(existing, pid).get("visit_notes") or "").strip()
-    if notes: ev["visit_notes"] = notes[:20000]
+    if notes: ev["visit_notes"] = notes
     tried["visit_notes"] = bool(notes)
     earlier = []
     if PS:
@@ -556,9 +641,10 @@ def read_photos(p, state, files, token_fn, drive, cfg, log, ask_photos, pid=""):
 
 
 # ---------------------------------------------------------------- Claude
-def ask_claude(payload, cfg, log, timeout=600, prompt=PROMPT, read_dir=None):
-    """One headless Claude Code call (no tools). -> {"answers": [...]} or None. With read_dir, Claude may use the Read
-    tool and nothing else, confined to that folder (its working folder): no other tool, no network, no MCP."""
+def ask_claude(payload, cfg, log, timeout=1800, prompt=PROMPT, read_dir=None, model="sonnet", tools=None, web=False):
+    """One headless Claude Code call. -> the reply's JSON ({"answers": [...]}; the review prompt's reply may hold
+    "review", "dug", "unanswerable" lists instead) or None. No read_dir: no tools. With read_dir (its working folder):
+    Read, Glob and Grep (or `tools`) confined to it, and with web also WebFetch on WEB_DOMAINS only; no MCP, no other tool."""
     sys.path.insert(0, str(ROOT / "cards"))
     from ai_step import find_claude
     exe = find_claude(cfg)
@@ -568,9 +654,14 @@ def ask_claude(payload, cfg, log, timeout=600, prompt=PROMPT, read_dir=None):
     env = dict(os.environ)
     for k in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"): env.pop(k, None)
     if cfg.get("CLAUDE_CODE_OAUTH_TOKEN"): env["CLAUDE_CODE_OAUTH_TOKEN"] = cfg["CLAUDE_CODE_OAUTH_TOKEN"]
-    tools = (["--restricted", "--tools", "Read", "--allowedTools", "Read", "--permission-prompts", "none"] if read_dir
-             else ["--tools", ""])
-    args = [exe, "-p", "--model", "sonnet", "--effort", "medium", *tools, "--strict-mcp-config", "--setting-sources", "",
+    if read_dir:
+        names = list(tools or FILE_TOOLS); allowed = list(names)
+        if web: names.append("WebFetch"); allowed += [f"WebFetch(domain:{d})" for d in WEB_DOMAINS]
+        tool_args = ["--restricted", "--tools", ",".join(names), "--allowedTools", ",".join(allowed), "--permission-prompts", "none"]
+    else:
+        tool_args = ["--tools", ""]
+    keys = ("answers", "review", "dug", "unanswerable") if str(prompt) == str(REVIEW_PROMPT) else ("answers",)
+    args = [exe, "-p", "--model", model, "--effort", "medium", *tool_args, "--strict-mcp-config", "--setting-sources", "",
             "--system-prompt-file", str(prompt), "--no-session-persistence", "--output-format", "json"]
     for attempt in range(2):
         try:
@@ -581,7 +672,7 @@ def ask_claude(payload, cfg, log, timeout=600, prompt=PROMPT, read_dir=None):
             text = re.sub(r"^```(?:json)?\s*|\s*```$", "", (res.get("result") or "").strip())
             i, j = text.find("{"), text.rfind("}")
             out = json.loads(text[i:j + 1])
-            if isinstance(out, dict) and isinstance(out.get("answers"), list): return out
+            if isinstance(out, dict) and any(isinstance(out.get(k), list) for k in keys): return out
             raise ValueError("no answers list")
         except Exception as e:              # noqa: BLE001
             msg = str(e).replace("\n", " ")[:200]
@@ -593,7 +684,141 @@ def ask_claude(payload, cfg, log, timeout=600, prompt=PROMPT, read_dir=None):
 
 def ask_claude_photos(payload, folder, cfg, log, timeout=600):
     """The photo call: Claude reads only the photos in folder (Read tool only, nothing else)."""
-    return ask_claude(payload, cfg, log, timeout=timeout, prompt=PHOTO_PROMPT, read_dir=folder)
+    return ask_claude(payload, cfg, log, timeout=timeout, prompt=PHOTO_PROMPT, read_dir=folder, tools=("Read",))
+
+
+# ---------------------------------------------------------------- the Opus review and dig
+JOB_REF = re.compile(r"\b(C\d+)-\d+[A-Za-z]?\b")   # group 1 is the client ref
+UNANSWERABLE = {"client_only", "site_visit", "not_yet", "judgement", "not_found", "not_applicable"}
+
+
+def review(pack, answers, copy_dir, site, cfg, log, ask=None):
+    """One Opus call per pack: check the answers against their files and dig into the blanks.
+    -> {"review": [...], "dug": [...], "unanswerable": [...]} or None (switched off, or Claude gave nothing)."""
+    if str(cfg.get("RESEARCH_REVIEW", "on")).strip().lower() == "off": return None
+    if ask is None:
+        ask = lambda payload: ask_claude(payload, cfg, log, model="opus", read_dir=copy_dir, web=True, prompt=REVIEW_PROMPT)  # noqa: E731
+    qs = [{"id": q["id"], "q": q.get("q"), "hint": q.get("hint")} for q in pack.get("questions", [])
+          if to_research(q) and may_fill(q)]
+    res = ask({"job": {"ref": pack.get("job_ref"), "name": pack.get("job")}, "site": site, "questions": qs, "answers": answers})
+    if not isinstance(res, dict): return None
+    return {k: [x for x in res.get(k) or [] if isinstance(x, dict) and isinstance(x.get("id"), str)]
+            for k in ("review", "dug", "unanswerable")}
+
+
+NO_ANSWER = re.compile(r"\s*(?:\[check\]\s*)?(?:(?:[\w' ]{0,40}\b)?not (?:yet )?(?:confirmed|known|stated|recorded|established|available)\b|unknown\b|unclear\b|"
+                       r"still to be\b|to be (?:confirmed|checked)\b|tbc\b)", re.I)
+
+
+def is_answer(a):
+    """False for a reply that only says the answer is missing ("Flood zone not confirmed"): the question is still open."""
+    text = str(a.get("answer") or "").strip()
+    return bool(text) and not NO_ANSWER.match(text)
+
+
+def _plain(s):
+    return re.sub(r"[^a-z0-9]+", "", str(s or "").lower())
+
+
+def quotes_hold(answers, copy_dir, site):
+    """An answer stays sure only when every part of its quote is really in the job copy or the public records read.
+    A web page's quote cannot be checked here, so it is for staff to check. Changes the answers; -> how many it doubted."""
+    sure = [a for a in answers if a.get("sure")]
+    if not sure: return 0
+    text = "\n".join([_plain(json.dumps(site or {}, ensure_ascii=False, default=str))]
+                     + [_plain(p.read_text(encoding="utf-8", errors="replace")) for p in sorted(Path(copy_dir).rglob("*"))
+                        if p.suffix in (".txt", ".md", ".json", ".jsonl") and p.name != "questions.json"])
+    n = 0
+    for a in sure:
+        parts = [x for x in (_plain(x) for x in re.split(r"\.{3,}|\u2026", str(a.get("quote") or ""))) if x]
+        if not parts or not all(x in text for x in parts): a["sure"] = False; n += 1
+    return n
+
+
+def _other_job(source, job_ref):
+    """True if the source path names a job of a different client (another client's file in a mixed folder).
+    The client ref is the part of the job ref before the dash: an earlier job of the same client is a valid source.
+    A path naming no job ref (general files, a web page) is fine; with no job_ref nothing is dropped."""
+    m = JOB_REF.search(str(job_ref or ""))
+    if not m: return False
+    return any(c != m.group(1) for c in JOB_REF.findall(str(source or "")))
+
+
+def apply_review(pack_questions, answers, result, job_ref):
+    """Fold the Opus result into the researcher's answers. answers: list of {id, answer, source, quote, sure};
+    -> the new list. right: kept (not sure if wrongly_sure). partly: corrected, not sure. wrong/unsupported: corrected
+    (not sure) or dropped. dug: added, sure only if Opus was sure and quoted. Any answer whose source is another client's
+    job file is dropped. unanswerable: reason goes to the question's "tried"."""
+    out = {a["id"]: dict(a) for a in answers or [] if isinstance(a, dict) and isinstance(a.get("id"), str)}
+    qs = {q["id"]: q for q in pack_questions}
+    result = result or {}
+    for r in result.get("review") or []:
+        a = out.get(r.get("id"))
+        if not a: continue
+        verdict, fixed = r.get("verdict"), str(r.get("corrected") or "").strip()
+        if verdict == "right":
+            if r.get("wrongly_sure"): a["sure"] = False
+        elif verdict in ("partly", "wrong", "unsupported"):
+            if fixed:
+                a.pop("note", None)
+                if r.get("note"): a["note"] = r["note"]
+                a.update(answer=fixed, sure=False, source=r.get("source") or a.get("source"), quote=r.get("quote") or "")
+            elif verdict == "partly": a["sure"] = False
+            else: del out[a["id"]]
+    for d in result.get("dug") or []:
+        q = qs.get(d.get("id"))
+        if not q or d["id"] in out or not str(d.get("answer") or "").strip(): continue
+        if NEVER.match(q.get("q", "")) or not may_fill(q) or q.get("answer"): continue
+        out[d["id"]] = {"id": d["id"], "answer": str(d["answer"]).strip(), "source": d.get("source"), "quote": d.get("quote"),
+                        "sure": bool(d.get("sure")) and bool(str(d.get("quote") or "").strip()),
+                        **({"note": d["note"]} if d.get("note") else {})}
+    for i in [i for i, a in out.items() if _other_job(a.get("source"), job_ref)]: del out[i]
+    for u in result.get("unanswerable") or []:
+        q = qs.get(u.get("id"))
+        if q and u["id"] not in out:
+            q["tried"] = u.get("reason") if u.get("reason") in UNANSWERABLE else "not_found"
+    return list(out.values())
+
+
+def plain_source(path):
+    """A file's path in the job copy, as a person would say it: "email, 14 Sep 2026", "your visit notes"."""
+    s = str(path or "").strip()
+    m = re.match(r"emails/(\d{4}-\d\d-\d\d)", s)
+    if m:
+        try: d = dt.date.fromisoformat(m.group(1)); return f"email, {d.day} {d:%b %Y}"
+        except ValueError: return "email"
+    for start, name in (("notes/master.json", "the master spreadsheet"), ("notes/visit_notes", "your visit notes"),
+                        ("notes/earlier_jobs", "an earlier job"), ("records/", "the job's records")):
+        if s.startswith(start): return name
+    if s.startswith("files/"): return re.sub(r"(\.(txt|pdf|docx?|xlsx?|odt))+$", "", s.split("/")[-1], flags=re.I)[:80]
+    return s[:80]
+
+
+FACT_CHARS = 160            # a fact sits under a button, so it is short
+
+
+def evidence_for(pack, copy_dir, site, cfg, log, ask=None):
+    """One Sonnet call per pack: facts in the job's files that support the reasons the surveyor can press.
+    -> {question id: [{"o": option, "fact", "source"}]} or None when Claude gave nothing. A fact is kept only if its
+    quote is really in the job copy or the public records, and it is not from another client's file."""
+    qs = [{k: q[k] for k in ("id", "q", "options")} for q in pack.get("questions", []) if q.get("reason")]
+    if not qs: return {}
+    ask = ask or (lambda payload: ask_claude(payload, cfg, log, read_dir=copy_dir, prompt=REASONS_PROMPT))
+    res = ask({"pack": {"report": pack["report"], "job": pack.get("job"), "job_ref": pack["job_ref"], "questions": qs}, "site": site})
+    if not isinstance(res, dict): return None
+    offered = {q["id"]: q["options"] for q in qs}
+    rows = [dict(a, sure=True) for a in res.get("answers") or [] if isinstance(a, dict)
+            and a.get("option") in offered.get(str(a.get("id")), ()) and str(a.get("fact") or "").strip()
+            and not _other_job(a.get("source"), pack["job_ref"])]
+    dropped = quotes_hold(rows, copy_dir, site)
+    if dropped: log(f"Report packs: {dropped} supporting facts left out: their quote is not in the files")
+    out = {}
+    for a in rows:
+        mine = out.setdefault(a["id"], [])
+        if a["sure"] and all(e["o"] != a["option"] for e in mine):
+            mine.append({"o": a["option"], "fact": str(a["fact"]).strip()[:FACT_CHARS], "source": plain_source(a.get("source")),
+                         "path": str(a.get("source") or "")[:200]})
+    return {k: v for k, v in out.items() if v}
 
 
 # ---------------------------------------------------------------- the step
@@ -604,49 +829,135 @@ def kept(q):
     return bool(q.get("answer")) and (not src or "master spreadsheet" in src or "job card" in src or src.startswith(FIRM))
 
 
+def research_cap(cfg):
+    """Most packs researched in one run: settings RESEARCH_CAP, default 12."""
+    return int((cfg or {}).get("RESEARCH_CAP") or 12)
+
+
+def batches(qs, size=BATCH):
+    """Split questions into lists of at most `size`, keeping each group together where it fits."""
+    groups = {}
+    for q in qs: groups.setdefault(q.get("group"), []).append(q)
+    units = []
+    for g in groups.values():
+        units += [g[i:i + size] for i in range(0, len(g), size)] if len(g) > size else [g]
+    out, cur = [], []
+    for u in units:
+        if cur and len(cur) + len(u) > size: out.append(cur); cur = []
+        cur = cur + u
+    return out + ([cur] if cur else [])
+
+
+EXTRA_FILES = (("master", "master.json", "the firm's master spreadsheet, the client's row and the job's row: check this first"),
+               ("visit_notes", "visit_notes.txt", "site visit notes typed by the surveyor"),
+               ("earlier_jobs", "earlier_jobs.txt", "the client's earlier jobs and the answers staff ticked"),
+               ("scheme_pages", "scheme_pages.json", "GOV.UK scheme guidance pages"),
+               ("companies_house", "companies_house.json", "the client's Companies House record"))
+
+
+def write_extras(copy, index_text, ev, questions):
+    """Put what is not in the folder copy (the master spreadsheet's rows, visit notes, earlier jobs, scheme pages,
+    Companies House) and the pack's questions into the copy as files, and list them at the top of index.md.
+    index_text: the copy's index as job_copy wrote it."""
+    import shutil
+    notes = copy / "notes"
+    shutil.rmtree(notes, ignore_errors=True)
+    lines = []
+    for key, name, what in EXTRA_FILES:
+        if not ev.get(key): continue
+        notes.mkdir(exist_ok=True)
+        v = ev[key]
+        (notes / name).write_text(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str, indent=1), encoding="utf-8")
+        lines.append(f"- notes/{name}: {what}")
+    (copy / "questions.json").write_text(json.dumps(questions, ensure_ascii=False, indent=1), encoding="utf-8")
+    if lines:
+        title, _, rest = index_text.partition("\n")
+        index_text = "\n".join([title, "", "# Notes (read these first)", *lines, "", "# Job folder", rest.lstrip("\n")])
+    (copy / "index.md").write_text(index_text, encoding="utf-8")
+
+
+def research_types(cfg):
+    """The report types researched anew (setting RESEARCH_TYPES, a comma list) -> a set, or None for every type."""
+    text = str((cfg or {}).get("RESEARCH_TYPES") or "").strip() or RESEARCH_TYPES
+    names = {x.strip().lower() for x in text.split(",") if x.strip()}
+    return None if "all" in names else names
+
+
+def stored_pack(existing, pid):
+    """The pack as the last run wrote it to the List -> dict."""
+    try: return json.loads((existing.get("_report|" + pid) or {}).get("Task") or "{}") or {}
+    except ValueError: return {}
+
+
+def reuse(pack, stored):
+    """Put the earlier research back into the pack."""
+    old = stored.get("research") or {}
+    if old.get("answers") or not old.get("at"):
+        apply(pack, old); return
+    for q in stored.get("questions") or []:       # a trimmed copy: the answers are only in the stored questions
+        mine = next((x for x in pack["questions"] if x["id"] == q.get("id")), None)
+        if mine is not None and q.get("source") and not kept(q) and not mine.get("answer") and may_fill(mine):
+            mine["answer"], mine["source"] = q.get("answer"), q["source"]
+    put_evidence(pack, old)
+    pack["research"] = old
+
+
 def research(packs, existing, wb, rows, ref, cfg, log=print, cap=40, today=None, workers=4, ask=ask_claude, token_fn=None,
-             ask_photos=ask_claude_photos):
+             ask_photos=ask_claude_photos, ask_review=None, ask_reasons=None):
     """Fill packs (in place) from earlier research kept in the List, and research up to `cap` packs whose evidence
-    changed. existing = the List as read; rows/ref as in register/tasks.
+    changed, of the types in RESEARCH_TYPES. existing = the List as read; rows/ref as in register/tasks.
     -> the ids of the packs whose research is current: reused unchanged, or done this run. A pack with nothing for
     the agent to try is not researched (register/pack_plan.py plans it without)."""
     today = today or dt.date.today()
     clients = {str(c.get("Client ref") or "").strip(): c for c in rows(wb, "Clients")}
     jobs = {ref(j.get("Job ref")): j for j in rows(wb, "Jobs")}
-    digests = digests_for(sorted({p["job_ref"] for p in packs.values()}), wb, today, log)
+    SOURCES.pop("src", None)
+    types = research_types(cfg)
+    enabled = lambda p: types is None or str(p.get("type") or "").lower() in types
+    digests = digests_for(sorted({p["job_ref"] for p in packs.values() if enabled(p)}), wb, today, log)
+    src = SOURCES.get("src")
+    if src is not None and getattr(src, "all_msgs", None) is None: src.all_msgs = _csv("messages_index.csv")
     todo, current = [], set()
-    if not digests: log("Report packs: earlier research reused only (no job evidence on this machine)")
+    if not digests and any(enabled(p) for p in packs.values()):
+        log("Report packs: earlier research reused only (no job evidence on this machine)")
     try:
         from register import pack_sources as PS
     except Exception as e:                  # noqa: BLE001 - research still runs without them
         PS = None; log(f"Report packs: firm answers and earlier jobs not read ({type(e).__name__})")
     firm_n = sum(apply_firm(p, PS.firm_answers(p["type"])) for p in packs.values()) if PS else 0
     if firm_n: log(f"Report packs: {firm_n} answers from the firm's standard answers")
+    from register import record_answers as RA      # what a record settles is never asked of Claude or staff
+    recorded = {}
+    for pid, p in packs.items():
+        j = jobs.get(p["job_ref"]) or {}
+        cref = str(j.get("Client ref") or "").strip() or p["job_ref"].split("-")[0]
+        try:
+            recorded[pid] = RA.answer(p, RA.load_sources(p["job_ref"], cref, OUT, j, clients.get(cref, {})), today)
+        except Exception as e:              # noqa: BLE001 - records never stop research
+            recorded[pid] = []; log(f"Report packs: records not read for {pid} ({type(e).__name__})")
+    known = {pid: {a["id"] for a in found if a["sure"]} for pid, found in recorded.items()}
     for pid, p in packs.items():
         if not any(to_research(q) for q in p.get("questions", [])): continue   # nothing the agent can try
-        old = {}
-        try: old = (json.loads((existing.get("_report|" + pid) or {}).get("Task") or "{}") or {}).get("research") or {}
-        except ValueError: pass
+        stored = stored_pack(existing, pid)
+        old = stored.get("research") or {}
+        if not enabled(p):                          # not researched anew: it keeps and shows what it had
+            if old: reuse(p, stored); current.add(pid)
+            continue
         st = staff_state(existing, pid)
         fp = fingerprint(p, digests.get(p["job_ref"]), st.get("visit_notes"),
                          photo_keys(p, st) if any(from_photos(q) for q in p.get("questions", [])) else ())
-        if old.get("fp") == fp and not old.get("answers") and old.get("at"):   # trimmed copy: answers are in the questions
-            for q in (json.loads((existing.get("_report|" + pid) or {}).get("Task") or "{}").get("questions") or []):
-                mine = next((x for x in p["questions"] if x["id"] == q["id"]), None)
-                if mine is not None and q.get("source") and not mine.get("answer") and may_fill(mine):
-                    mine["answer"], mine["source"] = q.get("answer"), q["source"]
-            p["research"] = old; current.add(pid); continue
+        if old: reuse(p, stored)                    # the last answers, until any new ones come
         if old.get("fp") == fp:                     # unchanged: the earlier research is current
-            apply(p, old); current.add(pid); continue
+            current.add(pid); continue
         if old and p["job_ref"] not in digests:     # no evidence here to redo it: the earlier answers, not current
-            apply(p, old); continue
-        if old: apply(p, old)                       # keep the last answers until the new ones come
+            continue
         if digests: todo.append((pid, fp))
     todo.sort(key=lambda x: str(packs[x[0]].get("due") or "9999"))
     if len(todo) > cap: log(f"Report packs: {len(todo) - cap} packs wait for tomorrow's research (cap {cap} a run)")
     todo = todo[:cap]
     site_cache = {}
-    jobs_rows = list(jobs.values())
+    from register import job_copy as JC
+    jobs_rows = [JC.master_row(j) for j in jobs.values()]    # no monday.com columns
     scan = Scan()
     drive = cfg.get("DRIVE_ID") or "b!RIw07MbkoECGamabF3Vo-LDGBpcESVFFjEDNApbmj3wt_aQn7XsCQbjt0QBC3hoV"
     if str(ROOT) not in sys.path: sys.path.insert(0, str(ROOT))
@@ -658,37 +969,110 @@ def research(packs, existing, wb, rows, ref, cfg, log=print, cap=40, today=None,
             log(f"Report packs: research failed for {item[0]} ({type(e).__name__}: {str(e)[:160]})")
             return item[0], None
 
+    built, locks, guard = {}, {}, threading.Lock()
+
     def one_pack(item):
         pid, fp = item
         p = packs[pid]
-        client = clients.get(str((jobs.get(p["job_ref"]) or {}).get("Client ref") or "").strip(), {})
-        ev = digests.get(p["job_ref"]) or {}
+        with guard: lock = locks.setdefault(p["job_ref"], threading.Lock())
+        with lock:                          # packs of one job share one copy folder: one at a time
+            return pack_research(pid, fp, p)
+
+    def pack_research(pid, fp, p):
+        job_ref = p["job_ref"]
+        old = stored_pack(existing, pid).get("research") or {}
+        job = jobs.get(job_ref) or {}
+        cref = str(job.get("Client ref") or "").strip()
+        client = clients.get(cref, {})
+        cref = cref or job_ref.split("-")[0]
+        ev = digests.get(job_ref) or {}
         ev = {k: v for k, v in ev.items() if k not in ("hash", "previous_card", "trimmed")}
-        evj = json.dumps(ev, ensure_ascii=False, default=str)
-        if len(evj) > MAX_EVIDENCE: ev["events"] = ev.get("events", [])[: max(5, len(ev.get("events", [])) * MAX_EVIDENCE // len(evj))]
-        ev["found_in_documents"] = scan.found(p["job_ref"])
-        ev["documents"] = read_docs(scan.key_docs(p["job_ref"], p["type"], extra=doc_words(p)), token_fn, drive, log)
-        site = site_for(p, client, site_cache, log, ev)
-        tried = {"evidence": bool(digests.get(p["job_ref"])), "documents": [d["name"] for d in ev["documents"]],
-                 "public": public_tried(site, bool(site_key(client))) if needs_site(p) else {"located": False, "failed": {}}}
-        extra_sources(p, pid, client, ev, tried, existing, jobs_rows, PS, log)
+        ev["events"] = [e for e in ev.get("events") or [] if not (isinstance(e, dict) and e.get("kind") == "M")]   # monday.com
+        ev["found_in_documents"] = scan.found(job_ref)
         # only answers from the master, the job card or the firm go with a question: one left from earlier research
         # would be skipped as "already answered", then cleared below, so each new research lost answers
         qs = [{k: q[k] for k in ("id", "group", "q", "hint", "answer") if q.get(k) and (k != "answer" or kept(q))}
-              for q in p["questions"] if to_main(q)]
-        res = ask({"pack": {"report": p["report"], "job": p.get("job"), "questions": qs}, "evidence": ev, "site": site}, cfg, log) \
-            if qs else {"answers": []}
-        if res is None: return pid, None
+              for q in p["questions"] if to_main(q) and q["id"] not in known[pid]]
+        site, copy, names, answers, failed, reasons = {}, None, [], {}, [], {}
+        tried = {"evidence": bool(digests.get(job_ref)), "documents": []}
+        if qs:
+            if job_ref not in built:
+                made = Path(JC.build(job_ref, cref, scan.client_files(cref), src, token_fn, drive, log=log, scan=scan))
+                built[job_ref] = made, (made / "index.md").read_text(encoding="utf-8")
+            copy, index_text = built[job_ref]
+            docs = sorted((copy / "files").glob("*.txt"))
+            texts = [d.read_text(encoding="utf-8", errors="replace") for d in docs]
+            names = [d.name[:-4] for d in docs]
+            ev["documents"] = [{"name": n, "text": t} for n, t in zip(names, texts)]
+            site = site_for(p, client, site_cache, log, ev, texts)
+        tried.update(documents=names, public=public_tried(site, bool(site_key(client))) if needs_site(p) else
+                     {"located": False, "failed": {}})
+        extra_sources(p, pid, client, ev, tried, existing, jobs_rows, PS, log)
+        if qs:
+            master = {k: v for k, v in (("client", JC.master_row(client)), ("job", JC.master_row(job))) if v}
+            if master: ev["master"] = master
+            write_extras(copy, index_text, ev, qs)
+            bs = batches(qs)
+
+            def run(b):
+                try:
+                    return ask({"pack": {"report": p["report"], "job": p.get("job"), "job_ref": job_ref, "questions": b},
+                                "site": site, "job_dir_index": "index.md"}, cfg, log, read_dir=copy)
+                except Exception as e:      # noqa: BLE001 - one batch never stops the others
+                    log(f"Report packs: a batch failed for {pid} ({type(e).__name__}: {str(e)[:120]})"); return None
+            with ThreadPoolExecutor(3) as pool: results = list(pool.map(run, bs))
+            if all(r is None for r in results): return pid, None
+            for b, r in zip(bs, results):
+                if r is None: failed += [q["id"] for q in b]; continue
+                for a in r.get("answers") or []:
+                    if isinstance(a, dict) and isinstance(a.get("id"), str) and a["id"] not in answers:
+                        answers[a["id"]] = dict(a, sure=bool(a.get("sure") and str(a.get("quote") or "").strip()))
+            # the reviewer sees only the master's, job card's and firm's answers: an earlier research answer left on a
+            # question would stop it being dug again, and then be cleared
+            rq = [{k: v for k, v in q.items() if k != "tried" and (kept(q) or k not in ("answer", "source", "note"))}
+                  for q in p["questions"] if to_main(q) and q["id"] not in known[pid]]
+            result = review({"job_ref": job_ref, "job": p.get("job"), "questions": rq}, list(answers.values()), copy, site, cfg, log,
+                            ask=ask_review)
+            merged = apply_review(rq, list(answers.values()), result, job_ref) if result is not None else list(answers.values())
+            if result is None and str(cfg.get("RESEARCH_REVIEW", "on")).strip().lower() != "off":
+                for a in merged: a["sure"] = False          # the reviewer gave nothing: staff check every one
+            merged = [a for a in merged if is_answer(a)]
+            doubted = quotes_hold(merged, copy, site)
+            if doubted: log(f"Report packs: {doubted} answers marked to check: their quote is not in the files")
+            reasons = {q["id"]: q["tried"] for q in rq if q.get("tried") in UNANSWERABLE and not kept(q)}
+            have = {a["id"] for a in merged if str(a.get("answer") or "").strip()}
+            before = {a["id"]: a for a in old.get("answers") or [] if isinstance(a, dict) and isinstance(a.get("id"), str)}
+            for q in p["questions"]:        # a failed batch keeps its questions' earlier answers (and reasons)
+                if q["id"] not in failed or q["id"] in have or kept(q): continue
+                a = before.get(q["id"])
+                if not a and q.get("answer") and q.get("source"):       # a trimmed copy holds them in the questions only
+                    text = str(q["answer"])
+                    a = {"id": q["id"], "answer": re.sub(r"^\[check\]\s*", "", text), "source": q["source"],
+                         "sure": not text.startswith("[check]")}
+                if a: merged = [x for x in merged if x["id"] != q["id"]] + [a]
+                elif q["id"] in (old.get("reasons") or {}): reasons.setdefault(q["id"], old["reasons"][q["id"]])
+        else:
+            merged = []
+        res = {"answers": merged}
         if any(from_photos(q) for q in p["questions"]):
-            tried["photos"], seen = read_photos(p, staff_state(existing, pid), scan.files[p["job_ref"]], token_fn, drive,
+            tried["photos"], seen = read_photos(p, staff_state(existing, pid), scan.files[job_ref], token_fn, drive,
                                                 cfg, log, ask_photos, pid=pid)
-            have = {a.get("id") for a in res["answers"] if isinstance(a, dict) and isinstance(a.get("id"), str)
-                    and str(a.get("answer") or "").strip()}
-            res["answers"] = [a for a in res["answers"] if isinstance(a, dict) and isinstance(a.get("id"), str)] \
-                + [a for a in seen if isinstance(a, dict) and a.get("id") not in have]
+            have = {a.get("id") for a in res["answers"] if str(a.get("answer") or "").strip()}
+            res["answers"] = list(res["answers"]) + [a for a in seen if isinstance(a, dict) and a.get("id") not in have]
             if tried["photos"] == PHOTOS_RETRY: fp = fp + "-photos-retry"   # a passing failure: read them again next run
+        if failed: fp = fp + "-retry"       # a batch failed: research the pack again next run
+        found = [dict(a, answer=str(a.get("answer") or "")[:1000]) for a in res["answers"]
+                 if isinstance(a, dict) and not is_today(a, today)]
+        answered = {a.get("id") for a in found if a.get("answer", "").strip()}
+        support = None
+        if qs and any(q.get("reason") for q in p["questions"]):
+            try: support = evidence_for(p, copy, site, cfg, log, ask=ask_reasons)
+            except Exception as e:          # noqa: BLE001 - the reasons can still be pressed without facts
+                log(f"Report packs: supporting facts failed for {pid} ({type(e).__name__}: {str(e)[:120]})")
+            if support is None: support = old.get("evidence") or {}; fp = fp if fp.endswith("-retry") else fp + "-retry"
         res = {"fp": fp, "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "tried": tried,
-               "answers": [dict(a, answer=str(a.get("answer") or "")[:1000]) for a in res["answers"][:80] if isinstance(a, dict)]}
+               "answers": found, "reasons": {k: v for k, v in reasons.items() if k not in answered}}
+        if support is not None: res["evidence"] = support
         return pid, res
 
     got = 0
@@ -698,6 +1082,7 @@ def research(packs, existing, wb, rows, ref, cfg, log=print, cap=40, today=None,
             for q in packs[pid]["questions"]:         # start again from the master's answers, then add the new research
                 if q.get("source") and not kept(q):
                     q.pop("answer", None); q.pop("source", None)
-            apply(packs[pid], res); got += 1; current.add(pid)
+            apply(packs[pid], res, today); got += 1; current.add(pid)
+    for pid, p in packs.items(): RA.fill(p, recorded[pid])
     log(f"Report packs: researched {got} of {len(todo)} packs this run")
     return current

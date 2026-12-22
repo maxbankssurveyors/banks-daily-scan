@@ -1053,6 +1053,12 @@
      "who": "surveyor",
      "tried": [
       "not in the documents read: 150-4-01 Existing plans.pdf"
+     ],
+     "options": [
+      "Under 100 m²",
+      "100 to 250 m²",
+      "250 to 500 m²",
+      "Over 500 m²"
      ]
     },
     {
@@ -1085,6 +1091,11 @@
      "tried": [
       "not in the job's emails, files or notes",
       "no matching documents in the job folder"
+     ],
+     "options": [
+      "No",
+      "Yes, in writing",
+      "Yes, by phone or visit"
      ]
     },
     {
@@ -1097,6 +1108,11 @@
      "hint": "Your view in a sentence or two; the statement builds its conclusion on it",
      "tried": [
       "for the surveyor to decide"
+     ],
+     "options": [
+      "Clearly outweighs harm",
+      "Outweighs with conditions",
+      "Finely balanced"
      ]
     },
     {
@@ -1333,12 +1349,23 @@
      "id": "struct",
      "group": "office",
      "q": "Structural report: who, and does it say the frame can take the conversion?",
-     "answer": ""
+     "answer": "",
+     "who": "surveyor",
+     "options": [
+      "Frame can take it",
+      "Needs strengthening",
+      "No report yet"
+     ]
     },
     {
      "id": "tenant",
      "group": "client",
-     "q": "Is any of the land let to a tenant farmer?"
+     "q": "Is any of the land let to a tenant farmer?",
+     "who": "client",
+     "options": [
+      "No",
+      "Yes"
+     ]
     },
     {
      "id": "since",
@@ -1434,7 +1461,14 @@
      "group": "client",
      "q": "Wall and roof colour",
      "answer": "Juniper green box profile",
-     "source": ""
+     "source": "",
+     "options": [
+      "Juniper green box profile",
+      "Slate blue box profile",
+      "Timber boarding",
+      "Concrete panels"
+     ],
+     "pick": "many"
     }
    ],
    "photos": [
@@ -1484,6 +1518,275 @@
     },
     "tray": []
    }
+  },
+  {
+   "id": "C512-3|sfi_advice",
+   "job_ref": "C512-3",
+   "client": "Larkbeck Dairy Ltd",
+   "report": "SFI advice letter",
+   "job": "Which SFI actions suit the holding, and what they would pay",
+   "surveyor": "Luke",
+   "due": "2027-02-12",
+   "visit": {
+    "date": "2026-12-04"
+   },
+   "questions": [
+    {
+     "id": "holding",
+     "group": "agent",
+     "q": "Size of the holding",
+     "answer": "64 ha",
+     "source": "master spreadsheet",
+     "status": "found",
+     "who": "office"
+    },
+    {
+     "id": "land",
+     "group": "agent",
+     "q": "Main land use",
+     "answer": "[check] Permanent grassland with 6 ha of arable",
+     "source": "job folder field schedule",
+     "status": "check",
+     "who": "surveyor",
+     "options": [
+      "All permanent grassland",
+      "Grassland with some arable",
+      "Mostly arable"
+     ],
+     "note": "The schedule is from 2024."
+    },
+    {
+     "id": "stock",
+     "group": "office",
+     "q": "What stock is kept on the land?",
+     "status": "ask",
+     "who": "surveyor",
+     "options": [
+      "Dairy cattle",
+      "Beef cattle",
+      "Sheep",
+      "Horses",
+      "None"
+     ],
+     "pick": "many"
+    },
+    {
+     "id": "watercourse",
+     "group": "office",
+     "q": "Do any fields run along a watercourse?",
+     "status": "ask",
+     "who": "surveyor",
+     "options": [
+      "Yes",
+      "No"
+     ]
+    },
+    {
+     "id": "actions",
+     "group": "office",
+     "q": "Which actions would you recommend?",
+     "status": "ask",
+     "who": "surveyor",
+     "judgement": true,
+     "options": [
+      "Soil management",
+      "Hedgerows",
+      "Grassland buffers",
+      "Nutrient planning"
+     ],
+     "pick": "many"
+    },
+    {
+     "id": "agreement",
+     "group": "office",
+     "q": "Any current stewardship agreement on the land?",
+     "status": "ask",
+     "who": "office",
+     "options": [
+      "None",
+      "Countryside Stewardship",
+      "Older SFI agreement"
+     ]
+    },
+    {
+     "id": "aim",
+     "group": "client",
+     "q": "What does the client want from the scheme?",
+     "status": "ask",
+     "who": "client",
+     "hint": "Ask on the phone"
+    },
+    {
+     "id": "applied",
+     "group": "office",
+     "q": "Date the application was submitted",
+     "status": "ask",
+     "who": "office",
+     "later": true,
+     "hint": "Once it is in"
+    },
+    {
+     "id": "startdate",
+     "group": "office",
+     "q": "Agreement start date given by the RPA",
+     "status": "ask",
+     "who": "office",
+     "later": true
+    }
+   ],
+   "photos": [
+    {
+     "id": "yard",
+     "area": "Holding",
+     "shot": "The farmstead from the entrance",
+     "why": "Shows the holding visited"
+    },
+    {
+     "id": "fields",
+     "area": "Holding",
+     "shot": "A typical grass field with its hedge",
+     "why": "Supports the actions recommended"
+    }
+   ],
+   "plan": {
+    "at": "2026-12-07T06:12:00Z",
+    "found": 1,
+    "check": 1,
+    "ask": {
+     "office": 3,
+     "surveyor": 3,
+     "client": 1
+    },
+    "done": true
+   }
+  },
+  {
+   "id": "C640-1|planning_statement",
+   "job_ref": "C640-1",
+   "client": "Ravensholme Farm",
+   "report": "Planning Statement",
+   "job": "Livestock building, 30 x 15 m",
+   "surveyor": "Luke",
+   "due": "2027-01-22",
+   "visit": {
+    "date": "2026-12-05"
+   },
+   "questions": [
+    {
+     "id": "frame",
+     "group": "office",
+     "q": "What sort of application is this?",
+     "status": "ask",
+     "who": "surveyor",
+     "judgement": true,
+     "options": [
+      "New farm building",
+      "Already built (retrospective)",
+      "Trying again after a refusal"
+     ],
+     "pick": "many"
+    },
+    {
+     "id": "why_needed",
+     "group": "office",
+     "q": "Why does the farm need this building?",
+     "status": "ask",
+     "who": "surveyor",
+     "judgement": true,
+     "reason": true,
+     "options": [
+      "Herd has grown",
+      "Animal welfare rules",
+      "Old building is unsafe",
+      "Feed or bedding under cover",
+      "Cut vehicle movements",
+      "Succession or new partner",
+      "Slurry and clean water kept apart"
+     ],
+     "pick": "many",
+     "evidence": [
+      {
+       "o": "Herd has grown",
+       "fact": "Cattle up from 90 to 140 since 2023",
+       "source": "holding register"
+      },
+      {
+       "o": "Old building is unsafe",
+       "fact": "Roof sheets missing on the old shed",
+       "source": "site visit notes"
+      },
+      {
+       "o": "Animal welfare rules",
+       "fact": "Milk buyer asked for more lying space",
+       "source": "email, 2 Dec 2026"
+      }
+     ]
+    },
+    {
+     "id": "why_neighbours",
+     "group": "office",
+     "q": "Why will it not harm the neighbours?",
+     "status": "ask",
+     "who": "surveyor",
+     "judgement": true,
+     "reason": true,
+     "options": [
+      "Well away from any house",
+      "Screened by trees or landform",
+      "No more stock than now",
+      "Manure stored away from homes",
+      "Same access as now",
+      "No new outside lighting"
+     ],
+     "pick": "many"
+    },
+    {
+     "id": "why_refusal",
+     "group": "office",
+     "q": "What has changed since the refusal?",
+     "status": "ask",
+     "who": "surveyor",
+     "judgement": true,
+     "reason": true,
+     "options": [
+      "Smaller building",
+      "Moved to a new position",
+      "Better screening",
+      "Stronger case of need",
+      "Lower ridge height"
+     ],
+     "pick": "many",
+     "only": {
+      "frame": [
+       "Trying again after a refusal"
+      ]
+     }
+    },
+    {
+     "id": "built_when",
+     "group": "client",
+     "q": "When was the building put up, and what has it been used for since?",
+     "status": "ask",
+     "who": "client",
+     "only": {
+      "frame": [
+       "Already built (retrospective)"
+      ]
+     }
+    }
+   ],
+   "photos": [
+    {
+     "id": "site",
+     "area": "Site",
+     "shot": "The building or where it will go"
+    }
+   ],
+   "pack_state": {
+    "answers": {},
+    "photos": {},
+    "tray": []
+   }
   }
  ],
  "reports_planning": 2,
@@ -1513,9 +1816,21 @@
    "Card updated": "2026-12-07",
    "Confidence": "high",
    "people": [
-    {"name": "Sam Ashworth", "email": "sam.ashworth@example.com", "role": "solicitor"},
-    {"name": "Planning team", "email": "planning@example.org", "role": "council (Wyre)"},
-    {"name": "", "email": "ecology@example.net", "role": "ecologist"}
+    {
+     "name": "Sam Ashworth",
+     "email": "sam.ashworth@example.com",
+     "role": "solicitor"
+    },
+    {
+     "name": "Planning team",
+     "email": "planning@example.org",
+     "role": "council (Wyre)"
+    },
+    {
+     "name": "",
+     "email": "ecology@example.net",
+     "role": "ecologist"
+    }
    ],
    "client_contact": {
     "Phone": "01995 000 111",
@@ -1677,7 +1992,14 @@
    "Service": "Agency",
    "Job status": "Active",
    "Owed £": 576.0,
-   "Unpaid invoices": [{"number": "INV-0455", "date": "2026-10-30", "total": 576.0, "due": 576.0}],
+   "Unpaid invoices": [
+    {
+     "number": "INV-0455",
+     "date": "2026-10-30",
+     "total": 576.0,
+     "due": 576.0
+    }
+   ],
    "Stage": "Check",
    "Surveyor": "Josh",
    "Fee £": null,
@@ -1717,7 +2039,14 @@
    "Service": "Planning",
    "Job status": "Active",
    "Owed £": 468.0,
-   "Unpaid invoices": [{"number": "INV-0471", "date": "2026-11-24", "total": 468.0, "due": 468.0}],
+   "Unpaid invoices": [
+    {
+     "number": "INV-0471",
+     "date": "2026-11-24",
+     "total": 468.0,
+     "due": 468.0
+    }
+   ],
    "Stage": "Prior approval report",
    "Surveyor": "Luke",
    "Fee £": 650,
@@ -1736,7 +2065,14 @@
    "Service": "Grants",
    "Job status": "Awaiting payment",
    "Owed £": 864.0,
-   "Unpaid invoices": [{"number": "INV-0412", "date": "2026-09-14", "total": 864.0, "due": 864.0}],
+   "Unpaid invoices": [
+    {
+     "number": "INV-0412",
+     "date": "2026-09-14",
+     "total": 864.0,
+     "due": 864.0
+    }
+   ],
    "Stage": "Waiting on RPA",
    "Surveyor": "Josh",
    "Fee £": null,
@@ -1792,7 +2128,14 @@
    "Service": "Grants",
    "Job status": "On hold",
    "Owed £": 180.0,
-   "Unpaid invoices": [{"number": "INV-0388", "date": "2026-07-02", "total": 360.0, "due": 180.0}],
+   "Unpaid invoices": [
+    {
+     "number": "INV-0388",
+     "date": "2026-07-02",
+     "total": 360.0,
+     "due": 180.0
+    }
+   ],
    "Stage": "Waiting on client",
    "Surveyor": "Jessica",
    "Fee £": 50,

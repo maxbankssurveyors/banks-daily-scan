@@ -171,6 +171,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Measure how many report-pack questions research fills (read only).")
     ap.add_argument("--master", default=str(OUT / "register" / "live.xlsx"))
     ap.add_argument("--n", type=int, default=8)
+    ap.add_argument("--packs", help="measure exactly these pack ids (C1-2|type), comma separated")
     ap.add_argument("--settings", default=str(ROOT / "settings.env"))
     ap.add_argument("--no-docs", action="store_true", help="do not download documents (token_fn=None)")
     ap.add_argument("--workers", type=int, default=4)
@@ -192,11 +193,13 @@ def main(argv=None):
     wb = openpyxl.load_workbook(a.master, read_only=True)
     all_packs = RP.packs(wb, T.rows, T.ref)
     ev_dir = OUT / "evidence"
-    chosen = pick(all_packs, a.n, lambda jr: (ev_dir / f"{jr}.json").exists())
+    want = [x.strip() for x in (a.packs or "").split(",") if x.strip()]
+    chosen = [pid for pid in all_packs if pid in want] if want else pick(all_packs, a.n, lambda jr: (ev_dir / f"{jr}.json").exists())
     packs = {pid: all_packs[pid] for pid in chosen}
     log(f"measure: {len(all_packs)} packs on {Path(a.master).name}; measuring {len(packs)}: {', '.join(chosen)}")
 
     cfg = load_cfg(a.settings)
+    cfg["RESEARCH_TYPES"] = "all"           # measure every type picked, not only the ones switched on
     stand_in = Path(a.dump or a.answers) if (a.dump or a.answers) else None
     today = dt.date.today()
     replay = None

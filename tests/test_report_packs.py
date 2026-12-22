@@ -111,14 +111,27 @@ RP.publish(lst, {big["id"]: big}, existing=ex, log=lambda *_: None)
 kept = json.loads(ex["_report|C14-1|demo"]["Task"])["research"]
 check("trimmed research keeps what was tried", kept.get("tried") == {"evidence": True} and kept["answers"] == [])
 
+# options and pick are copied into the pack item, as who/get/judgement are; a question without them has neither key
+withopts = RP.build_pack({"type": "demo", "report": "Demo", "questions": [
+    {"id": "agency", "q": "Sole, joint or sub-agent?", "who": "surveyor", "get": [], "options": ["Sole agent", "Joint agent"], "pick": "one"},
+    {"id": "plain", "q": "Plain question", "who": "surveyor", "get": []}]}, "C30-1", {"Job ref": "C30-1"}, {}, {})
+wq = {q["id"]: q for q in withopts["questions"]}
+check("build_pack copies options and pick", wq["agency"].get("options") == ["Sole agent", "Joint agent"] and wq["agency"].get("pick") == "one")
+check("a question without options has no options or pick", "options" not in wq["plain"] and "pick" not in wq["plain"])
+
 real = RP.load_templates()
+rq = {q["id"]: q for q in RP.build_pack(real["sfi_advice_letter"], "C31-1", {"Job ref": "C31-1"}, {}, {})["questions"]}
+check("the real SFI template's options reach its pack", len(rq["area_quote"].get("options", [])) == 2)
 bad = [k for k, t in real.items() for q in t["questions"] if q.get("prefill") and q["prefill"] not in RP.PREFILL]
 check("every template's prefill keys are known", not bad)
 check("every trigger has a template", all(t["type"] in real for t in RP.load_triggers()))
 kits = sorted(d.name for d in (Path(__file__).resolve().parent.parent / "agents" / "kits").iterdir()
               if d.is_dir() and not d.name.startswith("_"))
-have = {t["type"] for t in RP.load_triggers()}
-check("every kit has a trigger", kits and not [k for k in kits if k not in have])
+have = {t["type"] for t in RP.load_triggers() if t["service"] and t["stage"]}   # a row without them starts nothing; it lets packs already started leave
+READY_MADE = {"terms_of_business"}   # the firm's own template is just sent out for signing: no questions, no draft
+check("every kit has a trigger, except ready-made templates", kits and {k for k in kits if k not in have} == READY_MADE)
+check("a terms of business pack already started leaves once the document is in the files",
+      RP.written("C1-1", "terms_of_business", RP.load_triggers(), ["terms of business.docx"]))
 
 def stage_job(service, stage, name="Job"):
     return {"Service (standard)": service, "Stage (auto)": stage, "Instruction name": name}
@@ -126,10 +139,24 @@ T = RP.load_triggers()
 check("new triggers fire on the master's real stages",
       "accountants_letter" in RP.wanted(stage_job("Grants - Countryside Stewardship Capital", "Answer any RPA information request"), T, [])
       and "form_of_appointment" in RP.wanted(stage_job("Utilities & compensation - Offshore wind / transmission", "Advise client on the notice / consultation"), T, [])
-      and "terms_of_business" in RP.wanted(stage_job("Valuation", "Send fee proposal and terms of engagement"), T, [])
+      and "terms_of_business" not in RP.wanted(stage_job("Valuation", "Send fee proposal and terms of engagement"), T, [])
       and "rle1_answers" in RP.wanted(stage_job("Grants - SFI", "If needed: update land with the RPA (land cover, field boundaries, add land to SBI)"), T, []))
-check("terms of business pack leaves once the terms are in the files",
-      "terms_of_business" not in RP.wanted(stage_job("Valuation", "Send fee proposal and terms of engagement"), T, ["c1-1 terms of business.pdf"]))
+
+# questions that don't fit the job are dropped from the pack, not left blank
+FARM_IDS = {"stock", "store", "engineering", "fill", "caravan", "occupation", "housing_need", "part6_reason"}
+PS = RP.load_templates()["planning_statement"]
+def ps_pack(name, plain):
+    return RP.build_pack(PS, "C20-1", {"Job ref": "C20-1", "Instruction name": name}, {}, {"In plain English": plain})
+workshop = ps_pack("retrospective vehicle repair workshop", "Retrospective permission for a vehicle repair workshop")
+check("test_farm_questions_dropped_for_workshop", not (FARM_IDS & {q["id"] for q in workshop["questions"]}))
+farm = ps_pack("retrospective livestock shed extension", "Retrospective permission for a cattle shed on the holding")
+check("test_farm_questions_kept_for_farm", FARM_IDS <= {q["id"] for q in farm["questions"]})
+sfi_t = [t for t in RP.load_triggers() if t["type"] == "sfi_advice_letter"]
+def sfi_wanted(name):
+    return "sfi_advice_letter" in RP.wanted({"Service (standard)": "Grants - SFI", "Stage (auto)": "Prepare the application",
+                                             "Instruction name": name}, sfi_t, [])
+check("test_sfi_chase_gets_no_advice_pack", not sfi_wanted("SFI chase for payment") and not sfi_wanted("SFI query on the offer"))
+check("sfi advice letter still wanted for a plain SFI job", sfi_wanted("SFI advice letter for the farm"))
 
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

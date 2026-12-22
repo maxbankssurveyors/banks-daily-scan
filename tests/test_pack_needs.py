@@ -56,6 +56,25 @@ check("a repeated question id is a problem", any("a" in x and "twice" in x for x
 p = N.validate(tpl({"id": "a", "q": "", "who": "office", "get": []}))
 check("an empty question is a problem", bool(p))
 
+# options and pick: 2 to 9 different answers of at most 40 characters; pick one or many, only with options
+def opts(o, **kw):
+    return tpl({"id": "a", "q": "Sole, joint or sub-agent?", "who": "surveyor", "get": [], "options": o, **kw})
+check("good options are accepted", N.validate(opts(["Sole agent", "Joint agent"])) == [])
+check("five options with pick many are accepted", N.validate(opts(["A", "B", "C", "D", "E"], pick="many")) == [])
+check("pick one is accepted", N.validate(opts(["Yes", "No"], pick="one")) == [])
+check("a 40-character option is accepted", N.validate(opts(["x" * 40, "y"])) == [])
+check("one option is a problem", any("options must be" in x for x in N.validate(opts(["Only one"]))))
+check("ten options are a problem", any("options must be" in x for x in N.validate(opts(list("abcdefghij")))))
+check("options must be a list", any("options must be" in x for x in N.validate(opts("Yes"))))
+check("a 41-character option is a problem", any("41 characters" in x for x in N.validate(opts(["x" * 41, "y"]))))
+check("a repeated option is a problem, whatever the case", any("twice" in x for x in N.validate(opts(["Yes", " yes "]))))
+check("an empty option is a problem", any("non-empty" in x for x in N.validate(opts(["Yes", "  "]))))
+check("pick without options is a problem",
+      any("pick needs options" in x for x in N.validate(tpl({"id": "a", "q": "A", "who": "office", "get": [], "pick": "many"}))))
+check("pick must be one or many", any("pick must be one or many" in x for x in N.validate(opts(["Yes", "No"], pick="some"))))
+check("options on a judgement question are checked",
+      any("options must be" in x for x in N.validate(tpl({"id": "a", "q": "Guide price", "who": "surveyor", "judgement": True, "options": ["one"]}))))
+
 # start_status and derived_group
 S = N.start_status
 check("start: judgement", S({"q": "Value", "who": "surveyor", "judgement": True}) == "judgement")

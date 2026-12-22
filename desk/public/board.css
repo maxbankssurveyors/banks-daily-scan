@@ -437,9 +437,6 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .card-foot .pack-ready { color: var(--ok); font-weight: 700; }
 .card-foot .pack-wait { color: var(--tan-dark); font-weight: 700; }
 .pack { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--tan); border-radius: var(--r-card); padding: 20px 22px; }
-.pack-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
-.pack-head h3 { margin: 0; }
-.pack-bars { display: flex; gap: 16px; }
 .pack-meter { display: grid; gap: 4px; min-width: 120px; font-size: 14px; color: var(--muted); font-weight: 700; }
 .pack-meter .track { display: flex; height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; }
 .pack-meter .fill { display: block; flex: none; height: 100%; background: var(--tan); transition: width var(--mid) var(--ease-out); }
@@ -484,6 +481,9 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .pack-visit textarea:disabled { background: var(--soft); }
 .pack-saved { font-size: 14px; color: var(--muted); }
 .pack-saved.is-ok { color: var(--ok); font-weight: 700; }
+.pack-unsaved { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 12px 16px; border: 2px solid var(--error); border-radius: 10px; font-weight: 700; }
+.pack-unsaved[hidden] { display: none; }
+.pack-unsaved p { margin: 0; }
 .pack-saved.is-error { color: var(--error); font-weight: 700; }
 .pack-summary { margin: 0 0 14px !important; font-size: 16px; font-weight: 700; color: var(--plum); }
 .pack-tray { border: 2px dashed var(--line-strong); border-radius: var(--r-card); padding: 14px; margin-bottom: 22px; transition: border-color var(--fast), background var(--fast); }
@@ -730,7 +730,43 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .phase-key button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 3px 10px 3px 4px; border: 1.5px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 14px; color: var(--plum); }
 .phase-key button b { font-variant-numeric: tabular-nums; }
 .phase-key button[aria-pressed="true"] { border-color: var(--ink-navy); box-shadow: 0 0 0 2px var(--ink-navy) inset; }
-.pack-skip { margin-top: 8px; font-size: 14px; }
+.pack-skip { margin-top: 8px; font-size: 14px; white-space: normal; }
+/* one question at a time: the pack is the card, so nothing inside it is boxed again */
+.pq-piles, .pq-wrap { max-width: 560px; margin: 0 auto; }
+.pq-piles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 22px; }
+.pq-pile { display: grid; gap: 2px; min-height: 56px; padding: 8px 12px; border: 2px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--surface); color: var(--muted); font-size: 14px; }
+.pq-pile strong { font-size: 18px; color: var(--plum); }
+.pq-pile[aria-pressed="true"] { border-color: var(--indigo); background: var(--icon-tint); box-shadow: inset 0 -4px 0 var(--indigo); }
+.pq-pile[aria-pressed="true"] strong::before { content: "✓ "; content: "✓ " / ""; }
+.pq-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; }
+.pq-card p { margin: 0; }
+.pq-count { font-size: 14px; color: var(--muted); font-weight: 700; }
+.pack .pq-heading { margin: 0 0 4px; font-size: 24px; line-height: 1.25; color: var(--plum); }
+.pq-answer { font-size: 21px; line-height: 1.35; color: var(--plum); white-space: pre-wrap; }
+.pq-from, .pq-later { font-size: 15px; color: var(--muted); }
+.pq-note { font-size: 15px; font-weight: 700; color: var(--plum); }
+.btn.pq-big { width: 100%; min-height: 56px; padding: 10px 18px; font-size: 18px; line-height: 1.25; white-space: normal; }
+.btn.pq-big:disabled, .btn.pq-second:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+.btn.pq-option[aria-pressed="true"], .btn.pq-option[aria-current="true"] { border: 3px solid var(--indigo); background: var(--icon-tint); color: var(--plum); }
+.btn.pq-reason { text-align: left; }
+.pq-fact { display: block; margin-top: 3px; font-size: 14px; font-weight: 400; color: var(--muted); }
+.pq-options { display: grid; gap: 10px; }
+.pq-part { display: block; margin-top: 6px !important; font-size: 15px; font-weight: 700; color: var(--muted); }
+.btn.pq-add { justify-self: center; min-height: 44px; }
+.pq-point { display: grid; gap: 4px; }
+.pq-point input { width: 100%; min-height: 48px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-ctl); font-size: 18px; background: var(--surface); color: var(--plum); }
+.pq-text { width: 100%; min-height: 96px; resize: vertical; border: 1px solid var(--line-strong); border-radius: var(--r-ctl); padding: 10px 12px; font-size: 18px; line-height: 1.4; background: var(--surface); color: var(--plum); }
+.pq-text[aria-invalid="true"] { border: 3px solid var(--error); }
+.pq-seconds { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 8px; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.pq-later { margin: 12px 0 0 !important; text-align: center; }
+.pq-client { display: grid; justify-items: center; gap: 8px; margin-top: 14px; }
+.pq-view { margin: 12px auto; }
+.pack-more { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 4px; }
+.pack-more summary { min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 700; color: var(--muted); }
+.pack-more summary::before { content: "▸"; content: "▸" / ""; }
+.pack-more[open] summary::before { content: "▾"; content: "▾" / ""; }
+.pack-more .pack-visit { margin-bottom: 10px; }
+@media (max-width: 760px) { .pq-seconds .btn { flex: 1 1 40%; } }
 
 /* notes on a job's context file */
 .jc-notes { margin: 18px 0; }
@@ -935,3 +971,6 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
   .debt-table td:nth-child(n+3)::before { content: attr(data-col); display: block; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
   .debt-table td[data-col="Still owed"] { font-size: 17px; }
 }
+
+/* one report open: the question comes first, not the page banner */
+.main-col:has(#reports-view:not([hidden]) .back-link) .hello { display: none; }

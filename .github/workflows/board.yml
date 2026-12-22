@@ -21,7 +21,7 @@ jobs:
     defaults:
       run:
         shell: python3 ci_quiet.py {0}
-    timeout-minutes: 45
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 

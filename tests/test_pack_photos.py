@@ -5,10 +5,12 @@ import base64
 import json
 import os
 import sys
+import tempfile
 import types
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from register import job_copy as JC  # noqa: E402
 from register import pack_needs as PN  # noqa: E402
 from register import pack_plan as PP  # noqa: E402
 from register import pack_research as PR  # noqa: E402
@@ -61,20 +63,35 @@ STATE = {"after": {"key": "a|1|1", "name": "IMG_1.jpg", "thumb": URL, "taken": "
          "floor": {"key": "c|1|1", "name": "IMG_3.jpg", "thumb": URL, "taken": "2026-12-01"},
          "gone": {"na": True, "reason": "client away"}}
 
+
+# the job copy is stubbed: a small temp folder, so nothing is downloaded and nothing under output/ is read
+TMP = Path(tempfile.mkdtemp())
+DOCS, built = {}, []                       # DOCS: job ref -> {file name: text}
+def fake_build(job_ref, client_ref, files, src, token_fn, drive, root=None, log=print, scan=None):
+    built.append((job_ref, client_ref, files))
+    base = TMP / job_ref
+    (base / "files").mkdir(parents=True, exist_ok=True)
+    for n, t in DOCS.get(job_ref, {}).items(): (base / "files" / (n + ".txt")).write_text(t, encoding="utf-8")
+    (base / "index.md").write_text(f"# Job copy for {job_ref}\n\n1 files.\n\n- file | made-up\n", encoding="utf-8")
+    (base / "records").mkdir(exist_ok=True); (base / "records" / "quoted.jsonl").write_text("AGR-1 | laid 2025", encoding="utf-8")     # what the made-up answers quote
+    return base
+JC.build = fake_build
+PR.review = lambda *a, **k: {}          # never the real claude program
+PR.RESEARCH_TYPES = "all"
+
 class FakeScan:
     def __init__(self): self.files = {"C5-1": []}
     def found(self, jr): return {}
-    def key_docs(self, jr, ty, n=6, extra=()): return []
+    def client_files(self, cref): return []
 PR.Scan = FakeScan
-PR.read_docs = lambda files, token_fn, drive, log, **k: []
 PR.digests_for = lambda refs, wb, today, log: {r: {"ref": r, "hash": "h1", "events": []} for r in refs}
 rows = lambda wb, tab: {"Jobs": [{"Job ref": "C5-1", "Client ref": "K5"}], "Clients": [{"Client ref": "K5"}]}.get(tab, [])
 ref = lambda s: s
 
 main_calls, photo_calls = [], []
-def fake_ask(payload, cfg, log):
+def fake_ask(payload, cfg, log, read_dir=None):
     main_calls.append(payload)
-    return {"answers": [{"id": "agr", "answer": "AGR-1", "source": "E1", "sure": True}]}
+    return {"answers": [{"id": "agr", "answer": "AGR-1", "source": "E1", "quote": "AGR-1", "sure": True}]}
 
 def fake_photos(payload, folder, cfg, log):
     files = sorted(os.listdir(folder))
@@ -112,8 +129,8 @@ check("never a fee from photos", "answer" not in q["fee"])
 check("tried records how many photos were read", packs["C5-1|fetf_claim_pack"]["research"]["tried"]["photos"] == 3)
 
 # main research answer wins over a photo answer for the same question
-def ask_floor(payload, cfg, log):
-    return {"answers": [{"id": "floor", "answer": "Concrete, laid 2025", "source": "Invoice (F3)", "sure": True}]}
+def ask_floor(payload, cfg, log, read_dir=None):
+    return {"answers": [{"id": "floor", "answer": "Concrete, laid 2025", "source": "Invoice (F3)", "quote": "laid 2025", "sure": True}]}
 packs = {"C5-1|fetf_claim_pack": new_pack()}
 PR.research(packs, notes(STATE), None, rows, ref, {}, log=lambda *_: None, ask=ask_floor, ask_photos=fake_photos)
 q = {x["id"]: x for x in packs["C5-1|fetf_claim_pack"]["questions"]}
@@ -253,7 +270,6 @@ def fake_run(args, **kw):
     runs.append((args, kw)); return types.SimpleNamespace(stdout=json.dumps({"result": '{"answers": []}'}))
 PR.subprocess.run = fake_run
 try:
-    import tempfile
     d = tempfile.mkdtemp()
     PR.ask_claude_photos({"x": 1}, d, {}, lambda *_: None)
     PR.ask_claude({"x": 1}, {}, lambda *_: None)
@@ -267,7 +283,7 @@ check("photo call: restricted, no prompts, no MCP, no settings", "--restricted" 
       and "--add-dir" not in args and "--dangerously-skip-permissions" not in args)
 check("photo call: runs in the photo folder with the photo prompt", str(kw["cwd"]) == d
       and val(args, "--system-prompt-file").endswith("pack_photos_prompt.md"))
-check("main call still has no tools", val(runs[1][0], "--tools") == "" and "--restricted" not in runs[1][0]
+check("a call with no folder has no tools", val(runs[1][0], "--tools") == "" and "--restricted" not in runs[1][0]
       and val(runs[1][0], "--system-prompt-file").endswith("pack_research_prompt.md"))
 check("the photo prompt exists", PR.PHOTO_PROMPT.exists())
 

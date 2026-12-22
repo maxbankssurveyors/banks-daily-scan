@@ -714,7 +714,7 @@ def publish_board(tasks, today, settings_path, force=False, wb=None, jobs_only=F
                 packs, existing = RP.packs(wb, rows, ref), lst.read()
                 current = set()
                 try:                                # fill in what every source can answer; never stops the packs
-                    current = PR.research(packs, existing, wb, rows, ref, cfg, cap=int(cfg.get("pack_research_cap") or 40), token_fn=token)
+                    current = PR.research(packs, existing, wb, rows, ref, cfg, cap=PR.research_cap(cfg), token_fn=token)
                 except Exception as e:              # noqa: BLE001
                     print(f"Job board: report pack research not done ({type(e).__name__}: {str(e)[:200]})")
                 for pid, p in packs.items():        # found / check / ask, and what was tried (register/pack_plan.py)

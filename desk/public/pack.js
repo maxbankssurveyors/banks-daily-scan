@@ -5,10 +5,17 @@
 //
 // task.pack:       { report, visit: {date, lat, lng, radius_m}, questions: [{id, group, q, hint, answer, source}],
 //                    photos: [{id, area, shot, why}] }   written by the agent
+//                  a question may also have options (up to 9 short strings), pick ("one", the default, or "many", saved
+//                  joined with "; ") and later: true (waits on work not done yet, so it is not asked but still counts).
+//                  reason: true (with judgement, options and pick "many"): a reasoning question, where the surveyor taps
+//                  his reasons and may add one short point; saved as "A; B; Also: point". evidence: [{o, fact, source}]
+//                  shows under option o what the job's files say. only: {other id: [options]}: asked only if that
+//                  question's ticked answer includes one of them (or it is not applicable, or not in the pack); until
+//                  then, or otherwise, it is left out of the counts, the lists and the draft gate (one level only).
 //                  planned packs also carry, per question: status (found | check | ask), who (office | surveyor | client),
 //                  judgement (surveyor to decide), tried ([why each source gave nothing], on asks); and
 //                  plan: {at, found, check, ask: {office, surveyor, client}, done}. Old packs have only group.
-// task.pack_state: { answers: {qid: {answer, ticked, na, from?, at?}}, photos: {slotId: photo|{na, reason}}, tray: [photo],
+// task.pack_state: { answers: {qid: {answer, ticked, na, from?, at?, agent?: {answer, status}}}, photos: {slotId: photo|{na, reason}}, tray: [photo],
 //                    visit_notes: "..." }
 //                  what the team has done. photo = {key, name, thumb, ref, taken, lat, lng, dir, warn: [..]}
 //                  ref: the reading copy (longest side 2000 px) saved on the board (POST /api/reports/{id}/photos), which
@@ -18,7 +25,7 @@
 // task.client_form: {status, created_by, created_at, submitted_at, closed_at, questions, answered} or null: the
 //                  newest client form (a private link staff copy and send; POST /api/reports/{id}/form)
 
-// The three blocks of the Questions tab. Planned packs say who answers; old packs keep their old office wording.
+// The three blocks of the full list. Planned packs say who answers; old packs keep their old office wording.
 const BLOCKS = [
   ["found", "Found by the agent: check and tick", "The agent found these in the job's files and public records. Check each one; correct it if it's wrong, then tick."],
   ["people", "For the office and surveyor: fill in what you know", "Things the team usually knows from the visit, the drawings or the client file. The agent says what it tried."],
@@ -37,7 +44,7 @@ const planned = (qs) => qs.some((q) => q.status);
 
 // "The agent found X of N. Y for the office or surveyor, Z for the client."
 export function planSummary(t) {
-  const qs = (spec(t) || t).questions || [];
+  const qs = live(t);
   const n = { found: 0, people: 0, client: 0 };
   for (const q of qs) n[blockOf(q)]++;
   return `The agent found ${n.found} of ${qs.length}. ${n.people} for the office or surveyor, ${n.client} for the client.`;
@@ -60,19 +67,88 @@ function answerOf(t, q) {
   return { answer: a?.answer ?? q.answer ?? "", ticked: !!a?.ticked, na: !!a?.na };
 }
 
-// drafting asked for, and still valid (everything is in)
-export function drafting(t) { const pr = packProgress(t); return !!(pr && pr.ready && packState(t).draft); }
+// drafting asked for: it stands until someone cancels it, even if new questions are added overnight
+export function drafting(t) { const pr = packProgress(t); return !!(pr && packState(t).draft); }
 
 export function packProgress(t) {
   if (!spec(t)) return null;
   const s = packState(t);
   const done = (q) => { const a = answerOf(t, q); return a.na || (a.ticked && a.answer.trim()); };
-  const qDone = spec(t).questions.filter(done).length;
+  const qs = live(t);
+  const qDone = qs.filter(done).length;
   // answered by the agent (or the master) and not ticked yet: staff still check and tick these
-  const qAgent = spec(t).questions.filter((q) => !done(q) && String(q.answer || "").trim() && answerOf(t, q).answer.trim()).length;
+  const qAgent = qs.filter((q) => !done(q) && String(q.answer || "").trim() && answerOf(t, q).answer.trim()).length;
   const pDone = spec(t).photos.filter((p) => s.photos[p.id]).length;
-  const qAll = spec(t).questions.length, pAll = spec(t).photos.length;
+  const qAll = qs.length, pAll = spec(t).photos.length;
   return { qDone, qAgent, qAll, pDone, pAll, ready: qDone === qAll && pDone === pAll };
+}
+
+// ---------------- one question at a time: which pile, what is next ----------------
+export const pile = (q) => (q.judgement || q.who === "surveyor" ? "surveyor" : "office");
+export const cleanAnswer = (s) => String(s || "").replace(/^\s*\[check\]\s*/i, "");
+export const optionsOf = (q) => (Array.isArray(q.options) ? q.options.filter((o) => typeof o === "string" && o.trim()).slice(0, 9) : []);
+export const joinChosen = (options, chosen) => options.filter((o) => chosen.includes(o)).join("; ");
+export function chosenIn(options, answer) {
+  const parts = cleanAnswer(answer).split(";").map((x) => x.trim());
+  return options.filter((o) => parts.includes(o.trim()));
+}
+export function isOpen(t, q) {
+  const a = answerOf(t, q);
+  return !(a.na || (a.ticked && a.answer.trim()));
+}
+const partsOf = (answer) => cleanAnswer(answer).split(";").map((x) => x.trim()).filter(Boolean);
+// is this question asked at all, given its `only`? Looks one question back and no further, so it cannot loop.
+export function applies(t, q) {
+  const only = q.only;
+  if (!only || typeof only !== "object" || Array.isArray(only)) return true;
+  const all = (spec(t) || t).questions || [];
+  return Object.entries(only).every(([id, wanted]) => {
+    const other = id !== q.id && all.find((x) => x.id === id);
+    if (!other || !Array.isArray(wanted) || !wanted.length) return true;
+    const a = answerOf(t, other);
+    if (a.na) return true;
+    if (isOpen(t, other)) return false;
+    const parts = partsOf(a.answer), has = (o) => parts.includes(String(o).trim());
+    if (wanted.some(has)) return true;
+    // words that match no button: an answer from before the buttons (it has no `agent` record) hides nothing; one typed
+    // since hides only questions with no answer yet, so nothing already gathered goes missing
+    return !optionsOf(other).some(has) && (!packState(t).answers[id]?.agent || !!answerOf(t, q).answer.trim());
+  });
+}
+const live = (t) => ((spec(t) || t).questions || []).filter((q) => applies(t, q));
+
+// a reasoning answer, "A; B; Also: point", to and from its parts. Words that are not an option (typed under "See all
+// questions", say) are kept as the point, so saving again loses nothing.
+export function splitReason(options, answer) {
+  const parts = partsOf(answer), known = options.map((o) => o.trim());
+  const also = parts.filter((p) => !known.includes(p)).map((p) => p.replace(/^Also:\s*/i, "")).filter(Boolean).join(", ");
+  return { chosen: options.filter((o) => parts.includes(o.trim())), also };
+}
+export function joinReason(options, chosen, also) {
+  const point = String(also || "").replace(/;/g, ",").trim();
+  return [...options.filter((o) => chosen.includes(o)), ...(point ? [`Also: ${point}`] : [])].join("; ");
+}
+
+// the questions a pile asks (answered or not), leaving out the ones that wait for later or do not apply
+export const askable = (t, which) => live(t).filter((q) => pile(q) === which && !q.later);
+// still to ask, in pack order, with skipped ones at the back in the order they were skipped
+export function queue(t, which, skipped = []) {
+  const open = askable(t, which).filter((q) => isOpen(t, q));
+  return [...open.filter((q) => !skipped.includes(q.id)), ...skipped.map((id) => open.find((q) => q.id === id)).filter(Boolean)];
+}
+export const laterCount = (t, which) => live(t).filter((q) => q.later && pile(q) === which && isOpen(t, q)).length;
+export const laterLine = (n) => `${n} more will be asked later, once the work is done`;
+// save one answer; where it came from stays with it while the words are unchanged (a tick keeps "From the client form")
+export function setAnswer(t, q, patch) {
+  const s = packState(t), was = s.answers[q.id], next = { ...answerOf(t, q), ...patch };
+  if (was?.from && cleanAnswer(next.answer) === cleanAnswer(was.answer)) { next.from = was.from; if (was.at) next.at = was.at; }
+  // what the agent had when staff last settled this (ticked or not applicable), kept through later edits
+  // (its words are left out while they are the same as the saved answer: the saved pack has a size limit)
+  if (patch.ticked === true || patch.na === true) next.agent = { answer: String(q.answer ?? ""), status: q.status || "" };
+  else if (was?.agent) next.agent = { answer: was.answer, ...was.agent };
+  const same = (x) => x.answer === next.answer || (x.status && cleanAnswer(x.answer) === cleanAnswer(next.answer));
+  if (next.agent && same(next.agent)) next.agent = { status: next.agent.status };
+  s.answers[q.id] = next;
 }
 
 // ---------------- photo facts: EXIF date, place and direction, read in the browser ----------------
@@ -172,22 +248,28 @@ let uncopied = null; // {id, link}: a client form link the browser would not cop
 
 // save() saves the pack (and may answer a promise of true/false once saved); actions.clientForm(t, action) makes,
 // reuses ("open") or closes ("close") the client form -> {form, link}
-export function renderPack(t, root, save, toast, me = "", actions = {}) {
+export function renderPack(t, root, saveIt, toast, me = "", actions = {}) {
   if (!spec(t)) { root.hidden = true; root.replaceChildren(); return; }
-  const again = () => renderPack(t, root, save, toast, me, actions);
+  const again = () => renderPack(t, root, saveIt, toast, me, actions);
+  // a save that fails says so at the top, and stays there until one works (the page keeps the answers meanwhile)
+  const unsaved = el("div", "pack-unsaved"); unsaved.setAttribute("role", "alert");
+  const save = () => Promise.resolve(saveIt()).then((ok) => {
+    uiFor(t).unsaved = ok === false;
+    root.querySelectorAll(".pack-unsaved").forEach((x) => (x.hidden = ok !== false));
+    root.querySelectorAll(".pq-saved").forEach((x) => (x.textContent = ok === false ? "Not saved yet" : "✓ Saved"));
+    return ok;
+  });
   root.hidden = false;
-  const s = packState(t);
+  const s = packState(t), ui = uiFor(t);
   const tab = root.dataset.tab || "questions";
-  root.replaceChildren();
+  const retry = el("button", "btn", "Save again"); retry.type = "button"; retry.onclick = () => save();
+  unsaved.append(el("p", null, "Your last answers are not saved yet. Keep this page open."), retry);
+  unsaved.hidden = !ui.unsaved;
+  root.replaceChildren(unsaved);
   picked = picked && s.tray.some((p) => p.key === picked) ? picked : null;
 
   const pr = packProgress(t);
-  const head = el("div", "pack-head");
-  const h = el("h3", null, `What we need before drafting the ${spec(t).report}`);
-  const bar = el("div", "pack-bars");
-  bar.append(progressMeter("Questions", pr.qDone, pr.qAll, pr.qAgent), progressMeter("Photos", pr.pDone, pr.pAll));
-  head.append(h, bar);
-  root.append(head, draftBar(t, pr, save, again, toast, me), visitNotes(t, save));
+  const draft = draftBar(t, pr, save, again, toast, me);
 
   const tabs = el("div", "pack-tabs"); tabs.setAttribute("role", "tablist");
   for (const [k, label, n] of [["questions", "Questions", `${pr.qDone}/${pr.qAll}`], ["photos", "Photos", `${pr.pDone}/${pr.pAll}`]]) {
@@ -196,17 +278,245 @@ export function renderPack(t, root, save, toast, me = "", actions = {}) {
     b.onclick = () => { root.dataset.tab = k; again(); };
     tabs.append(b);
   }
-  root.append(tabs);
   const redraw = () => { save(); again(); };
   // once drafting is asked for, the pack is locked so the draft matches what was sent
   const body = el("fieldset", "pack-body"); body.disabled = !!s.draft;
   if (s.draft) body.classList.add("is-locked");
-  body.append(tab === "questions" ? questions(t, redraw, save, toast, again, actions) : photos(t, redraw, toast, actions));
+
+  if (pr.ready || s.draft) root.append(draft);
+  root.append(tabs);
+  // moving between views stays outside the locked part, so a locked pack can still be read
+  const view = (full, label) => {
+    const b = el("button", "link-btn pq-view", label); b.type = "button";
+    b.onclick = () => { ui.full = full; ui.focus = !full; again(); if (full) root.querySelector(".pq-view")?.focus(); };
+    return b;
+  };
+  if (tab === "photos") body.append(photos(t, redraw, toast, actions));
+  else if (ui.full) { root.append(view(false, "Back to one at a time")); body.append(questions(t, redraw, save, toast, again, actions)); }
+  else { root.append(piles(t, ui, again)); body.append(oneAtATime(t, ui, redraw, toast, again, actions)); }
   root.append(body);
+  if (tab !== "photos" && !ui.full) root.append(view(true, "See all questions"));
+  if (!pr.ready && !s.draft) root.append(draft);
+  root.append(more(t, ui, save, toast, me));
+  if (ui.focus) { ui.focus = false; requestAnimationFrame(() => root.querySelector(ui.mode && root.querySelector(".pq-text") ? ".pq-text" : ".pq-heading")?.focus()); }
 }
 
-// ---------------- the surveyor's site visit notes: typed or dictated, read by the agent overnight ----------------
+// ---------------- the Questions tab: one question at a time ----------------
+const uis = new Map();   // report id -> where this person is in it (kept in the page only)
+const fresh = () => ({ mode: null, text: null, chosen: null, also: null, addPoint: false });   // mode: null | "change" | "other"
+function uiFor(t) {
+  const key = t.id || t.job_ref;
+  if (!uis.has(key)) uis.set(key, { current: null, revisit: false, history: [], skipped: [], full: false, more: false, focus: false, ...fresh() });
+  return uis.get(key);
+}
+const PILES = [["surveyor", "Surveyor"], ["office", "Office"]];
+let chosenPile = null;
+function currentPile() {
+  if (!chosenPile) { try { chosenPile = localStorage.getItem("banks-pack-pile"); } catch { /* storage is off */ } }
+  return chosenPile === "office" ? "office" : "surveyor";
+}
+function moveTo(ui, id, revisit = false) { Object.assign(ui, fresh(), { current: id, revisit, focus: true }); }
+function choosePile(ui, which, again) {
+  chosenPile = which;
+  try { localStorage.setItem("banks-pack-pile", which); } catch { /* still works for this visit */ }
+  ui.history = []; moveTo(ui, null); again();
+}
+
+function piles(t, ui, again) {
+  const wrap = el("div", "pq-piles"); wrap.setAttribute("role", "group"); wrap.setAttribute("aria-label", "Whose questions");
+  for (const [k, label] of PILES) {
+    const n = queue(t, k).length, on = currentPile() === k;
+    const b = el("button", "pq-pile"); b.type = "button"; b.setAttribute("aria-pressed", on);
+    b.append(el("strong", null, label), el("span", null, n ? `${n} to answer` : "All done"));
+    b.onclick = () => choosePile(ui, k, again);
+    wrap.append(b);
+  }
+  return wrap;
+}
+
+const bigButton = (label, onclick, cls = "") => { const b = el("button", `btn pq-big ${cls}`.trim(), label); b.type = "button"; b.onclick = onclick; return b; };
+
+function oneAtATime(t, ui, redraw, toast, again, actions) {
+  const which = currentPile(), list = askable(t, which), todo = queue(t, which, ui.skipped);
+  let q = list.find((x) => x.id === ui.current);
+  if (!q || (!ui.revisit && !isOpen(t, q))) { q = todo[0]; Object.assign(ui, fresh(), { current: q?.id ?? null, revisit: false }); }
+
+  const wrap = el("div", "pq-wrap");
+  const card = el("div", "pq-card");
+  const later = laterCount(t, which);
+  ui.history = ui.history.filter((id) => list.some((x) => x.id === id));   // Back never lands on one that has gone
+  const move = (label, off, onclick) => { const b = el("button", "btn btn-quiet pq-second", label); b.type = "button"; b.disabled = off; b.onclick = onclick; return b; };
+  const back = move("Back", !ui.mode && !ui.history.length, () => {
+    if (ui.mode) moveTo(ui, ui.current, ui.revisit);   // first close the box or the buttons that "No, change it" opened
+    else moveTo(ui, ui.history.pop(), true);
+    again();
+  });
+  const seconds = el("div", "pq-seconds");
+
+  if (!q) {
+    const [other, label] = PILES.find(([k]) => k !== which);
+    const n = queue(t, other).length;
+    const h = el("h3", "pq-heading", "All done"); h.tabIndex = -1;
+    card.append(h, el("p", "pq-from", n ? `${n} left for the ${label.toLowerCase()}.` : "Nothing left to ask."));
+    if (n) card.append(bigButton(`See the ${label.toLowerCase()} questions`, () => choosePile(ui, other, again), "btn-primary"));
+    seconds.append(back);
+  } else {
+    const a = answerOf(t, q), answer = cleanAnswer(a.answer).trim(), options = optionsOf(q), many = q.pick === "many";
+    const reasoned = q.reason === true && options.length > 0;
+    const next = () => { ui.history.push(q.id); moveTo(ui, null); };
+    const keep = (value) => {
+      setAnswer(t, q, { answer: value, ticked: true, na: false });
+      ui.skipped = ui.skipped.filter((id) => id !== q.id);
+      next(); redraw();
+    };
+    const count = el("p", "pq-count", [`${list.indexOf(q) + 1} of ${list.length}`, q.judgement ? "Your call" : q.who === "client" || (!q.status && q.group === "client") ? "Ask the client" : ""].filter(Boolean).join(" · "));
+    count.id = "pq-count";
+    const h = el("h3", "pq-heading", q.q); h.id = "pq-heading"; h.tabIndex = -1; h.setAttribute("aria-describedby", "pq-count");
+    card.append(count, h);
+    if (a.na) card.append(el("p", "pq-note", "Marked as doesn't apply."));
+    else if (!isOpen(t, q)) card.append(el("p", "pq-note pq-saved", ui.unsaved ? "Not saved yet" : "✓ Saved"));
+
+    const found = !!answer && ui.mode === null && !reasoned;
+    const typing = !reasoned && (ui.mode === "other" || (!options.length && !found));
+    if (reasoned) {
+      if (q.hint && !answer) card.append(el("p", "pq-from", q.hint));
+      if (q.status === "check" && isOpen(t, q)) card.append(el("p", "pq-note", "Please check this one."));
+      reasonParts(card, q, options, answer, ui, keep);
+    } else if (found) {
+      card.append(el("p", "pq-answer", answer));
+      const saved = packState(t).answers[q.id];
+      const from = saved?.from === "client form" ? "the client form" : q.source && answer === cleanAnswer(q.answer).trim() ? q.source : "";
+      if (from) card.append(el("p", "pq-from", `From: ${from}`));
+      if (/^\s*\[check\]/i.test(a.answer) || (q.status === "check" && isOpen(t, q))) {
+        card.append(el("p", "pq-note", typeof q.note === "string" && q.note.trim() ? `Please check: ${q.note.trim()}` : "Please check this one."));
+      }
+      card.append(bigButton("Yes, that's right", () => keep(answer), "btn-primary"),
+        bigButton("No, change it", () => { Object.assign(ui, fresh(), { mode: "change", focus: true }); again(); }));
+    } else {
+      if (q.hint && !answer) card.append(el("p", "pq-from", q.hint));
+      if (typing) {
+        const box = el("textarea", "pq-text"); box.rows = 3; box.setAttribute("aria-labelledby", "pq-heading");
+        box.value = ui.text ?? (ui.mode === "change" ? answer : "");
+        box.oninput = () => { ui.text = box.value; box.removeAttribute("aria-invalid"); };
+        card.append(box, bigButton("Save", () => {
+          const value = box.value.trim();
+          if (!value) { box.setAttribute("aria-invalid", "true"); box.focus(); return toast("Type an answer first."); }
+          keep(value);
+        }, "btn-primary"));
+      } else if (many) {
+        ui.chosen ||= chosenIn(options, answer);
+        const done = bigButton("Done", () => keep(joinChosen(options, ui.chosen)), "btn-primary");
+        card.append(el("p", "pq-from", "Choose all that apply, then press Done."));
+        for (const o of options) {
+          const b = bigButton("", () => {
+            ui.chosen = ui.chosen.includes(o) ? ui.chosen.filter((x) => x !== o) : [...ui.chosen, o];
+            mark();
+          }, "pq-option");
+          const mark = () => { const on = ui.chosen.includes(o); b.setAttribute("aria-pressed", on); b.textContent = on ? `✓ ${o}` : o; done.disabled = !ui.chosen.length; };
+          mark(); card.append(b);
+        }
+        card.append(done);
+      } else {
+        for (const o of options) {
+          const on = o === answer;
+          const b = bigButton(on ? `✓ ${o}` : o, () => keep(o), "pq-option");
+          if (on) b.setAttribute("aria-current", "true");
+          card.append(b);
+        }
+      }
+    }
+    seconds.append(back,
+      move("Skip for now", false, () => {
+        ui.skipped = ui.skipped.filter((id) => id !== q.id).concat(q.id);
+        if (todo.length === 1 && todo[0] === q) toast("This is the only one left.");
+        next(); again();
+      }),
+      move("Doesn't apply", false, () => { setAnswer(t, q, { na: true, ticked: false }); next(); redraw(); }));
+    if (options.length && !found && !typing && !reasoned) seconds.append(move("Something else", false, () => { Object.assign(ui, fresh(), { mode: "other", focus: true }); again(); }));
+  }
+  wrap.append(card, seconds);
+  if (later) wrap.append(el("p", "pq-later", laterLine(later)));
+
+  // the client questions can be sent from here; the whole list of them is under "See all questions"
+  const open = clientOpen(t, live(t).filter((x) => blockOf(x) === "client"));
+  if (which === "office" && open.length) {
+    const client = el("div", "pq-client");
+    client.append(actions.clientForm ? formButton(t, toast, again, actions) : copyButton(t, open, toast));
+    if (uncopied && uncopied.id === t.id) client.append(formLine(t, toast, again, actions));
+    wrap.append(client);
+  }
+  return wrap;
+}
+
+// a reasoning question: the reasons with something in the job's files first, then the rest, one short point, Done
+function reasonParts(card, q, options, answer, ui, keep) {
+  const saved = splitReason(options, answer);
+  ui.chosen ||= saved.chosen;
+  ui.also ??= saved.also;
+  const facts = (o) => (Array.isArray(q.evidence) ? q.evidence : []).filter((e) => e && e.o === o && typeof e.fact === "string" && e.fact.trim());
+  const done = bigButton("Done", () => keep(joinReason(options, ui.chosen, ui.also)), "btn-primary");
+  const check = () => { done.disabled = !joinReason(options, ui.chosen, ui.also); };
+  const option = (o) => {
+    const b = bigButton("", () => {
+      ui.chosen = ui.chosen.includes(o) ? ui.chosen.filter((x) => x !== o) : [...ui.chosen, o];
+      mark(); check();
+    }, "pq-option pq-reason");
+    const label = el("span");
+    const mark = () => { const on = ui.chosen.includes(o); b.setAttribute("aria-pressed", on); label.textContent = on ? `✓ ${o}` : o; };
+    mark();
+    b.append(label, ...facts(o).map((e) => el("span", "pq-fact",
+      typeof e.source === "string" && e.source.trim() ? `${e.fact.trim()} (${e.source.trim()})` : e.fact.trim())));
+    return b;
+  };
+  const found = options.filter((o) => facts(o).length), rest = options.filter((o) => !facts(o).length);
+  card.append(el("p", "pq-from", "Choose all that apply, then press Done."));
+  for (const [title, list] of [["Found in the job's files", found], ["Not found in the files: choose only if you know it's true", rest]]) {
+    if (!list.length) continue;
+    const part = el("div", "pq-options"); part.setAttribute("role", "group");
+    part.setAttribute("aria-label", found.length ? title : "Reasons");
+    if (found.length) part.append(el("p", "pq-part", title));
+    part.append(...list.map(option));
+    card.append(part);
+  }
+  const point = () => {
+    const wrap = el("div", "pq-point");
+    const lab = el("label", "pq-part", "A short point, in your words"); lab.htmlFor = "pq-point";
+    const input = el("input"); input.id = "pq-point"; input.type = "text"; input.maxLength = 200; input.value = ui.also;
+    input.oninput = () => { ui.also = input.value; check(); };
+    input.onkeydown = (e) => { if (e.key === "Enter" && !done.disabled) { e.preventDefault(); done.click(); } };
+    wrap.append(lab, input);
+    return { wrap, input };
+  };
+  if (ui.also) ui.addPoint = true;
+  if (ui.addPoint) card.append(point().wrap);
+  else {
+    const add = el("button", "btn btn-quiet pq-add", "Add a short point"); add.type = "button";
+    add.onclick = () => { ui.addPoint = true; const p = point(); add.replaceWith(p.wrap); p.input.focus(); };
+    card.append(add);
+  }
+  check();
+  card.append(done);
+}
+
+// ---------------- tucked away: the surveyor's site visit notes (read by the agent overnight) and "Not needed" ----------------
 export const MAX_VISIT_NOTES = 20000;
+function more(t, ui, save, toast, me) {
+  const d = el("details", "pack-more"); d.open = ui.more;
+  d.append(el("summary", null, "More"), visitNotes(t, save));
+  d.ontoggle = () => { ui.more = d.open; if (d.open) d.querySelector("textarea").dispatchEvent(new Event("grow")); };
+  // already written, or not needed for this job: it leaves the Reports page (the morning run will not bring it back)
+  const s = packState(t);
+  if (!s.draft) {
+    const skip = el("button", "btn pack-skip", "Not needed: already written or not for this job"); skip.type = "button";
+    skip.onclick = () => {
+      if (!confirm(`Take the ${spec(t).report} for ${t.job_ref} off the Reports page? It will not come back.`)) return;
+      s.dismissed = { by: me, at: new Date().toISOString() }; save(); toast(`${spec(t).report}, ${t.job_ref}: taken off the Reports page.`);
+      location.hash = "reports";
+    };
+    d.append(skip);
+  }
+  return d;
+}
 function visitNotes(t, save) {
   const s = packState(t);
   const box = el("section", "pack-visit");
@@ -214,12 +524,13 @@ function visitNotes(t, save) {
   const lab = el("label", "pack-visit-lab", "Site visit notes"); lab.htmlFor = "pack-visit-notes";
   const status = el("span", "pack-saved"); status.setAttribute("aria-live", "polite");
   head.append(lab, status);
-  const help = el("p", "pack-help", "Type or dictate (use the microphone on your phone keyboard) what you saw and were told on site. The agent reads these overnight and fills in what it can.");
+  const help = el("p", "pack-help", "Type what you saw and were told on site. The agent reads these overnight and fills in what it can.");
   help.id = "pack-visit-help";
   const ta = el("textarea"); ta.id = "pack-visit-notes"; ta.rows = 4; ta.maxLength = MAX_VISIT_NOTES;
   ta.value = s.visit_notes || ""; ta.disabled = !!s.draft; ta.setAttribute("aria-describedby", "pack-visit-help");
   ta.placeholder = "For example: barn in good order, roof replaced 2019. Owner says used for lambing until 2021.";
-  const grow = () => { ta.style.height = "auto"; ta.style.height = `${Math.min(ta.scrollHeight + ta.offsetHeight - ta.clientHeight, 480)}px`; };
+  const grow = () => { if (!ta.scrollHeight) return; ta.style.height = "auto"; ta.style.height = `${Math.min(ta.scrollHeight + ta.offsetHeight - ta.clientHeight, 480)}px`; };
+  ta.addEventListener("grow", grow);
   requestAnimationFrame(grow);
   ta.oninput = () => {
     s.visit_notes = ta.value; grow();
@@ -238,13 +549,13 @@ function visitNotes(t, save) {
 const when = (iso) => new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 function draftBar(t, pr, save, again, toast, me) {
   const s = packState(t), left = pr.qAll - pr.qDone + pr.pAll - pr.pDone;
-  if (s.draft && !pr.ready) { delete s.draft; save(); }   // a request only stands while everything is in
   const wrap = el("div", "pack-draft" + (s.draft ? " is-asked" : pr.ready ? " is-ready" : ""));
   const text = el("p", "pack-status");
   const btn = el("button", "btn btn-go", "Draft report"); btn.type = "button";
 
   if (s.draft) {
-    text.textContent = `Drafting asked for by ${s.draft.by || "someone"} on ${when(s.draft.at)}. The draft is saved to the job folder as "${t.job_ref} - ${spec(t).report} - DRAFT.docx", with the handover sheet. The pack is locked until then.`;
+    text.textContent = `Drafting asked for by ${s.draft.by || "someone"} on ${when(s.draft.at)}. The draft is saved to the job folder as "${t.job_ref} - ${spec(t).report} - DRAFT.docx", with the handover sheet. The pack is locked until then.`
+      + (left ? ` ${left} new ${left === 1 ? "question or photo has" : "questions or photos have"} been added since. To answer, press Cancel the request, then ask again.` : "");
     const cancel = el("button", "btn", "Cancel the request"); cancel.type = "button";
     cancel.onclick = () => { delete s.draft; save(); again(); toast("Drafting request cancelled. The pack can be changed again."); };
     wrap.append(text, cancel);
@@ -253,11 +564,11 @@ function draftBar(t, pr, save, again, toast, me) {
   btn.disabled = !pr.ready;
   text.textContent = pr.ready
     ? "Everything is in: every question is answered or not applicable, and every photo is in or marked as can't get."
-    : `Draft report unlocks once every question is ticked (or marked not applicable) and every photo is in (or marked can't get). ${left} to go.`;
+    : `${left} to go before you can draft.`;
   if (!pr.ready) btn.title = `${left} still to do`;
 
   const confirmBox = el("div", "pack-confirm"); confirmBox.hidden = true; confirmBox.setAttribute("role", "alertdialog");
-  const na = spec(t).questions.filter((q) => packState(t).answers[q.id]?.na).length;
+  const na = live(t).filter((q) => packState(t).answers[q.id]?.na).length;
   const cant = Object.values(s.photos).filter((p) => p.na).length;
   confirmBox.append(el("strong", null, `Are you sure you want to draft the ${spec(t).report} now?`),
     el("p", null, `The drafter uses the answers and photos exactly as they are${na || cant ? ` (${[na && `${na} questions not applicable`, cant && `${cant} photos can't get`].filter(Boolean).join(", ")})` : ""}. The pack is locked while it drafts. It runs tonight after the daily scan.`));
@@ -265,17 +576,10 @@ function draftBar(t, pr, save, again, toast, me) {
   const no = el("button", "btn btn-quiet", "Not yet"); no.type = "button";
   const row = el("div", "pack-confirm-btns"); row.append(yes, no); confirmBox.append(row);
 
-  // already written, or not needed for this job: it leaves the Reports page (the morning run will not bring it back)
-  const skip = el("button", "btn btn-quiet pack-skip", "Not needed: already written or not for this job"); skip.type = "button";
-  skip.onclick = () => {
-    if (!confirm(`Take the ${spec(t).report} for ${t.job_ref} off the Reports page? It will not come back.`)) return;
-    s.dismissed = { by: me, at: new Date().toISOString() }; save(); toast(`${spec(t).report}, ${t.job_ref}: taken off the Reports page.`);
-    location.hash = "reports";
-  };
   btn.onclick = () => { if (!pr.ready) return; confirmBox.hidden = false; btn.hidden = true; yes.focus(); };
   no.onclick = () => { confirmBox.hidden = true; btn.hidden = false; btn.focus(); };
   yes.onclick = () => { s.draft = { by: me, at: new Date().toISOString(), status: "asked" }; save(); again(); toast(`Drafting asked for: ${spec(t).report}, ${t.job_ref}.`); };
-  wrap.append(text, btn, confirmBox, skip);
+  wrap.append(text, btn, confirmBox);
   return wrap;
 }
 
@@ -293,7 +597,7 @@ export function progressMeter(label, done, all, agent = 0, tag = "div") {
 
 function questions(t, redraw, save, toast, again, actions = {}) {
   const wrap = el("div", "pack-q");
-  const all = spec(t).questions, isPlanned = planned(all);
+  const all = live(t), isPlanned = planned(all);
   if (isPlanned) wrap.append(el("p", "pack-summary", planSummary(t)));
   for (const [g, blockTitle, blockHelp] of BLOCKS) {
     const [title, help] = g === "people" && !isPlanned ? OLD_PEOPLE : [blockTitle, blockHelp];
@@ -303,15 +607,7 @@ function questions(t, redraw, save, toast, again, actions = {}) {
     const head = el("div", "pack-group-head");
     head.append(el("h4", null, title));
     if (g === "client") {
-      const copy = el("button", "btn btn-small", "Copy the questions to ask"); copy.type = "button";
-      copy.onclick = async () => {
-        const open = qs.filter((q) => { const a = answerOf(t, q); return !a.na && !(a.ticked && a.answer.trim()); });
-        if (!open.length) return toast("Every client question is answered.");
-        const text = open.map((q, i) => `${i + 1}. ${q.q}`).join("\n");
-        try { await navigator.clipboard.writeText(text); toast(`${open.length} questions copied. Paste them into your email.`); }
-        catch { toast("Couldn't copy. Select the questions and copy them by hand."); }
-      };
-      head.append(copy);
+      head.append(copyButton(t, qs, toast));
       if (actions.clientForm) head.append(formButton(t, toast, again, actions));
     }
     sec.append(head, el("p", "pack-help", help));
@@ -325,6 +621,20 @@ function questions(t, redraw, save, toast, again, actions = {}) {
     wrap.append(sec);
   }
   return wrap;
+}
+
+// client questions still to be answered now (ones that wait for later are not sent)
+const clientOpen = (t, qs) => qs.filter((q) => !q.later && applies(t, q) && isOpen(t, q));
+function copyButton(t, qs, toast) {
+  const copy = el("button", "btn btn-small", "Copy the questions to ask"); copy.type = "button";
+  copy.onclick = async () => {
+    const open = clientOpen(t, qs);
+    if (!open.length) return toast("No client questions to ask at the moment.");
+    const text = open.map((q, i) => `${i + 1}. ${q.q}`).join("\n");
+    try { await navigator.clipboard.writeText(text); toast(`${open.length} questions copied. Paste them into your email.`); }
+    catch { toast("Couldn't copy. Select the questions and copy them by hand."); }
+  };
+  return copy;
 }
 
 // ---------------- the client form: a private link the client opens to answer the client questions ----------------
@@ -382,12 +692,7 @@ function formLine(t, toast, again, actions) {
 
 function questionRow(t, q, redraw, save) {
   const s = packState(t), a = answerOf(t, q);
-  // where an answer came from stays with it while the words are unchanged (a tick keeps "From the client form")
-  const set = (patch) => {
-    const was = s.answers[q.id], next = { ...answerOf(t, q), ...patch };
-    if (was?.from && next.answer === was.answer) { next.from = was.from; if (was.at) next.at = was.at; }
-    s.answers[q.id] = next;
-  };
+  const set = (patch) => setAnswer(t, q, patch);
   const li = el("li", "pack-row" + (a.na ? " is-na" : a.ticked && a.answer.trim() ? " is-done" : ""));
   const box = el("input"); box.type = "checkbox"; box.checked = a.ticked; box.disabled = a.na;
   box.id = `pq-${q.id}`; box.setAttribute("aria-label", `Confirm: ${q.q}`);
@@ -401,6 +706,7 @@ function questionRow(t, q, redraw, save) {
   input.onchange = () => redraw();
   body.append(lab, input);
   const meta = el("div", "pack-row-meta");
+  if (q.later) meta.append(el("span", "pack-who", "Asked later"));
   if (q.judgement) meta.append(el("span", "pack-who", "Surveyor to decide"));
   else if (q.who === "surveyor" && q.status === "ask") meta.append(el("span", "pack-who", "Surveyor"));
   if (s.answers[q.id]?.from === "client form" && s.answers[q.id].answer === a.answer) {

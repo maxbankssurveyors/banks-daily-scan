@@ -25,7 +25,7 @@ from run_cards import make_sp
 # what is kept between runs (everything else is rebuilt each run)
 KEEP_DIRS = ["output", "register/data", "config"]
 KEEP_FILES = ["clients.csv"]
-SKIP = ("output/register/", "output/cards/pdf/", "output/cards/packs/", "output/cards/ai_cwd/", "output/cards/digest/", "__pycache__")
+SKIP = ("output/register/", "output/cards/pdf/", "output/cards/packs/", "output/cards/ai_cwd/", "output/cards/digest/", "output/job_copy/", "output/job_copy_orig/", "__pycache__")
 
 def state_folder(cfg):
     reg = cfg.get("REGISTER_PATH", "Banks Chartered surveyors/Clients/Banks Client Records List/BANKS CLIENT MASTER SPREADSHEET/Banks Client Register - (MASTER SPREADSHEET).xlsx")
