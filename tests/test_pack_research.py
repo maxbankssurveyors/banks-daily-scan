@@ -111,6 +111,7 @@ check("at most `cap` packs researched a run", len(calls) == 3)
 
 # new packs (who / get): only questions with a source besides the master are sent; what was tried is recorded
 PR.digests_for = lambda refs, wb, today, log: {r: {"ref": r, "hash": "h4", "events": [{"x": 1}]} for r in refs}
+check("every report type is researched by default", PR.research_types({}) is None)
 PR.RESEARCH_TYPES = "all"                  # the made-up "demo" type is researched too
 DOCS["C2-1"] = {"Agreement.pdf": "Agreement AG-1"}
 site_args = []
@@ -394,6 +395,16 @@ check("master.json: the client's and job's non-empty cells, no money or monday c
 check("index.md lists notes/master.json first", index and index[0].index("notes/master.json") < index[0].index("- file |")
       and index[0].startswith("# Job copy for C6-1") and index[0].count("notes/master.json") == 1)
 check("monday.com events are not used to locate the site", [e["id"] for e in site_args[-1][0]["events"]] == ["E1"])
+
+# ---------------------------------------------------------------- what staff can see goes first; "not needed" is left out
+three = {f"C6-1|{n}": dict(big_pack(2, ty=n), due=d) for n, d in (("hidden", "2026-01-01"), ("shown", None), ("gone", "2026-01-01"))}
+ex3 = as_item(three["C6-1|hidden"]) | as_item(three["C6-1|shown"]) | as_item(three["C6-1|gone"])
+ex3["_report|C6-1|hidden"]["BoardDate"] = "_planning"; ex3["_report|C6-1|shown"]["BoardDate"] = "_reports"
+ex3["_report|C6-1|gone"].update(BoardDate="_reports", Notes='{"dismissed": {"by": "Ann"}}')
+go = lambda cap: PR.research({k: json.loads(json.dumps(v)) for k, v in three.items()}, ex3, None, rows6, ref, {}, log=lambda *_: None, cap=cap,
+                             ask=lambda payload, cfg, log, read_dir=None: answer_all(payload), ask_review=lambda payload: {})
+check("a report on the page is researched before one that is not, whatever its due date", go(1) == {"C6-1|shown"})
+check("a report staff marked not needed is not researched", go(9) == {"C6-1|shown", "C6-1|hidden"})
 
 # ---------------------------------------------------------------- only the RESEARCH_TYPES are researched anew
 PR.RESEARCH_TYPES = "sfi_advice_letter,sales_particulars"

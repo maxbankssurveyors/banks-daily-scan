@@ -52,7 +52,7 @@ REASONS_PROMPT = Path(__file__).resolve().parent / "pack_reasons_prompt.md"
 VERSION = 4             # raise to research every pack again
 CLAUDE_SOURCES = {"evidence", "documents", "public", "past_jobs", "visit_notes", "photos"}   # what Claude reads for a question
 BATCH = 12                  # questions a Sonnet call answers
-RESEARCH_TYPES = "planning_statement,sfi_advice_letter,sales_particulars"   # report types researched anew (setting RESEARCH_TYPES; "all")
+RESEARCH_TYPES = "all"      # report types researched anew: every type, or a comma list (setting RESEARCH_TYPES)
 WEB_DOMAINS = ("gov.uk", "www.gov.uk", "planning.data.gov.uk", "find-and-update.company-information.service.gov.uk",
                "find-energy-certificate.service.gov.uk", "magic.defra.gov.uk", "environment.data.gov.uk",
                "naturalengland.org.uk", "www.naturalengland.org.uk", "historicengland.org.uk", "www.historicengland.org.uk",
@@ -944,6 +944,9 @@ def research(packs, existing, wb, rows, ref, cfg, log=print, cap=40, today=None,
             if old: reuse(p, stored); current.add(pid)
             continue
         st = staff_state(existing, pid)
+        if st.get("dismissed"):                     # staff said "not needed": it is off the page, so not worth a place
+            if old: reuse(p, stored)
+            continue
         fp = fingerprint(p, digests.get(p["job_ref"]), st.get("visit_notes"),
                          photo_keys(p, st) if any(from_photos(q) for q in p.get("questions", [])) else ())
         if old: reuse(p, stored)                    # the last answers, until any new ones come
@@ -952,7 +955,8 @@ def research(packs, existing, wb, rows, ref, cfg, log=print, cap=40, today=None,
         if old and p["job_ref"] not in digests:     # no evidence here to redo it: the earlier answers, not current
             continue
         if digests: todo.append((pid, fp))
-    todo.sort(key=lambda x: str(packs[x[0]].get("due") or "9999"))
+    on_page = lambda pid: (existing.get("_report|" + pid) or {}).get("BoardDate") == "_reports"
+    todo.sort(key=lambda x: (not on_page(x[0]), str(packs[x[0]].get("due") or "9999")))   # what staff can see first, then by due date
     if len(todo) > cap: log(f"Report packs: {len(todo) - cap} packs wait for tomorrow's research (cap {cap} a run)")
     todo = todo[:cap]
     site_cache = {}
