@@ -625,9 +625,24 @@ function questions(t, redraw, save, toast, again, actions = {}) {
 
 // client questions still to be answered now (ones that wait for later are not sent)
 const clientOpen = (t, qs) => qs.filter((q) => !q.later && applies(t, q) && isOpen(t, q));
+// the first unanswered question that decides which client questions are asked: until it is answered the client would be
+// sent a list with some missing, so it is answered before the questions or the link are copied
+export function clientWaitsOn(t) {
+  const all = (spec(t) || t).questions || [];
+  const asked = (q) => q.who === "client" || (q.get || []).some?.((s) => s?.from === "client_form");
+  for (const q of all) {
+    if (q.judgement || q.later || !asked(q) || !q.only || typeof q.only !== "object") continue;
+    const other = all.find((x) => x.id !== q.id && Object.keys(q.only).includes(x.id) && applies(t, x) && isOpen(t, x));
+    if (other) return other;
+  }
+  return null;
+}
+const waitText = (q) => `First answer "${q.q}". It decides what the client is asked.`;
 function copyButton(t, qs, toast) {
   const copy = el("button", "btn btn-small", "Copy the questions to ask"); copy.type = "button";
   copy.onclick = async () => {
+    const wait = clientWaitsOn(t);
+    if (wait) return toast(waitText(wait));
     const open = clientOpen(t, qs);
     if (!open.length) return toast("No client questions to ask at the moment.");
     const text = open.map((q, i) => `${i + 1}. ${q.q}`).join("\n");
@@ -654,6 +669,8 @@ function formButton(t, toast, again, actions) {
   b.disabled = !!packState(t).draft;
   b.title = "A private page where the client answers these questions themselves. Nothing is emailed.";
   b.onclick = async () => {
+    const wait = t.client_form?.status !== "open" && clientWaitsOn(t);   // a form already out keeps its questions
+    if (wait) return toast(waitText(wait));
     b.disabled = true;
     try {
       const { form, link } = await actions.clientForm(t, "open");

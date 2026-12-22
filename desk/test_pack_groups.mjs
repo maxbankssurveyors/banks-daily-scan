@@ -1,6 +1,6 @@
 // Plain node test for the pack page's grouping helpers (no browser): node desk/test_pack_groups.mjs
 import { readFileSync } from "node:fs";
-import { drafting, blockOf, planSummary, packProgress, pile, queue, askable, laterCount, laterLine, cleanAnswer, optionsOf, joinChosen, chosenIn, isOpen, setAnswer, applies, splitReason, joinReason } from "./public/pack.js";
+import { drafting, blockOf, planSummary, packProgress, pile, queue, askable, laterCount, laterLine, cleanAnswer, optionsOf, joinChosen, chosenIn, isOpen, setAnswer, applies, splitReason, joinReason, clientWaitsOn } from "./public/pack.js";
 
 let failed = 0;
 function check(name, got, want) {
@@ -151,6 +151,16 @@ check("demo has reason and only", dq.some((x) => x.reason) && dq.some((x) => x.o
 check("demo pick is one or many", dq.every((x) => x.pick === undefined || x.pick === "one" || x.pick === "many"), true);
 check("demo has pick many and later", dq.some((x) => x.pick === "many") && dq.some((x) => x.later === true), true);
 check("demo has an SFI advice letter", demo.reports.some((r) => r.report === "SFI advice letter"), true);
+
+// the kind of job is answered before the client is sent questions that depend on it
+{
+  const kind = { id: "kind", q: "Kind?", who: "surveyor", judgement: true, options: ["Building", "Track"], pick: "one" };
+  const cq = { id: "route", q: "Route?", who: "client", only: { kind: ["Track"] } }, plain = { id: "name", q: "Name?", who: "client" };
+  const pk = (qs, answers = {}) => ({ id: "C1-1|x", questions: qs, photos: [], pack_state: { answers } });
+  check("client questions wait for the kind of job", clientWaitsOn(pk([kind, cq, plain]))?.id, "kind");
+  check("... not once it is answered", clientWaitsOn(pk([kind, cq, plain], { kind: { answer: "Building", ticked: true } })), null);
+  check("... nor when no client question depends on it", clientWaitsOn(pk([kind, plain, { ...cq, who: "surveyor" }])), null);
+}
 
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
 console.log("all passed");

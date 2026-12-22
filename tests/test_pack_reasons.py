@@ -25,6 +25,15 @@ check("the planning template is sound", N.validate(T) == [])
 qs = {q["id"]: q for q in T["questions"]}
 check("the kind of job comes first", T["questions"][0]["id"] == "frame")
 check("a refusal question only after a refusal", qs["why_refusal"]["only"] == {"frame": ["Trying again after a refusal"]})
+for ty, first in (("class_q", "job_kind"), ("part6_prior_approval", "kind"), ("valuation_redbook", "purpose_kind")):
+    X = RP.load_templates()[ty]; xs = {q["id"]: q for q in X["questions"]}
+    check(f"{ty}: sound, the kind of job first, with reasons", N.validate(X) == [] and X["questions"][0]["id"] == first
+          and sum(bool(q.get("reason")) for q in X["questions"]) >= 6)
+    # a skipped question is never itself what another waits on: the screen looks one question back only
+    check(f"{ty}: nothing waits on a question that may be skipped", not [q["id"] for q in X["questions"] for o in q.get("only", {}) if xs[o].get("only")])
+    check(f"{ty}: no button names an amount", not [o for q in X["questions"] for o in q.get("options", []) if "£" in o or "%" in o])
+V = {q["id"]: q for q in RP.load_templates()["valuation_redbook"]["questions"]}
+check("the value and the comparables are typed by the surveyor, never buttons", all(V[k].get("judgement") and "options" not in V[k] for k in ("value", "comparables")))
 pack = RP.build_pack(T, "C1-1", {"Instruction name": "Planning - farm building"}, {}, {})
 pq = {q["id"]: q for q in pack["questions"]}
 check("reason and only reach the board", pq["why_needed"].get("reason") and pq["why_refusal"].get("only"))

@@ -3,6 +3,51 @@
   "report": "Agricultural Prior Approval (Part 6)",
   "questions": [
     {
+      "id": "kind",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "What is it? Press all that apply. If something is being altered, press Works too",
+      "options": [
+        "New farm building",
+        "Works to an existing structure",
+        "Grain store",
+        "Farm track or private way"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "form",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Short form or full form?",
+      "options": [
+        "Short form",
+        "Full form"
+      ],
+      "pick": "one",
+      "kit_ref": [
+        "Variant (building full / short form, track)"
+      ]
+    },
+    {
+      "id": "wording",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Anything to change in the standard wording?",
+      "options": [
+        "Name the use in the title",
+        "Shorter closing request",
+        "Include a landholding plan",
+        "Add CPH and SBI (building only)",
+        "None: keep it standard"
+      ],
+      "pick": "many",
+      "kit_ref": [
+        "Appendix list (landholding plan exists?); title wording",
+        "Closing ask wording"
+      ]
+    },
+    {
       "id": "store",
       "who": "client",
       "q": "What exactly will the building store? Is the produce sold or used on the farm? Do you keep any livestock?",
@@ -19,34 +64,14 @@
       ],
       "kit_ref": [
         "What the building stores; sold off or used on farm"
-      ]
-    },
-    {
-      "id": "form",
-      "who": "surveyor",
-      "q": "Which form (short, full or track), and a new building or works to an existing one?",
-      "get": [
-        {
-          "from": "evidence"
-        },
-        {
-          "from": "documents",
-          "words": "drawing|plan"
-        }
       ],
-      "kit_ref": [
-        "Variant (building full / short form, track)"
-      ]
-    },
-    {
-      "id": "wording",
-      "who": "surveyor",
-      "judgement": true,
-      "q": "Surveyor to decide: title wording, closing ask and appendix list (is there a landholding plan?)",
-      "kit_ref": [
-        "Appendix list (landholding plan exists?); title wording",
-        "Closing ask wording"
-      ]
+      "only": {
+        "kind": [
+          "New farm building",
+          "Works to an existing structure",
+          "Grain store"
+        ]
+      }
     },
     {
       "id": "signatory",
@@ -224,7 +249,12 @@
       "when": "Building statements only, if the surveyor includes them",
       "kit_ref": [
         "CPH / SBI as business evidence"
-      ]
+      ],
+      "only": {
+        "wording": [
+          "Add CPH and SBI (building only)"
+        ]
+      }
     },
     {
       "id": "yields_storage",
@@ -246,7 +276,14 @@
         "Current storage and what goes wrong",
         "Straw:grain ratio, bale weights",
         "Hay yield"
-      ]
+      ],
+      "only": {
+        "kind": [
+          "New farm building",
+          "Works to an existing structure",
+          "Grain store"
+        ]
+      }
     },
     {
       "id": "grain_yields",
@@ -256,16 +293,34 @@
       "when": "Grain stores only",
       "kit_ref": [
         "Grain yields (winter/spring)"
-      ]
+      ],
+      "only": {
+        "kind": [
+          "Grain store"
+        ]
+      }
     },
     {
       "id": "need_case",
       "who": "surveyor",
       "judgement": true,
-      "q": "Surveyor to decide: need case as a calculation or narrative only, and is the size reasonably necessary?",
+      "q": "Is the size reasonably necessary, and how do we show it?",
+      "options": [
+        "Yes: show the sums",
+        "Yes: words only, no sums",
+        "Not yet: check first"
+      ],
+      "pick": "one",
       "kit_ref": [
         "Need form: calculation or narrative"
-      ]
+      ],
+      "only": {
+        "kind": [
+          "New farm building",
+          "Works to an existing structure",
+          "Grain store"
+        ]
+      }
     },
     {
       "id": "existing_buildings",
@@ -288,7 +343,14 @@
       ],
       "kit_ref": [
         "Existing buildings; Class Q/R/S in last 10 years"
-      ]
+      ],
+      "only": {
+        "kind": [
+          "New farm building",
+          "Works to an existing structure",
+          "Grain store"
+        ]
+      }
     },
     {
       "id": "recent_works",
@@ -324,7 +386,14 @@
         {
           "from": "evidence"
         }
-      ]
+      ],
+      "only": {
+        "kind": [
+          "New farm building",
+          "Works to an existing structure",
+          "Grain store"
+        ]
+      }
     },
     {
       "id": "building",
@@ -348,7 +417,14 @@
       "when": "Buildings only",
       "kit_ref": [
         "Dimensions (L, W, bays, eaves, ridge, pitch, GEA); materials, colours, doors, open sides, floor, roof water"
-      ]
+      ],
+      "only": {
+        "kind": [
+          "New farm building",
+          "Works to an existing structure",
+          "Grain store"
+        ]
+      }
     },
     {
       "id": "height_reason",
@@ -365,7 +441,14 @@
       "when": "Buildings only",
       "kit_ref": [
         "Reason for eaves/ridge height (machinery clearance)"
-      ]
+      ],
+      "only": {
+        "kind": [
+          "New farm building",
+          "Works to an existing structure",
+          "Grain store"
+        ]
+      }
     },
     {
       "id": "access",
@@ -432,7 +515,12 @@
       "when": "Works to an existing structure only",
       "kit_ref": [
         "Existing structure: height, cubic content, build date, earlier PD alterations (works to an existing structure)"
-      ]
+      ],
+      "only": {
+        "kind": [
+          "Works to an existing structure"
+        ]
+      }
     },
     {
       "id": "roads_aerodrome",
@@ -527,7 +615,13 @@
       "id": "european_view",
       "who": "surveyor",
       "judgement": true,
-      "q": "Surveyor to decide: conclusion on protected wildlife sites and any farmland they rely on"
+      "q": "Protected wildlife sites: what do we say?",
+      "options": [
+        "No likely significant effect",
+        "Birds may use this land: check more",
+        "Likely effect: approval needed first"
+      ],
+      "pick": "one"
     },
     {
       "id": "siting",
@@ -548,6 +642,224 @@
       ]
     },
     {
+      "id": "why_need",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why is it reasonably necessary for farming?",
+      "options": [
+        "Crops or forage need dry cover",
+        "Machinery needs cover from weather",
+        "Machinery needs to be kept secure",
+        "Fertiliser needs safe separate storage",
+        "Present storage is poor or temporary",
+        "Not enough covered space now",
+        "Keeps clean and dirty water apart",
+        "Better for stock health or handling",
+        "The farm or its kit has grown"
+      ],
+      "pick": "many",
+      "only": {
+        "kind": [
+          "New farm building",
+          "Works to an existing structure",
+          "Grain store"
+        ]
+      }
+    },
+    {
+      "id": "why_size",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why this size and height?",
+      "options": [
+        "Fits what has to be stored",
+        "Fits the machinery to be kept",
+        "Height needed for trailers or loader",
+        "In proportion to the holding",
+        "Allows for expected farm growth",
+        "No bigger than the need",
+        "Standard bay size that suits the need"
+      ],
+      "pick": "many",
+      "only": {
+        "kind": [
+          "New farm building",
+          "Works to an existing structure",
+          "Grain store"
+        ]
+      }
+    },
+    {
+      "id": "why_existing",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why won't the existing buildings do?",
+      "options": [
+        "There are none",
+        "They are already full",
+        "Too low or narrow for modern kit",
+        "Not suited to this use",
+        "In poor condition",
+        "Too far from the land it serves",
+        "Already in another use",
+        "Needed for livestock",
+        "This improves what is there"
+      ],
+      "pick": "many",
+      "only": {
+        "kind": [
+          "New farm building",
+          "Works to an existing structure",
+          "Grain store"
+        ]
+      }
+    },
+    {
+      "id": "why_here",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why this spot?",
+      "options": [
+        "Beside the existing farm buildings",
+        "On the land it serves",
+        "Uses the existing access",
+        "Set back from the road",
+        "Screened by trees, hedges or buildings",
+        "Well away from neighbours' homes",
+        "On a used yard or hardstanding",
+        "Land owned, not rented",
+        "Avoids land that floods"
+      ],
+      "pick": "many",
+      "only": {
+        "kind": [
+          "New farm building",
+          "Works to an existing structure",
+          "Grain store"
+        ]
+      }
+    },
+    {
+      "id": "why_design",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why will it look right?",
+      "options": [
+        "Usual design for a farm building",
+        "Matches the buildings beside it",
+        "No taller than buildings beside it",
+        "Muted colours or natural materials",
+        "Materials will weather in",
+        "Open sides give a light structure",
+        "No windows or domestic features",
+        "No outside lighting"
+      ],
+      "pick": "many",
+      "only": {
+        "kind": [
+          "New farm building",
+          "Works to an existing structure",
+          "Grain store"
+        ]
+      }
+    },
+    {
+      "id": "why_business",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "What shows it is a real farm business?",
+      "options": [
+        "Accounts or invoices",
+        "RPA registration or farm scheme",
+        "VAT registered",
+        "Crops or stock are sold",
+        "Farmed for over 10 years",
+        "Owned or on a secure tenancy",
+        "Stock or cropping at a fair scale"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "why_track",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why this track, route and build?",
+      "options": [
+        "Ground is poached or rutted now",
+        "Safer or easier stock and tractor moves",
+        "Cuts mud and run-off",
+        "Carries on from an existing track",
+        "Follows a hedge, ditch or field edge",
+        "Bends to suit the ground",
+        "Only as long and wide as needed",
+        "Surface suits the soil and local tracks",
+        "A grant agreement supports it"
+      ],
+      "pick": "many",
+      "only": {
+        "kind": [
+          "Farm track or private way"
+        ]
+      }
+    },
+    {
+      "id": "weak_point",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "What might the council object to?",
+      "options": [
+        "Nothing stands out",
+        "Whether it is really needed",
+        "Whether it is a real farm business",
+        "Size or height",
+        "Siting or effect on the landscape",
+        "Design or appearance",
+        "Homes nearby",
+        "Wildlife, heritage, flood or drainage",
+        "Access or distance from the road"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "weak_answer",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "How do we answer that?",
+      "options": [
+        "The farm evidence shows the need",
+        "Size is matched to the need",
+        "Siting or screening deals with it",
+        "Design or colour deals with it",
+        "Outside what prior approval can look at",
+        "The limits in Class A are met",
+        "Surveys or records show no harm",
+        "The council allowed similar nearby",
+        "More detail can be sent if asked"
+      ],
+      "pick": "many",
+      "only": {
+        "weak_point": [
+          "Whether it is really needed",
+          "Whether it is a real farm business",
+          "Size or height",
+          "Siting or effect on the landscape",
+          "Design or appearance",
+          "Homes nearby",
+          "Wildlife, heritage, flood or drainage",
+          "Access or distance from the road"
+        ]
+      }
+    },
+    {
       "id": "comparables",
       "who": "surveyor",
       "q": "Similar local decisions and officer wording to quote",
@@ -560,7 +872,12 @@
       "when": "Full form only",
       "kit_ref": [
         "Comparable local decisions and officer wording"
-      ]
+      ],
+      "only": {
+        "form": [
+          "Full form"
+        ]
+      }
     },
     {
       "id": "law_dates",
@@ -602,7 +919,12 @@
       "kit_ref": [
         "Countryside / Green Belt / local gap / Area of Separation",
         "Landscape character area and descriptors"
-      ]
+      ],
+      "only": {
+        "form": [
+          "Full form"
+        ]
+      }
     },
     {
       "id": "flood",
@@ -643,7 +965,12 @@
       "when": "Full form only",
       "kit_ref": [
         "GCN zone; ponds within 250 m"
-      ]
+      ],
+      "only": {
+        "form": [
+          "Full form"
+        ]
+      }
     },
     {
       "id": "designations",
@@ -655,7 +982,6 @@
           "topic": "designations"
         }
       ],
-      "when": "Full form only",
       "kit_ref": [
         "Nearest listed building and distance; scheduled monument",
         "Conservation area, TPO, Article 4"
@@ -671,7 +997,6 @@
           "topic": "article4"
         }
       ],
-      "when": "Full form only",
       "kit_ref": [
         "Conservation area, TPO, Article 4"
       ]
@@ -693,7 +1018,12 @@
       "kit_ref": [
         "Route start, end, length, width, area, deviations and why, offsets",
         "Existing farm track length and access point"
-      ]
+      ],
+      "only": {
+        "kind": [
+          "Farm track or private way"
+        ]
+      }
     },
     {
       "id": "track_level",
@@ -703,18 +1033,51 @@
       "when": "Tracks only",
       "kit_ref": [
         "Ground level (m AOD)"
-      ]
+      ],
+      "only": {
+        "kind": [
+          "Farm track or private way"
+        ]
+      }
     },
     {
       "id": "track_spec",
       "who": "surveyor",
       "judgement": true,
-      "q": "Surveyor to decide: track build (hardcore or sleepers, peaty soil) and whether to state the spec in the statement",
+      "q": "What is the track made of?",
+      "options": [
+        "Stone hardcore",
+        "Concrete sleepers",
+        "Not decided yet"
+      ],
+      "pick": "many",
       "when": "Tracks only",
       "kit_ref": [
         "Soil type (peat / mineral) and RP4 spec",
         "Track surface type (hardcore / sleepers) and whether to state the RP4 spec (C6)"
-      ]
+      ],
+      "only": {
+        "kind": [
+          "Farm track or private way"
+        ]
+      }
+    },
+    {
+      "id": "track_wording",
+      "who": "surveyor",
+      "judgement": true,
+      "only": {
+        "kind": [
+          "Farm track or private way"
+        ]
+      },
+      "when": "Tracks only",
+      "q": "How do we describe the track's build?",
+      "options": [
+        "State the RPA specification",
+        "Just say common farm materials"
+      ],
+      "pick": "one"
     },
     {
       "id": "track_use",
@@ -735,7 +1098,12 @@
       "kit_ref": [
         "Track users and frequency",
         "Route start, end, length, width, area, deviations and why, offsets"
-      ]
+      ],
+      "only": {
+        "kind": [
+          "Farm track or private way"
+        ]
+      }
     },
     {
       "id": "track_build",
@@ -757,7 +1125,12 @@
         "Gates; ditch crossing, culvert, outfall",
         "Capital grant agreement number and dates (live)",
         "Track surface type (hardcore / sleepers) and whether to state the RP4 spec (C6)"
-      ]
+      ],
+      "only": {
+        "kind": [
+          "Farm track or private way"
+        ]
+      }
     },
     {
       "id": "stock",
@@ -785,7 +1158,12 @@
       "prefill": "client.livestock",
       "kit_ref": [
         "Stock numbers and trend"
-      ]
+      ],
+      "only": {
+        "kind": [
+          "Farm track or private way"
+        ]
+      }
     },
     {
       "id": "parallel",
@@ -806,7 +1184,12 @@
       "when": "Tracks only",
       "kit_ref": [
         "Parallel applications"
-      ]
+      ],
+      "only": {
+        "kind": [
+          "Farm track or private way"
+        ]
+      }
     }
   ],
   "not_asked": {

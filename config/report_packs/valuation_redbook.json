@@ -3,6 +3,38 @@
   "report": "RICS Red Book valuation report",
   "questions": [
     {
+      "id": "purpose_kind",
+      "q": "What is the valuation for?",
+      "who": "surveyor",
+      "judgement": true,
+      "options": [
+        "Probate or inheritance tax",
+        "Capital gains or other tax",
+        "Loan security",
+        "Trust or family transfer",
+        "Sale or purchase",
+        "Something else"
+      ],
+      "pick": "one"
+    },
+    {
+      "id": "property_kind",
+      "q": "What are we valuing?",
+      "who": "surveyor",
+      "judgement": true,
+      "options": [
+        "House or cottage",
+        "Farm or smallholding",
+        "Bare land or paddocks",
+        "Development plot",
+        "Let commercial property",
+        "Business use or letting on part",
+        "Barn or other buildings",
+        "Something else"
+      ],
+      "pick": "many"
+    },
+    {
       "id": "client_capacity",
       "q": "Client name and capacity, copied from the Conditions of Engagement",
       "who": "client",
@@ -34,6 +66,14 @@
       "id": "parties",
       "q": "Name of the deceased, or the trust, and the names of all executors or trustees",
       "who": "client",
+      "only": {
+        "purpose_kind": [
+          "Probate or inheritance tax",
+          "Capital gains or other tax",
+          "Trust or family transfer",
+          "Something else"
+        ]
+      },
       "get": [
         {
           "from": "documents",
@@ -125,6 +165,11 @@
       "id": "borrower",
       "q": "Who is the borrower, in what capacity do you instruct, and is a lender to be named as a user?",
       "who": "client",
+      "only": {
+        "purpose_kind": [
+          "Loan security"
+        ]
+      },
       "get": [
         {
           "from": "documents",
@@ -211,6 +256,15 @@
       "id": "lots",
       "q": "Which lots are to be valued, on a plan, and any rights one lot needs over another?",
       "who": "client",
+      "only": {
+        "property_kind": [
+          "Farm or smallholding",
+          "Bare land or paddocks",
+          "Development plot",
+          "Barn or other buildings",
+          "Something else"
+        ]
+      },
       "get": [
         {
           "from": "documents",
@@ -235,6 +289,7 @@
     },
     {
       "id": "transferee",
+      "only": {"purpose_kind": ["Capital gains or other tax", "Trust or family transfer", "Something else"]},
       "q": "Who will receive each lot? Is any buyer a trustee, beneficiary or family member?",
       "who": "client",
       "get": [
@@ -407,8 +462,20 @@
     },
     {
       "id": "condition",
-      "q": "Surveyor to decide: overall condition wording and any specialist recommendation (e.g. damp)",
+      "q": "What is the overall condition, and is any specialist needed?",
       "who": "surveyor",
+      "options": [
+        "Good",
+        "Fair or reasonable",
+        "Poor",
+        "Needs modernising",
+        "Damp: get a damp specialist",
+        "Roof: get a roofing specialist",
+        "Structure: get an engineer",
+        "Electrics or heating: get checked",
+        "No specialist advice needed"
+      ],
+      "pick": "many",
       "kit_ref": [
         "Condition issues"
       ],
@@ -445,6 +512,7 @@
     },
     {
       "id": "approved_size",
+      "only": {"property_kind": ["Development plot", "Barn or other buildings", "Something else"]},
       "q": "Approved dwelling floor area to quote (scaled from the approved plans)",
       "who": "surveyor",
       "get": [
@@ -465,6 +533,15 @@
       "id": "lot_fields",
       "q": "Lot areas, and per field: use, boundaries, drainage, access, frontage, ponds, footpaths, lines and poles, cropping history",
       "who": "surveyor",
+      "only": {
+        "property_kind": [
+          "Farm or smallholding",
+          "Bare land or paddocks",
+          "Development plot",
+          "Barn or other buildings",
+          "Something else"
+        ]
+      },
       "get": [
         {
           "from": "visit_notes"
@@ -496,6 +573,15 @@
       "id": "land_designations",
       "q": "Land designations: agricultural land grade, NVZ, water-quality priority area, SSSI impact zone",
       "who": "office",
+      "only": {
+        "property_kind": [
+          "Farm or smallholding",
+          "Bare land or paddocks",
+          "Development plot",
+          "Barn or other buildings",
+          "Something else"
+        ]
+      },
       "get": [
         {
           "from": "public",
@@ -630,6 +716,14 @@
       "id": "grant_schemes",
       "q": "Any SFI or Countryside Stewardship agreement on the land?",
       "who": "client",
+      "only": {
+        "property_kind": [
+          "Farm or smallholding",
+          "Bare land or paddocks",
+          "Barn or other buildings",
+          "Something else"
+        ]
+      },
       "get": [
         {
           "from": "evidence"
@@ -648,6 +742,7 @@
     },
     {
       "id": "lease",
+      "only": {"property_kind": ["Farm or smallholding", "Bare land or paddocks", "Let commercial property", "Business use or letting on part", "Barn or other buildings", "Something else"]},
       "q": "Full lease, any head lease, notices served and any arrears",
       "who": "client",
       "get": [
@@ -672,8 +767,19 @@
     },
     {
       "id": "tenant_covenant",
-      "q": "Surveyor to decide: tenant covenant (strong, reasonable or weak) and any guarantor",
+      "only": {"property_kind": ["Farm or smallholding", "Bare land or paddocks", "Let commercial property", "Business use or letting on part", "Barn or other buildings", "Something else"]},
+      "q": "How strong is the tenant, and is there a guarantor?",
       "who": "surveyor",
+      "options": [
+        "Strong",
+        "Reasonable",
+        "Weak",
+        "Not enough information to say",
+        "There is a guarantor",
+        "No guarantor",
+        "Not let"
+      ],
+      "pick": "many",
       "judgement": true,
       "when": "the property is let commercially",
       "kit_ref": [
@@ -684,6 +790,14 @@
       "id": "vat",
       "q": "VAT: any option to tax? State exclusive of VAT, TOGC assumed?",
       "who": "surveyor",
+      "only": {
+        "property_kind": [
+          "Let commercial property",
+          "Business use or letting on part",
+          "Barn or other buildings",
+          "Something else"
+        ]
+      },
       "get": [
         {
           "from": "documents",
@@ -861,6 +975,16 @@
       "id": "rates",
       "q": "Business rates rateable value",
       "who": "client",
+      "only": {
+        "property_kind": [
+          "Let commercial property",
+          "Business use or letting on part",
+          "Barn or other buildings",
+          "Farm or smallholding",
+          "Bare land or paddocks",
+          "Something else"
+        ]
+      },
       "get": [
         {
           "from": "documents",
@@ -920,6 +1044,43 @@
       ]
     },
     {
+      "id": "comps_why",
+      "q": "Why were these comparables chosen?",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "options": [
+        "Close by",
+        "Similar type and size",
+        "Similar age and condition",
+        "Similar land or buildings",
+        "Sold near the valuation date",
+        "Few local sales, so looked wider",
+        "Current listings used as a guide",
+        "Older sales: little else available"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "comps_differ",
+      "q": "How does it differ from the comparables?",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "options": [
+        "It is better placed",
+        "It is worse placed",
+        "It is bigger",
+        "It is smaller",
+        "It is in better repair",
+        "It is in worse repair",
+        "It has more land or buildings",
+        "It has less land or buildings",
+        "No material differences"
+      ],
+      "pick": "many"
+    },
+    {
       "id": "market_outlook",
       "q": "Economic and housing market outlook to quote (Bank of England, RICS survey, HMRC transactions), as at the valuation date",
       "who": "surveyor",
@@ -932,17 +1093,124 @@
     },
     {
       "id": "marketability",
-      "q": "Surveyor to decide: marketability and market conditions at the valuation date",
+      "q": "What was the market like at the valuation date?",
       "who": "surveyor",
+      "options": [
+        "Strong demand",
+        "Reasonable demand",
+        "Limited demand",
+        "Market was rising",
+        "Market was steady",
+        "Market was slowing",
+        "Too little evidence to say"
+      ],
+      "pick": "many",
       "judgement": true,
       "kit_ref": [
         "Marketability view"
       ]
     },
     {
-      "id": "fees_proportion",
-      "q": "Surveyor to decide: proportion of fees line (default under 5%)",
+      "id": "likely_buyers",
+      "q": "Who would be likely to buy it?",
       "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "options": [
+        "Owner-occupiers",
+        "First-time buyers",
+        "Families",
+        "Investors or landlords",
+        "Farmers, including neighbours",
+        "Smallholding or horse owners",
+        "Builders or developers",
+        "Businesses for their own use",
+        "Second home or lifestyle buyers"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "what_helps",
+      "q": "What works in its favour?",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "options": [
+        "Rural setting or views",
+        "Handy for town, schools or roads",
+        "Good size or layout",
+        "Well kept or recently improved",
+        "Land, garden or paddock with it",
+        "Useful outbuildings",
+        "Good access and parking",
+        "Secure income from a tenant",
+        "Nothing stands out"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "what_holds",
+      "q": "What holds it back?",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "options": [
+        "Needs repair or updating",
+        "Busy road or noisy neighbouring use",
+        "Poor or shared access",
+        "Flood risk",
+        "Limited services or septic tank",
+        "Title, covenant or rights issue",
+        "Tenancy or occupation restricts it",
+        "Listed or planning restrictions",
+        "Nothing stands out"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "hope",
+      "q": "Any development prospects or hope value?",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "options": [
+        "None seen",
+        "Room to extend or add buildings",
+        "Barn conversion or Class Q prospect",
+        "Class R business use prospect",
+        "House plot or infill prospect",
+        "Nearby approvals support hope",
+        "Green Belt or policy limits it",
+        "Planning permission already in place"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "why_approach",
+      "q": "Which valuation approach, and why?",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "options": [
+        "Comparison: there are similar sales",
+        "House and business parts valued apart",
+        "Investment: it is bought for income",
+        "Comparison used as a cross-check",
+        "Residual cross-check for a plot",
+        "Cost-based: few sales of its kind",
+        "Each lot valued separately"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "fees_proportion",
+      "q": "Was this client under 5% of our fee income over the past year?",
+      "who": "surveyor",
+      "options": [
+        "Yes: use the usual line",
+        "No: the line needs changing"
+      ],
+      "pick": "one",
       "judgement": true,
       "kit_ref": [
         "Proportion of fees"
@@ -967,9 +1235,42 @@
       ]
     },
     {
-      "id": "loan_security",
-      "q": "Surveyor to decide: suitable as loan security, and conditions to state",
+      "id": "certainty",
+      "q": "How certain is the valuation, and why?",
       "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "options": [
+        "Normal: good market evidence",
+        "Less certain: few comparables",
+        "Less certain: unusual property",
+        "Less certain: past valuation date",
+        "Less certain: changing market",
+        "Less certain: parts not inspected",
+        "Less certain: information missing",
+        "State material valuation uncertainty"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "loan_security",
+      "q": "Is it suitable as loan security, and on what conditions?",
+      "who": "surveyor",
+      "options": [
+        "Suitable",
+        "Not suitable",
+        "Subject to lender's own criteria",
+        "Check the lease length and expiry",
+        "Confirm the borrower and power to charge",
+        "Check the title restriction",
+        "Repairs or specialist report first"
+      ],
+      "pick": "many",
+      "only": {
+        "purpose_kind": [
+          "Loan security"
+        ]
+      },
       "judgement": true,
       "when": "loan security",
       "kit_ref": [
@@ -978,7 +1279,8 @@
     },
     {
       "id": "apr",
-      "q": "Was the land farmed for 2 years before death, or owned for 7? Who farmed it?",
+      "only": {"purpose_kind": ["Probate or inheritance tax", "Trust or family transfer", "Something else"]},
+      "q": "Did the owner farm it for the 2 years before the death or transfer, or own it for 7 years while someone farmed it throughout? Who farmed it?",
       "who": "client",
       "get": [
         {

@@ -3,6 +3,17 @@
   "report": "Class Q Prior Approval (Barn to Dwelling)",
   "questions": [
     {
+      "id": "job_kind",
+      "who": "surveyor",
+      "judgement": true,
+      "q": "Has any planning application for it been refused?",
+      "options": [
+        "No, never refused",
+        "Trying again after a refusal"
+      ],
+      "pick": "one"
+    },
+    {
       "id": "applicant",
       "who": "client",
       "q": "Who should be named as applicant(s)? Are there other owners on the deeds?",
@@ -303,8 +314,16 @@
       "id": "barn_conditions",
       "who": "surveyor",
       "judgement": true,
-      "q": "Surveyor to decide: how we deal with conditions on the barn's own permission (proceed, apply to vary first, or ask the council)",
-      "when": "If the barn has its own planning permission"
+      "q": "How do we deal with the barn's planning conditions?",
+      "when": "If the barn has its own planning permission",
+      "options": [
+        "No condition gets in the way",
+        "Proceed and explain it in the report",
+        "Apply to vary the condition first",
+        "Ask the council first",
+        "Advise full planning permission instead"
+      ],
+      "pick": "one"
     },
     {
       "id": "upper_floor",
@@ -514,7 +533,13 @@
       "id": "limb",
       "who": "surveyor",
       "judgement": true,
-      "q": "Surveyor to decide: is the building still part of the farm unit, or a former farm building? On what evidence?"
+      "q": "Is the building still part of the farm unit?",
+      "options": [
+        "Yes, still part of the farm unit",
+        "No, it is a former farm building",
+        "Not settled yet"
+      ],
+      "pick": "one"
     },
     {
       "id": "farm",
@@ -578,10 +603,22 @@
       "id": "scheme",
       "who": "surveyor",
       "judgement": true,
-      "q": "Surveyor to decide: the intended scheme: number of dwellings, rear extension or not, and the fallback plan",
+      "q": "What scheme are we putting in, and what is the fallback?",
       "kit_ref": [
         "Surveyor's intended scheme (Q(b), dwelling count, fallback plan)"
-      ]
+      ],
+      "options": [
+        "One dwelling",
+        "Two or more dwellings",
+        "With a rear extension",
+        "No extension",
+        "Change of use only, no building works",
+        "Fallback: fewer dwellings",
+        "Fallback: drop the extension",
+        "Fallback: full planning permission",
+        "No fallback needed"
+      ],
+      "pick": "many"
     },
     {
       "id": "dwellings",
@@ -632,6 +669,7 @@
     },
     {
       "id": "rear_extension",
+      "only": {"scheme": ["With a rear extension", "Fallback: drop the extension"]},
       "who": "surveyor",
       "q": "Is the rear extension allowance used? If so: depth, storeys, eaves and ridge, and the date of the hard surface",
       "get": [
@@ -689,11 +727,28 @@
       "id": "refusals",
       "who": "surveyor",
       "judgement": true,
-      "q": "Surveyor to decide: how the plans answer each earlier refusal reason",
+      "q": "How do we answer the earlier refusal?",
       "when": "Resubmissions only",
       "kit_ref": [
         "Response to each earlier refusal reason"
-      ]
+      ],
+      "reason": true,
+      "options": [
+        "Plans changed to meet each reason",
+        "Openings or materials redesigned",
+        "Size or garden area reduced",
+        "New structural evidence",
+        "New evidence of farm use",
+        "Full planning refusal does not bind",
+        "The law has changed since",
+        "Keep what the officer accepted before"
+      ],
+      "pick": "many",
+      "only": {
+        "job_kind": [
+          "Trying again after a refusal"
+        ]
+      }
     },
     {
       "id": "works",
@@ -796,23 +851,54 @@
     {
       "id": "heritage_record",
       "who": "surveyor",
-      "q": "Surveyor to decide: is historic building recording likely (county archaeology replies on nearby barn conversions)?",
+      "q": "Is historic building recording likely?",
       "kit_ref": [
         "Historic building recording likely"
       ],
-      "judgement": true
+      "judgement": true,
+      "options": [
+        "Likely: traditional brick or stone",
+        "Likely: asked for on barns nearby",
+        "Unlikely: modern farm building",
+        "Unlikely: not asked for nearby",
+        "Not known yet"
+      ],
+      "pick": "one"
     },
     {
       "id": "surveys",
       "who": "surveyor",
       "judgement": true,
-      "q": "Surveyor to decide: commission a contamination desk study, bat survey or historic building record?"
+      "q": "Which surveys or reports do we commission?",
+      "options": [
+        "Contamination desk study",
+        "Bat and bird survey",
+        "Structural report",
+        "Historic building record",
+        "Flood risk assessment",
+        "Asbestos survey",
+        "Access plan with visibility splays",
+        "None for now"
+      ],
+      "pick": "many"
     },
     {
       "id": "noise_siting",
       "who": "surveyor",
       "judgement": true,
-      "q": "Surveyor to decide: noise and siting argument where livestock, slurry or silage are nearby"
+      "q": "Why are noise and nearby farming acceptable?",
+      "reason": true,
+      "options": [
+        "Homes are quieter than the farm use",
+        "Homes already adjoin the site",
+        "No livestock, slurry or silage nearby",
+        "Nearby stock or stores are moving out",
+        "Nearby farm use is under client control",
+        "Distance or buildings give separation",
+        "Windows face away from the farm yard",
+        "No particular issue here"
+      ],
+      "pick": "many"
     },
     {
       "id": "photos",
@@ -870,6 +956,197 @@
       "kit_ref": [
         "Local plan recreational-disturbance policy (home owners' pack, contribution) near coastal SPA/Ramsar"
       ]
+    },
+    {
+      "id": "why_agricultural",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "What shows it qualifies as a farm building?",
+      "options": [
+        "Part of the farm unit on 24 July 2023",
+        "Left the farm unit before 24 July 2023",
+        "Dated aerial or ground photos",
+        "Statement from the farmer",
+        "Farm records show its use",
+        "Earlier council reports accept farm use",
+        "Farmed unit since 2013 or for 10 years",
+        "Other business uses other buildings",
+        "No non-farm use since it left the unit"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "why_conversion",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why is it conversion and not rebuilding?",
+      "options": [
+        "The existing frame is kept",
+        "The existing walls are largely kept",
+        "Structural report supports conversion",
+        "No major cracking or movement seen",
+        "Only roof, walls, openings and services",
+        "Any demolition is limited and partial",
+        "Stays within the existing outside size",
+        "New floors and partitions are internal"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "why_location",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why is the location not impractical or undesirable?",
+      "options": [
+        "Sits within the farmstead",
+        "Sits among existing homes",
+        "Reached by an existing access",
+        "Services are at or near the building",
+        "No intensive stock or silage next door",
+        "Not an isolated or exposed spot",
+        "Class Q has no sustainability test",
+        "No particular issue here"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "why_transport",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why are access and highways acceptable?",
+      "options": [
+        "Suitable access already exists",
+        "Traffic no worse than the farm use",
+        "Visibility at the access is adequate",
+        "Room to park and turn on site",
+        "Quiet road with little traffic",
+        "No highways objection before",
+        "Visibility can be improved by condition",
+        "No particular issue here"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "why_contamination",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why is contamination not a problem?",
+      "options": [
+        "Client knows of no fuel or chemical use",
+        "Used only as a farm store or for stock",
+        "Nothing seen on the site visit",
+        "No burial pits or spills known",
+        "Desk study finds the risk low",
+        "Disturbed asbestos surveyed and removed",
+        "Desk study to be commissioned"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "why_flood",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why is flooding not a problem?",
+      "options": [
+        "Flood Zone 1",
+        "Low surface water risk at the building",
+        "Flood risk assessment deals with it",
+        "Raised floor level or resilience offered",
+        "Flood warning and escape plan offered",
+        "No sequential test for change of use",
+        "Drainage has a workable solution"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "why_design",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why are the design and appearance right?",
+      "options": [
+        "Keeps the building's form and size",
+        "Keeps the existing materials",
+        "New materials suit a farm building",
+        "Uses existing openings where it can",
+        "New openings are few and simple",
+        "Not a matter: change of use only",
+        "Extension is modest and at the rear",
+        "Extension will not harm neighbours",
+        "Little seen from public places"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "why_light",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "Why will every habitable room get enough light?",
+      "options": [
+        "Every habitable room has a window",
+        "New openings bring in enough light",
+        "Rooflights serve some rooms",
+        "Glazing figures per room back it up",
+        "Darker areas are stores or bathrooms"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "why_objection",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "What might the council object to?",
+      "options": [
+        "Farm use or farm unit not proven",
+        "Another business uses the site",
+        "Too much rebuilding",
+        "Garden area larger than allowed",
+        "Location, noise or smell from farming",
+        "Highway access",
+        "Flood, contamination, light or space",
+        "Design or appearance",
+        "Nothing stands out"
+      ],
+      "pick": "many"
+    },
+    {
+      "id": "why_answer",
+      "who": "surveyor",
+      "judgement": true,
+      "reason": true,
+      "q": "How do we answer that?",
+      "options": [
+        "Dated evidence of farm use",
+        "Class Q needs no sole farm use",
+        "Structural evidence backs conversion",
+        "Plans keep within the Class Q limits",
+        "Class Q has no sustainability test",
+        "The officer accepted it before",
+        "Offer a reasonable condition",
+        "Change the plans before submitting",
+        "Get a survey or more evidence"
+      ],
+      "pick": "many",
+      "only": {
+        "why_objection": [
+          "Farm use or farm unit not proven",
+          "Another business uses the site",
+          "Too much rebuilding",
+          "Garden area larger than allowed",
+          "Location, noise or smell from farming",
+          "Highway access",
+          "Flood, contamination, light or space",
+          "Design or appearance"
+        ]
+      }
     },
     {
       "id": "app_fee",
