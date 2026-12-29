@@ -703,7 +703,7 @@ def publish_board(tasks, today, settings_path, force=False, wb=None, jobs_only=F
                                              client_credential=cfg["CLIENT_SECRET"])
     token = lambda: app.acquire_token_for_client(scopes=["https://graph.microsoft.com/.default"])["access_token"]  # msal caches it
     lst = BL.JobBoardList(token, cfg["BOARD_SITE_ID"], cfg["BOARD_LIST_ID"])
-    def extras():                               # All jobs and report packs: after the board, so research never delays it
+    def extras():                               # All jobs, report packs, leads: after the board, so they never delay it
         if wb is not None:                          # every job for "All jobs"; a problem here never stops the board
             try:
                 BL.publish_jobs(lst, *job_cards(wb, today=today))
@@ -725,6 +725,12 @@ def publish_board(tasks, today, settings_path, force=False, wb=None, jobs_only=F
                 RP.publish(lst, packs, existing=existing, finished=RP.finished_fn(wb, rows, ref))
             except Exception as e:                  # noqa: BLE001
                 print(f"Job board: report packs not written ({type(e).__name__}: {str(e)[:200]})")
+        if not jobs_only:                           # the leads the scan found, for the Leads page (register/enquiries.py)
+            try:
+                from register import enquiries as EQ
+                EQ.publish_saved(lst, cfg, ROOT / "output")
+            except Exception as e:                  # noqa: BLE001  (its text could quote a lead)
+                print(f"Job board: leads not published ({type(e).__name__})")
     if jobs_only:
         extras(); return []
     from register import board_timeline

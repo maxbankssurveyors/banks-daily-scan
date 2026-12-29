@@ -189,6 +189,25 @@ To make a `SESSION_KEY`: `openssl rand -base64 32`, or in PowerShell
 No network and no packages: it fakes Microsoft's sign-in, the SharePoint List and the page's files.
 It prints PASS or FAIL for each check and ends with ALL PASS.
 
+## Leads found by the morning run
+
+The morning scan reads the mail and calls it already holds for new enquiries (`register/enquiries.py`; Claude sorts
+them, with the prompt in `config/enquiry_prompt.md`). The board step then puts them on the Leads page and moves those
+we have answered to Replied.
+
+It is **off** as shipped. Turn it on with a row `agent_enquiries_mode` on the master's yellow Settings tab:
+
+| value | what happens |
+|---|---|
+| `off` (or no row) | nothing: no Claude call, leads are not read or written |
+| `dry-run` | leads are written, tagged Dry run, and only the checker sees them. The first run reads the last 30 days |
+| `live` | leads everyone sees; the dry-run ones become real ones |
+
+Set it back to `off` to stop. `ENQUIRIES_PER_RUN` (in `settings.env`, default 200) caps the messages read in a run;
+the rest wait for the next. Each message is read once (`output/enquiry_ai.json`); `output/enquiries.json` holds the
+leads and when we last wrote to or rang people. Both travel in the run's saved state, never in git. The logs hold
+counts only: `enquiries: 12 read, 3 leads, 1 to check` and `Leads: 3 new, 1 merged, 2 replied`.
+
 ## All jobs and Reports
 
 "All jobs" is a searchable table of every job on the master, with a colour for where each is up to (red urgent:

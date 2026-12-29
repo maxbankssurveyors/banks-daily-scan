@@ -2,22 +2,29 @@
 
 Rules first (candidates), then Claude for the rest (ask), headless with no tools and the prompt in
 config/enquiry_prompt.md; its answer becomes a lead (to_lead). Then publish puts the leads on the Job board's List
-and moves those we have answered to Replied (replied_at). Only publish reads or writes SharePoint; nothing here
-sends anything. Log lines hold no name, number, address or message: the workflow's run page is public.
+and moves those we have answered to Replied (replied_at). The morning run calls scan (daily_scan.py) and then
+publish_saved (register/tasks.py); both do nothing while the enquiries agent is off (current_mode). Only publish
+reads or writes SharePoint; nothing here sends anything. Log lines hold no name, number, address or message: the workflow's run page is public.
 """
+import csv
 import datetime as dt
 import hashlib
 import json
 import re
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 import calls as CA
 import calls_match as CM
 import mail_layer as ML
 from register.services import SERVICES
+from shared import agents as AG
 from register.tasks import PEOPLE_NOISE
 
-PROMPT_FILE = CM.HERE / "config" / "enquiry_prompt.md"
+CFG = CM.HERE / "config"
+PROMPT_FILE = CFG / "enquiry_prompt.md"
+PER_RUN = 200                   # new messages read a run unless the ENQUIRIES_PER_RUN setting says otherwise
+KEEP_ANSWERS, KEEP_SENT = 60, 90   # days: Claude's answers, and our sends kept for replied_at
 # enquiries these pass on arrive from automated addresses: kept, and Claude separates them from their marketing
 PASSED_ON = {"portal": ("rightmove.co.uk", "rightmove.com", "onthemarket.com", "zoopla.co.uk"),
              "social": ("facebook.com", "facebookmail.com", "linkedin.com")}
@@ -183,8 +190,10 @@ def _phone_in(number, text):
 
 def to_lead(candidate, result, own, own_phones):
     """Claude's answer about one candidate -> the lead item (with its "id"), or None when it is not a lead or the
-    verdict cannot be read. own: our email domain; own_phones: our staff's numbers (the OWN_PHONES setting). Neither
-    those nor the office numbers are ever given to a lead."""
+    verdict cannot be read. own: our email domain; own_phones: our staff's numbers, parsed from the OWN_PHONES
+    setting by calls.own_phone_map (never the setting's text). Neither those nor the office numbers are ever given
+    to a lead."""
+    if isinstance(own_phones, str): raise TypeError("own_phones: pass calls.own_phone_map(...), not the OWN_PHONES text")
     verdict = _verdict(result) if isinstance(result, dict) else ""
     if verdict not in ("lead", "unsure"): return None
     way = candidate["way"]
@@ -449,3 +458,83 @@ def publish(lst, leads, store, own, mode, log=print):
         log(f"  Leads: {sum(failed.values())} not saved, tried again next run ("
             + ", ".join(f"{kind} x{n}" for kind, n in sorted(failed.items())) + ")")
     return counts
+
+
+# ---------------------------------------------------------------- the morning run
+def current_mode(settings, cfg_dir=None):
+    """The enquiries agent's send mode: the Settings tab (config/settings.csv, as the run copied it), else
+    agent_enquiries_mode in settings.env, else config/agents.csv (shared/agents.py)."""
+    cfg_dir = cfg_dir or CFG
+    p, tab = cfg_dir / "settings.csv", {}
+    if p.exists():
+        with open(p, encoding="utf-8") as f:
+            tab = {r["setting"]: r["value"] for r in csv.DictReader(f) if r.get("value")}
+    return AG.mode("enquiries", {**settings, **tab}, cfg_dir)
+
+
+def _load(path):
+    try: got = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+    return got if isinstance(got, dict) else {}
+
+
+def _save(path, data):
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data), encoding="utf-8"); tmp.replace(path)
+
+
+def _days_ago(today, days):
+    return (today - dt.timedelta(days=days)).isoformat()
+
+
+def _ask_all(todo, settings, log, runner):
+    """ask in batches of 8, six at once after the first: if Claude cannot be reached, the rest are not sent."""
+    parts = [todo[i:i + 8] for i in range(0, len(todo), 8)]
+    if not parts: return {}
+    first = ask(parts[0], settings, log, runner)
+    if first is None: return {}
+    out = dict(first)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for got in pool.map(lambda part: ask(part, settings, log, runner), parts[1:]):
+            out.update(got or {})
+    return out
+
+
+def _our_sends(store, own, today):
+    """All replied_at needs from the store: when our recent emails and calls went, and who to. No subjects or text."""
+    since, out = _days_ago(today, KEEP_SENT), {}
+    for mid, m in store.items():
+        frm = (m.get("frm") or "").lower()
+        if m.get("is_draft") or "@" not in frm or not _our_address(frm, own) or _when(m)[:10] < since: continue
+        if mid.startswith(CA.CALL_PREFIX) and "#" in mid: continue
+        to, cc = ([a for a in m.get(k) or [] if not _our_address(a.lower(), own)] for k in ("to", "cc"))
+        if to or cc: out[mid] = dict(sent=_when(m), frm=frm, to=to, cc=cc)
+    return out
+
+
+def scan(settings, store, links, call_ai, roles, client_emails, own, own_phones, today, out_dir, log, runner=None):
+    """The scan's step (daily_scan.py): asks Claude about messages not read before, oldest first, and leaves the leads
+    and our recent sends in out_dir/enquiries.json for publish_saved. Claude's answers are kept in enquiry_ai.json,
+    so each message is read once; one it did not answer is asked again next run. Does nothing when the mode is off."""
+    if current_mode(settings) == "off": return
+    cands = candidates(store, links, call_ai, roles, client_emails, own, today)
+    cache_file, since = out_dir / "enquiry_ai.json", _days_ago(today, KEEP_ANSWERS)
+    cache = {k: v for k, v in _load(cache_file).items() if str(v.get("at"))[:10] >= since}
+    todo = [c for c in cands if c["cache_key"] not in cache][:int(settings.get("ENQUIRIES_PER_RUN") or PER_RUN)]
+    got = _ask_all(todo, settings, log, runner)
+    cache |= {c["cache_key"]: dict(at=c["at"], result=got[c["id"]]) for c in todo if c["id"] in got}
+    _save(cache_file, cache)
+    found = {c["id"]: to_lead(c, cache[c["cache_key"]]["result"], own, own_phones) for c in cands if c["cache_key"] in cache}
+    _save(out_dir / "enquiries.json", dict(leads=[l for l in found.values() if l], store=_our_sends(store, own, today)))
+    new = [found[c["id"]] for c in todo if c["id"] in got and found[c["id"]]]
+    log(f"  enquiries: {len(got)} read, {len(new)} leads, {sum(l['check'] for l in new)} to check")
+
+
+def publish_saved(lst, settings, out_dir, log=print):
+    """The board step (register/tasks.publish_board): publishes what the last scan left in out_dir. When the mode is
+    off, or no scan has left anything, the List is not touched."""
+    mode, path = current_mode(settings), out_dir / "enquiries.json"
+    if mode == "off" or not path.exists(): return
+    data = json.loads(path.read_text(encoding="utf-8"))
+    n = publish(lst, data["leads"], data["store"], settings.get("OWN_DOMAIN") or "banks-surveyors.co.uk", mode, log)
+    log(f"  Leads: {n['new']} new, {n['merged']} merged, {n['replied']} replied")
