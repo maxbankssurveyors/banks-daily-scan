@@ -141,16 +141,18 @@ globalThis.fetch = async (input, init = {}) => {
       }
       if (headers.get("if-match") !== etag(it)) return resp({ error: { code: "preconditionFailed" } }, 412);
       const patch = JSON.parse(init.body);
-      // run-only columns: only the staff-made "<ref>|priority|staff" items may have them written by the Worker
+      // run-only columns: only the staff-made "<ref>|priority|staff" items may have them written by the Worker,
+      // and a lead's item ("_lead|<id>") its Task, never its BoardDate or Rank
       const staffMade = /\|priority\|staff$/.test(it.fields.TaskId || "");
-      if ("TaskId" in patch || (!staffMade && ("Task" in patch || "BoardDate" in patch || "Rank" in patch))) return resp({ error: "the Worker wrote a run-only column" }, 400);
+      const isLead = String(it.fields.TaskId || "").startsWith("_lead|");
+      if ("TaskId" in patch || (!staffMade && (("Task" in patch && !isLead) || "BoardDate" in patch || "Rank" in patch))) return resp({ error: "the Worker wrote a run-only column" }, 400);
       Object.assign(it.fields, patch); it.version++;
       return resp({ ...it.fields });
     }
     if (method === "POST" && u.pathname.endsWith("/items")) {   // create an item; TaskId is unique, as in the real List
       const fields = JSON.parse(init.body)?.fields || {};
       if (world.duringCreate) { world.duringCreate(fields); world.duringCreate = null; }
-      if (!/\|priority\|staff$/.test(fields.TaskId || "")) return resp({ error: "the Worker made an item that is not a staff priority" }, 400);
+      if (!/\|priority\|staff$|^_lead\|[0-9a-f]{24}$/.test(fields.TaskId || "")) return resp({ error: "the Worker made an item that is not a staff priority or a lead" }, 400);
       if (byTask(fields.TaskId)) return resp({ error: { code: "nameAlreadyExists" } }, 409);
       const id = addItem(fields); world.created++;
       return resp(view(world.items.get(id)), 201);
@@ -1625,6 +1627,225 @@ check("past expires_at: expired, no links, nobody's turn", r.json?.agreement.exp
   delete env.MAIL_KEY;
 }
 delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
+
+// ---------------------------------------------------------------- leads (the website's forms and Add lead)
+{
+  const { normPhone, leadGroup, sameLead, mergeLead, fromForm, fromStaff } = await import("./src/leads.js");
+  check("phones match in either form", normPhone("+44 7700 900461") === "07700900461" && normPhone("07700 900461") === "07700900461" && normPhone("123") === "");
+  check("phones as calls.norm_phone: brackets, 0044, too short, empty", normPhone("(01632) 960555") === "01632960555"
+    && normPhone("0044 7700 900461") === "07700900461" && normPhone("0770090046") === "0770090046" && normPhone("077009004") === ""
+    && normPhone(undefined) === "");
+  const at = "2026-12-29T09:00:00Z";
+  const a = await fromForm({ form: "Call-back request", name: "Ann Example", postcode: "BB7 1AA", property: "The barn" }, at);
+  check("a form's lead has the agreed fields", JSON.stringify(Object.keys(a)) === JSON.stringify(["name", "email", "phone", "postcode", "wants",
+    "service", "way", "source", "at", "needs_reply", "check", "dry", "auto", "touches"]) && a.wants === "The barn" && a.needs_reply === true
+    && JSON.stringify(a.auto) === '{"status":"to_reply","at":""}' && /^[0-9a-f]{24}$/.test(a.touches[0].id)
+    && a.touches[0].id === createHash("sha256").update("Call-back request|Ann Example||||The barn|2026-12-29").digest("hex").slice(0, 24));
+  const long = await fromForm({ name: "n".repeat(200), email: "e".repeat(300), message: "m".repeat(3000), service: "s".repeat(200) }, at);
+  check("a form's fields are held to their limits", long.name.length === 120 && long.email.length === 200 && long.wants.length === 1000
+    && long.service.length === 120);
+  check("same name and postcode is one person, the name alone is not", sameLead(a, { name: "ann  example", postcode: "bb71aa" })
+    && !sameLead(a, { name: "Ann Example" }) && !sameLead({ name: "A" }, { name: "A" })
+    && sameLead({ email: "Ann@Example.test" }, { email: "ann@example.test" }));
+  const m = mergeLead({ ...a, service: "Planning", auto: { status: "replied", at } },
+    { ...a, service: "Valuation", phone: "07700 900462", touches: [{ id: "x", way: "website", at, wants: "" }] });
+  check("merging fills blanks, never overwrites, adds the touch, back to reply", m.service === "Planning" && m.phone === "07700 900462"
+    && m.touches.length === 2 && m.auto.status === "to_reply");
+  check("group: lost, not a lead, alert, else the status", leadGroup(a, { lost: {} }) === "lost" && leadGroup(a, { not_lead: {} }) === "hidden"
+    && leadGroup({ ...a, needs_reply: false }, {}) === "alerts" && leadGroup({ ...a, auto: { status: "replied" } }, {}) === "replied"
+    && leadGroup(a, {}) === "to_reply");
+  const sf = fromStaff({ name: "Cy Sample", phone: "07700 900470", service: "Valuation", word_of_mouth: true }, at);
+  check("Add lead: in person, word of mouth; no name or no real phone is no lead", sf.way === "in_person" && sf.source === "word of mouth"
+    && /^[0-9a-f]{24}$/.test(sf.touches[0].id) && fromStaff({ name: "Cy Sample" }, at) === null
+    && fromStaff({ name: "Cy Sample", phone: "123" }, at) === null && fromStaff({ phone: "07700 900470" }, at) === null);
+
+  const LEAD_KEY = "lead-key-".padEnd(40, "x");
+  env.LEAD_KEY = LEAD_KEY;
+  logs.length = 0;
+  const leadItems = () => [...world.items.values()].filter((it) => String(it.fields.TaskId || "").startsWith("_lead|"));
+  const wipe = () => { for (const it of leadItems()) world.items.delete(it.id); };
+  const send = (data, { key = LEAD_KEY, method = "POST" } = {}) => raw("/internal/leads", { method,
+    headers: { "Content-Type": "application/json", ...(key === null ? {} : { "X-Internal-Key": key }) },
+    body: method === "POST" ? JSON.stringify({ data }) : undefined });
+  const leads = async () => (await call("/api/leads")).json.leads;
+  const press = (id, body, opts = {}) => call(`/api/leads/${id}`, { method: "POST", body, ...opts });
+
+  r = await send({ form: "Call-back request", name: "Ann Example", phone: "+44 7700 900461", service: "Planning", message: "Barn conversion" });
+  check("a form is accepted, no session needed", r.status === 200 && JSON.stringify(r.json) === '{"ok":true}');
+  let l = await leads();
+  check("a form becomes a lead to reply to", l[0].group === "to_reply" && l[0].wants === "Barn conversion" && l[0].way === "website"
+    && /^[0-9a-f]{24}$/.test(l[0].id) && JSON.stringify(l[0].state) === "{}");
+  const f = leadItems()[0].fields;
+  check("a lead's item: TaskId, BoardDate, Title, Task, no Notes", f.TaskId === `_lead|${l[0].id}` && f.BoardDate === "_leads"
+    && f.Title === "Ann Example" && JSON.parse(f.Task).name === "Ann Example" && !f.Notes);
+  await send({ form: "Call-back request", name: "Ann Example", phone: "+44 7700 900461", service: "Planning", message: "Barn conversion" });
+  check("the identical form sent twice makes one item with one touch", leadItems().length === 1 && (await leads())[0].touches.length === 1);
+  await send({ form: "Fee checker", name: "Ann Example", phone: "07700 900461", service: "Valuation" });
+  l = await leads();
+  check("the same phone is one lead with two touches", l.length === 1 && l[0].touches.length === 2 && l[0].service === "Planning");
+  await send({ form: "Fee checker", name: "Ann Example", phone: "07700 900461", service: "Valuation" });
+  check("a form already merged in is not added again", leadItems().length === 1 && (await leads())[0].touches.length === 2);
+  await send({ form: "Property alerts", name: "Bob Sample", email: "bob@example.test", interest: "Land" });
+  check("a property alert needs no reply", (await leads()).find((x) => x.name === "Bob Sample").group === "alerts");
+  await send({ form: "Call-back request", name: "Bob Sample", email: "BOB@example.test", message: "A question" });
+  check("a property alert sign-up is not merged into", leadItems().length === 3);
+
+  // two forms at once
+  world.fail412 = 1;
+  world.during412 = (it) => { const t = JSON.parse(it.fields.Task); t.touches.push({ id: "f".repeat(24), way: "website", at, wants: "other" }); it.fields.Task = JSON.stringify(t); };
+  r = await send({ form: "Call-back request", name: "Ann Example", phone: "07700 900461", message: "Second thought" });
+  world.during412 = null;
+  l = await leads();
+  check("two forms landing together: read again, both kept", r.status === 200 && l.find((x) => x.name === "Ann Example").touches.length === 4);
+  wipe();
+  world.duringCreate = (fields) => addItem({ ...fields });
+  r = await send({ form: "Call-back request", name: "Dee Sample", phone: "07700 900463" });
+  check("made by someone else at the same moment (409 on create): ok, one item", r.status === 200 && r.json?.ok === true && leadItems().length === 1);
+
+  // the key
+  wipe();
+  const form = { form: "Call-back request", name: "Eve Sample", phone: "07700 900464" };
+  check("internal leads: no key, wrong key, GET: 404", (await send(form, { key: null })).status === 404
+    && (await send(form, { key: "y".repeat(40) })).status === 404 && (await send(form, { method: "GET" })).status === 404);
+  delete env.LEAD_KEY;
+  check("internal leads without LEAD_KEY: 404", (await send(form)).status === 404);
+  env.LEAD_KEY = "short";
+  check("internal leads with a LEAD_KEY under 32 characters: 404", (await send(form, { key: "short" })).status === 404);
+  env.LEAD_KEY = LEAD_KEY;
+  check("internal leads: nothing to go on is 400", (await send({ form: "Call-back request" })).status === 400 && (await send("x")).status === 400);
+  check("internal leads: refusals make no item, LEAD_KEY never logged", leadItems().length === 0 && !logs.some((x) => x.includes(LEAD_KEY)));
+
+  // staff
+  check("GET /api/leads without a session: 401", (await call("/api/leads", { session: null })).status === 401);
+  r = await call("/api/leads", { method: "POST", body: { name: "Fay Sample", phone: "07700 900465", service: "Planning", word_of_mouth: true } });
+  const fay = r.json?.lead;
+  check("Add lead: 201 {lead}, in person, to reply to", r.status === 201 && fay.way === "in_person" && fay.source === "word of mouth"
+    && fay.group === "to_reply" && /^[0-9a-f]{24}$/.test(fay.id) && leadItems().length === 1);
+  check("Add lead without a phone: 400", (await call("/api/leads", { method: "POST", body: { name: "Gil Sample" } })).status === 400 && leadItems().length === 1);
+  check("Add lead from another site 403, not JSON 415, DELETE 405", (await call("/api/leads", { method: "POST", body: {}, origin: "https://evil.example" })).status === 403
+    && (await call("/api/leads", { method: "POST", raw: "x", type: "text/plain" })).status === 415
+    && (await call("/api/leads", { method: "DELETE" })).status === 405);
+  r = await press(fay.id, { action: "lost", reason: "price", by: "Mallory" });
+  check("lost records the session's name, not one in the body", r.status === 200 && r.json.lead.group === "lost"
+    && r.json.lead.state.lost.by === "Ann" && r.json.lead.state.lost.reason === "price" && !!r.json.lead.state.lost.at
+    && JSON.parse(leadItems()[0].fields.Notes).lost.by === "Ann" && (await leads())[0].group === "lost");
+  r = await press(fay.id, { action: "restore" });
+  check("restore clears it", r.status === 200 && r.json.lead.group === "to_reply" && JSON.stringify(r.json.lead.state) === "{}" && !leadItems()[0].fields.Notes);
+  check("unknown reason 400, unknown action 400", (await press(fay.id, { action: "lost", reason: "bored" })).status === 400
+    && (await press(fay.id, { action: "delete" })).status === 400);
+  check("unknown id 404, odd id 404", (await press("0".repeat(24), { action: "not_lead" })).status === 404
+    && (await press("x'y", { action: "not_lead" })).status === 404);
+  check("a press: GET 405, signed out 401", (await call(`/api/leads/${fay.id}`)).status === 405
+    && (await press(fay.id, { action: "not_lead" }, { session: null })).status === 401);
+
+  // two staff at once
+  world.fail412 = 1;
+  world.during412 = (it) => { it.fields.Notes = JSON.stringify({ not_lead: { by: "Bob", at } }); };
+  r = await press(fay.id, { action: "lost", reason: "price" });
+  check("someone else made it not a lead meanwhile: 409, theirs kept", r.status === 409 && r.json?.error === "Someone else just changed this lead."
+    && !!JSON.parse(leadItems()[0].fields.Notes).not_lead);
+  world.during412 = null;
+  check("not a lead is left off the page", (await leads()).length === 0);
+  await press(fay.id, { action: "restore" });
+  world.fail412 = 1;
+  world.calls.length = 0;
+  r = await press(fay.id, { action: "lost", reason: "no_reply" });
+  check("only something else changed: the press is applied", r.status === 200 && r.json.lead.state.lost.reason === "no_reply"
+    && world.calls.filter((c) => c.method === "PATCH").length === 2);
+  world.fail412 = 5;
+  r = await press(fay.id, { action: "restore" });
+  check("412 every time: 409 after 3 tries", r.status === 409 && world.fail412 === 2);
+  world.fail412 = 0;
+
+  await send({ form: "Call-back request", name: "Fay Sample", phone: "07700 900465", message: "Back again" });
+  check("a lost lead who gets in touch again is a new lead", leadItems().length === 2 && (await leads()).map((x) => x.group).sort().join() === "lost,to_reply");
+
+  const bad = addItem({ TaskId: `_lead|${"b".repeat(24)}`, BoardDate: "_leads", Title: "Hal Sample", Task: "not json" });
+  check("an unreadable lead is left out and logged", (await leads()).length === 2 && logs.some((x) => x.includes("b".repeat(24))));
+  world.items.delete(bad);
+  check("no lead's name, phone or email is in the logs", !logs.some((x) => /(Ann|Bob|Dee|Eve|Fay|Hal) (Example|Sample)|7700 ?900|@example\.test/i.test(x)));
+  // a mark is kept until it is restored: a press from a page loaded earlier cannot replace it
+  wipe();
+  const ivy = (await call("/api/leads", { method: "POST", body: { name: "Ivy Sample", phone: "07700 900466" } })).json.lead.id;
+  await press(ivy, { action: "not_lead" }, { session: ANN });
+  r = await press(ivy, { action: "lost", reason: "price" });
+  check("lost on a lead marked not a lead: 409, the first mark kept", r.status === 409 && r.json?.error === "Someone else just changed this lead."
+    && Object.keys(JSON.parse(leadItems()[0].fields.Notes)).join() === "not_lead");
+  check("not a lead twice: 409", (await press(ivy, { action: "not_lead" })).status === 409);
+  r = await press(ivy, { action: "restore" });
+  check("restore clears not a lead", r.status === 200 && r.json.lead.group === "to_reply");
+  await press(ivy, { action: "lost", reason: "price" });
+  r = await press(ivy, { action: "not_lead" });
+  check("not a lead on a lost lead: 409, the first mark kept", r.status === 409 && JSON.parse(leadItems()[0].fields.Notes).lost.reason === "price");
+  check("lost twice: 409", (await press(ivy, { action: "lost", reason: "no_reply" })).status === 409);
+  r = await press(ivy, { action: "restore" });
+  check("restore clears lost", r.status === 200 && !leadItems()[0].fields.Notes);
+
+  // a long history never stops a lead saving
+  wipe();
+  const words = (i) => `message ${i}\n${'"x\\'.repeat(400)}`;
+  let allOk = true;
+  for (let i = 0; i < 200; i++) {
+    r = await send({ form: "Call-back request", name: "Jo Sample", phone: "07700 900467", message: words(i) });
+    allOk &&= r.status === 200;
+  }
+  const big = leadItems()[0].fields.Task, jo = JSON.parse(big);
+  check("200 long contacts from one person: all saved, the record under 60,000 characters", allOk && leadItems().length === 1 && big.length < 60000);
+  check("every contact's id, way and time kept; the first and the newest keep their words", jo.touches.length === 200
+    && new Set(jo.touches.map((t) => t.id)).size === 200 && jo.touches.every((t) => t.way === "website" && t.at)
+    && jo.touches[0].wants.startsWith("message 0") && jo.touches[199].wants.startsWith("message 199") && jo.touches[1].wants === "");
+  await send({ form: "Call-back request", name: "Jo Sample", phone: "07700 900467", message: words(1) });
+  check("a contact whose words were blanked is still seen", JSON.parse(leadItems()[0].fields.Task).touches.length === 200);
+  const many = { ...a, touches: Array.from({ length: 900 }, (_, i) => ({ id: `t${i}`, way: "website", at, wants: "" })) };
+  const cut = mergeLead(many, { ...a, wants: "new", touches: [{ id: "new", way: "website", at, wants: "new" }] });
+  check("still too big: the oldest after the first are dropped", JSON.stringify(cut).length < 60000 && cut.touches[0].id === "t0"
+    && cut.touches[1].id !== "t1" && cut.touches.at(-1).id === "new");
+
+  const ctl = await fromForm({ form: "Call-back request", name: "Kit\u0000 \u0007Sample\u009f", phone: "07700\t900468", service: "Plan\u001bning",
+    message: "one\r\ntwo\u0001\nthree\tfour" }, at);
+  check("control characters are stripped, newlines kept", ctl.name === "Kit Sample" && ctl.phone === "07700 900468" && ctl.service === "Planning"
+    && ctl.wants === "one\ntwo\nthree four" && ctl.touches[0].wants === ctl.wants);
+  check("Add lead strips them too", fromStaff({ name: "Kit\u0000 Sample", phone: "07700 900468\u0000" }, at).name === "Kit Sample");
+
+  // a shared office number: who actually wrote is kept on the contact
+  wipe();
+  await send({ form: "Call-back request", name: "Lee Sample", email: "lee@example.test", phone: "01632 960555", message: "first" });
+  await send({ form: "Call-back request", name: "Max Sample", email: "max@example.test", phone: "+44 1632 960555", message: "second" });
+  await send({ form: "Call-back request", name: "lee sample", phone: "01632 960555", message: "third" });
+  l = await leads();
+  const [t1, t2, t3] = l[0].touches;
+  check("shared number: one lead, the other person's name and email on their contact", l.length === 1 && l[0].name === "Lee Sample"
+    && l[0].email === "lee@example.test" && t2.name === "Max Sample" && t2.email === "max@example.test" && !("phone" in t2));
+  check("nothing is repeated where it matches the lead's", [t1, t3].every((t) => !("name" in t) && !("email" in t) && !("phone" in t)));
+
+  check("+44 (0) numbers", normPhone("+44 (0)7700 900461") === "07700900461" && normPhone("0044 (0) 7700 900461") === "07700900461"
+    && normPhone("0044 7700 900461") === "07700900461" && normPhone("+44 (0)1632 960555") === "01632960555" && normPhone("+44 0") === "");
+
+  r = await call("/api/leads", { method: "POST", body: { name: "Nan Sample", phone: "12345" } });
+  check("Add lead with an unusable phone says so", r.status === 400 && r.json?.error === "That phone number does not look right.");
+  r = await call("/api/leads", { method: "POST", body: { name: "Nan Sample", phone: "  " } });
+  check("Add lead with no phone asks for one", r.status === 400 && r.json?.error === "Add their name and phone number.");
+
+  // one odd item does not stop the page, or the next contact
+  wipe();
+  addItem({ TaskId: `_lead|${"c".repeat(24)}`, BoardDate: "_leads", Title: "odd", Notes: JSON.stringify({ lost: true }),
+    Task: JSON.stringify({ name: { toString: 1 }, email: 5, phone: null, wants: ["x"], at: 7, needs_reply: "no", check: "yes", auto: "x",
+      touches: [null, "x", { id: 4, wants: {} }] }) });
+  addItem({ TaskId: `_lead|${"d".repeat(24)}`, BoardDate: "_leads", Title: "odd", Task: JSON.stringify({ touches: "none" }) });
+  r = await send({ form: "Call-back request", name: "Ora Sample", phone: "07700 900469" });
+  const odd = await call("/api/leads");
+  const strings = (o, keys) => keys.every((k) => typeof o[k] === "string");
+  check("odd items: the page still loads and every field has its type", r.status === 200 && odd.status === 200 && odd.json.leads.length === 3
+    && odd.json.leads.every((x) => strings(x, ["name", "email", "phone", "postcode", "wants", "service", "way", "source", "at", "id", "group"])
+      && ["needs_reply", "check", "dry"].every((k) => typeof x[k] === "boolean") && strings(x.auto, ["status", "at"])
+      && Array.isArray(x.touches) && x.touches.every((t) => strings(t, ["id", "way", "at", "wants"]))));
+  const oddLost = odd.json.leads.find((x) => x.id === "c".repeat(24));
+  check("odd mark: still lost, its fields text", oddLost.group === "lost" && strings(oddLost.state.lost, ["by", "at", "reason"]));
+  r = await send({ form: "Call-back request", name: "Pip Sample", email: "5", postcode: "BB7 1AA" });
+  check("odd items do not stop a contact that matches one", r.status === 200);
+  wipe();
+  delete env.LEAD_KEY;
+}
 
 const saveKey = env.SESSION_KEY; env.SESSION_KEY = "too-short";
 check("SESSION_KEY missing or short: every request refused", (await call("/", { w: await load() })).status === 500);
