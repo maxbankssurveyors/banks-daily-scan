@@ -15,6 +15,7 @@ import calls as CA
 import calls_match as CM
 import mail_layer as ML
 from register.services import SERVICES
+from shared import board_list as BL
 from register.tasks import PEOPLE_NOISE
 
 PROMPT_FILE = CM.HERE / "config" / "enquiry_prompt.md"
@@ -30,6 +31,8 @@ TEXT_SENT = 4000   # characters of a message sent to Claude
 OFFICE_PHONES = ("01772610777", "01200422007")
 LEAD, LEADS = "_lead|", "_leads"   # a lead's TaskId prefix and BoardDate on the "Job board" List
 OPEN = ("to_reply", "replied")     # the groups a new contact can join
+WRITTEN = ("website", "email", "portal", "social")   # ways in where the contact itself needs an answer
+TRIES = 3   # goes at saving a lead that someone else is saving at the same moment
 BLANKS = ("name", "email", "phone", "postcode", "wants", "service", "way", "source")   # filled by a later contact
 MAX_RECORD = 60000   # the Task column holds up to 63,999 characters
 
@@ -43,12 +46,29 @@ def _when(m):
     return m.get("sent") or m.get("received") or ""
 
 
+def _last_sunday(year, month):
+    """01:00 UTC on the last Sunday of March or October, when the UK changes its clocks."""
+    end = dt.datetime(year, month, 31, 1, tzinfo=dt.timezone.utc)
+    return end - dt.timedelta(days=(end.weekday() + 1) % 7)
+
+
+def _sent(mid, m):
+    """When a message was sent, in UTC. calls.py marks a call's time Z, but it is UK time: an hour ahead in summer.
+    Worked out by rule, as not every PC has time zone data."""
+    when = _when(m)
+    at = _time(when) if mid.startswith(CA.CALL_PREFIX) else None
+    if not at: return when
+    earlier = at - dt.timedelta(hours=1)
+    if _last_sunday(at.year, 3) <= earlier < _last_sunday(at.year, 10): at = earlier
+    return at.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _candidate(mid, m, key, **extra):
     lead_id = hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
     subject, text = m.get("subject") or "", m.get("body") or ""
     said = hashlib.sha256(f"{subject}\n{text[:TEXT_SENT]}".encode("utf-8")).hexdigest()[:16]
     # cache_key changes when the text does (a call read before its summary was written is asked about again)
-    return dict(id=mid, lead_id=lead_id, cache_key=f"{lead_id}:{said}", at=_when(m), date=_when(m)[:10],
+    return dict(id=mid, lead_id=lead_id, cache_key=f"{lead_id}:{said}", at=_sent(mid, m), date=_sent(mid, m)[:10],
                 subject=subject, text=text) | extra
 
 
@@ -225,8 +245,8 @@ def _text(v):
 def _norm_phone(value):
     """calls.norm_phone, but also reading '+44 (0)7700 900461'."""
     d = re.sub(r"[^0-9]", "", _text(value))
-    if d.startswith("0044"): d = d[2:]
     if d.startswith("44") and len(d) in (12, 13): d = "0" + d[2:].removeprefix("0")
+    if d.startswith("0044"): d = "0" + d[4:].removeprefix("0")
     return d if d.startswith("0") and len(d) in (10, 11) else ""
 
 
@@ -268,17 +288,19 @@ def _fit(lead):
 
 def merge_lead(old, fresh):
     """A new contact from someone already on the board: blanks filled, nothing overwritten, the contact added, with
-    its own name, email and phone where they are not the lead's. A website form or email that needs a reply puts
-    them back under To reply."""
+    its own name, email and phone where they are not the lead's. A contact that still needs an answer puts them back
+    under To reply: anything written, or a call where something is owed."""
     out = dict(old)
     for k in BLANKS:
-        if not out.get(k): out[k] = fresh.get(k) or ""
+        if not _text(out.get(k)): out[k] = fresh.get(k) or ""     # an odd value (not text) counts as blank
     own = {k: fresh[k] for k, read in (("name", _low), ("email", _low), ("phone", _norm_phone))
            if fresh.get(k) and read(fresh[k]) != read(out[k])}
     touches = _touches(old)
     seen = {t.get("id") for t in touches}
     out["touches"] = touches + [t | own for t in fresh["touches"] if t.get("id") not in seen]
-    if fresh.get("needs_reply") and fresh.get("way") in ("website", "email") and (old.get("auto") or {}).get("status") != "to_reply":
+    way = fresh.get("way")
+    owed = way in WRITTEN or (way == "phone" and (fresh.get("auto") or {}).get("status") == "to_reply")
+    if fresh.get("needs_reply") and owed and (old.get("auto") or {}).get("status") != "to_reply":
         out["auto"] = dict(status="to_reply", at="")
     return _fit(out)
 
@@ -311,8 +333,9 @@ def replied_at(lead, store, own):
             hit = any(a.startswith(CA.TEL) and _norm_phone(a[len(CA.TEL):]) in phones for a in to)
         else:
             hit = any(a.lower() in emails for a in to + list(m.get("cc") or []))
-        at = _time(_when(m)) if hit else None
-        if at and at > since: found.append((at, _when(m)))
+        when = _sent(mid, m) if hit else ""
+        at = _time(when)
+        if at and at > since: found.append((at, when))
     return min(found)[1] if found else ""
 
 
@@ -322,14 +345,17 @@ def _object(value):
     return got if isinstance(got, dict) else None
 
 
+def _read_lead(fields):
+    """One lead item -> (record, what staff pressed), or None when the record cannot be read."""
+    record = _object(fields.get("Task"))
+    return None if record is None else (record, _object(fields.get("Notes")) or {})
+
+
 def _board_leads(existing):
     """The List as read -> {TaskId: (record, what staff pressed)}. An item whose record cannot be read is left
     out, so nothing writes to it."""
-    out = {}
-    for tid, f in existing.items():
-        record = _object(f.get("Task")) if tid.startswith(LEAD) else None
-        if record is not None: out[tid] = record, _object(f.get("Notes")) or {}
-    return out
+    read = {tid: _read_lead(f) for tid, f in existing.items() if tid.startswith(LEAD)}
+    return {tid: lead for tid, lead in read.items() if lead}
 
 
 def _is_dry(record):
@@ -384,11 +410,13 @@ def _go_live(existing, tid):
     if not _is_dry(record) or marks.get("lost") or marks.get("not_lead"): return None   # the checker said no
     real = {k: v for k, v in leads.items() if not _is_dry(v[0])}
     held = set().union(*(_ids(old) for old, _ in real.values()))
-    if _ids(record) and _ids(record) <= held: return None   # moved over on an earlier run
+    if _ids(record) & held:   # moved over on an earlier run: only what has arrived since still counts
+        new = [t for t in _touches(record) if t.get("id") not in held]
+        if not new: return None
+        record = record | {"touches": new, "way": new[0].get("way"), "at": new[0].get("at"), "wants": new[0].get("wants")}
     for old_tid, (old, old_marks) in real.items():
         if _group(old, old_marks) in OPEN and same_lead(old, record):
             return old_tid, _join(old, record), "merged"
-    if _ids(record) & held: return None
     last = _last_contact(record)
     for old, old_marks in real.values():
         mark = old_marks.get("lost") or old_marks.get("not_lead")
@@ -401,7 +429,7 @@ def _go_live(existing, tid):
 def _answered(existing, tid, store, own, dry):
     """(TaskId, record, "replied") when a lead under To reply has had our answer, else None. Once live, a lead
     still dry is left as it is."""
-    record, marks = _board_leads(existing).get(tid) or ({}, {})
+    record, marks = _read_lead(existing.get(tid) or {}) or ({}, {})
     if not record or (_is_dry(record) and not dry) or _group(record, marks) != "to_reply": return None
     when = replied_at(record, store, own)
     return (tid, record | {"auto": dict(status="replied", at=when)}, "replied") if when else None
@@ -420,18 +448,25 @@ def publish(lst, leads, store, own, mode, log=print):
     failed = Counter()
 
     def save(existing, plan):
-        """plan(List as read) -> what to write, or None. When there is something, the List is read again first, so
-        a form that has just arrived is not overwritten. -> the List as last read. One lead failing is counted and
-        the rest carry on."""
+        """plan(List as read) -> what to write, or None. When there is something, the List is read again first and
+        the write is refused if the item has changed since, so a form that has just arrived is not overwritten: then
+        read, plan and write again. -> the List as last read. One lead failing is counted and the rest carry on."""
         try:
             if not plan(existing): return existing
-            existing = lst.read()
-            got = plan(existing)
-            if got:
+            for go in range(1, TRIES + 1):
+                existing = lst.read()
+                got = plan(existing)
+                if not got: break
                 tid, record, what = got
                 task = json.dumps(record | {"dry": _is_dry(record)}, ensure_ascii=False, separators=(",", ":"))
-                lst.write(existing, tid, {"Title": str(record.get("name") or "")[:120], "BoardDate": LEADS, "Task": task})
+                try:
+                    lst.write(existing, tid, {"Title": str(record.get("name") or "")[:120], "BoardDate": LEADS, "Task": task},
+                              etag=existing.get(tid, {}).get("etag"))
+                except BL.Changed:
+                    if go == TRIES: raise
+                    continue
                 if what: counts[what] += 1
+                break
         except Exception as e:   # the error's text could quote a lead, so only its kind is logged
             failed[type(e).__name__] += 1
         return existing
@@ -443,7 +478,7 @@ def publish(lst, leads, store, own, mode, log=print):
             existing = save(existing, lambda now: _go_live(now, tid))
     for fresh in sorted(leads, key=lambda l: (str(l.get("at") or ""), str(l.get("id") or ""))):
         existing = save(existing, lambda now: _add(now, fresh, dry))
-    for tid in list(existing):
+    for tid in [t for t in existing if t.startswith(LEAD)]:
         existing = save(existing, lambda now: _answered(now, tid, store, own, dry))
     if failed:
         log(f"  Leads: {sum(failed.values())} not saved, tried again next run ("

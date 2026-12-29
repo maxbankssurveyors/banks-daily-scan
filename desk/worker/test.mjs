@@ -1651,6 +1651,13 @@ delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
     { ...a, service: "Valuation", phone: "07700 900462", touches: [{ id: "x", way: "website", at, wants: "" }] });
   check("merging fills blanks, never overwrites, adds the touch, back to reply", m.service === "Planning" && m.phone === "07700 900462"
     && m.touches.length === 2 && m.auto.status === "to_reply");
+  const done = { ...a, auto: { status: "replied", at } };
+  const next = (way, status, more) => mergeLead(done, { ...a, way, auto: { status, at: "" }, ...more,
+    touches: [{ id: "n", way, at, wants: "" }] }).auto.status;
+  check("a later contact that needs an answer goes back to To reply, whatever way it came", ["website", "email", "portal", "social", "phone"]
+    .every((way) => next(way, "to_reply") === "to_reply"));
+  check("a call with nothing owed, a property alert and Add lead do not", next("phone", "replied") === "replied"
+    && next("website", "to_reply", { needs_reply: false }) === "replied" && next("in_person", "to_reply") === "replied");
   check("group: lost, not a lead, alert, else the status", leadGroup(a, { lost: {} }) === "lost" && leadGroup(a, { not_lead: {} }) === "hidden"
     && leadGroup({ ...a, needs_reply: false }, {}) === "alerts" && leadGroup({ ...a, auto: { status: "replied" } }, {}) === "replied"
     && leadGroup(a, {}) === "to_reply");

@@ -90,6 +90,10 @@ def _wait_for(r, attempt):
     except (TypeError, ValueError): return float(min(2 ** attempt, 60))
 
 
+class Changed(Exception):
+    """Someone else saved the item since it was read (see JobBoardList.write's etag)."""
+
+
 class JobBoardList:
     """The "Job board" List through Microsoft Graph. token_fn returns an app token (the daily run's sign-in)."""
 
@@ -100,10 +104,10 @@ class JobBoardList:
             session = requests.Session()
         self.http, self.sleep, self.last_read = session, sleep, None
 
-    def _send(self, method, url, **kw):
+    def _send(self, method, url, extra=None, **kw):
         """One Graph request, asked again (up to TRIES in all) when Graph is busy or a gateway timed out."""
         for attempt in range(1, TRIES + 1):
-            r = getattr(self.http, method)(url, headers=self._h(), timeout=60, **kw)
+            r = getattr(self.http, method)(url, headers=self._h(extra), timeout=60, **kw)
             if r.status_code not in RETRY or attempt == TRIES: return r
             self.sleep(_wait_for(r, attempt))
         return r
@@ -157,9 +161,10 @@ class JobBoardList:
         for ref in out: out[ref].sort(key=lambda n: str(n.get("at") or ""))
         return out
 
-    def write(self, existing, task_id, fields):
+    def write(self, existing, task_id, fields, etag=None):
         """Create the item, or update the fields given (others, such as claims, are left as they are).
-        `existing` is kept up to date, so a second write for the same task id updates instead of creating."""
+        `existing` is kept up to date, so a second write for the same task id updates instead of creating.
+        `etag`: update only if the item is still that version, else raise Changed."""
         if task_id not in existing:
             r = self._send("post", self._items(), json={"fields": {"TaskId": task_id, **fields}})
             if r.status_code == 409:      # already there (a retried create that had gone through): find it and update
@@ -171,7 +176,9 @@ class JobBoardList:
                 body = r.json()
                 existing[task_id] = {**fields, "TaskId": task_id, "item": str(body.get("id", "")), "etag": body.get("eTag", "")}
                 return body
-        r = self._send("patch", f"{self._items()}/{existing[task_id]['item']}/fields", json=fields)
+        r = self._send("patch", f"{self._items()}/{existing[task_id]['item']}/fields", json=fields,
+                       extra={"If-Match": etag} if etag else None)
+        if etag and r.status_code == 412: raise Changed()
         r.raise_for_status()
         existing[task_id].update(fields)
         return r.json()

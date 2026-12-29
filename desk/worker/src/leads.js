@@ -6,6 +6,7 @@ export const LOST_REASONS = ["price", "no_reply", "elsewhere", "not_for_us"];
 const MAX = { name: 120, email: 200, phone: 40, postcode: 12, wants: 1000, service: 120, form: 120 };
 const BLANKS = ["name", "email", "phone", "postcode", "wants", "service", "way", "source"];   // filled by a later contact
 
+const WRITTEN = ["website", "email", "portal", "social"];   // ways in where the contact itself needs an answer
 const MAX_RECORD = 60000;      // the Task column holds up to 63,999 characters
 const text = (v) => (typeof v === "string" || typeof v === "number" ? String(v) : "");
 
@@ -81,7 +82,8 @@ function fit(lead) {
 
 // A new contact from someone already on the page: blanks filled, nothing overwritten, the contact added, with its
 // own name, email and phone where they are not the lead's (a household or office number).
-// A website form or email that needs a reply puts them back under To reply.
+// A contact that still needs an answer puts them back under To reply: anything written (a website form, email,
+// property website or social media), or a call where something is owed.
 export function mergeLead(old, fresh) {
   const out = { ...old };
   for (const k of BLANKS) if (!text(out[k])) out[k] = fresh[k] || "";     // an odd value (not text) counts as blank
@@ -91,7 +93,8 @@ export function mergeLead(old, fresh) {
   }
   const touches = (Array.isArray(old.touches) ? old.touches : []).filter((t) => t && typeof t === "object");
   out.touches = [...touches, ...fresh.touches.filter((t) => !touches.some((o) => o.id === t.id)).map((t) => ({ ...t, ...own }))];
-  if (fresh.needs_reply && (fresh.way === "website" || fresh.way === "email") && old.auto?.status !== "to_reply") {
+  const owed = WRITTEN.includes(fresh.way) || (fresh.way === "phone" && fresh.auto?.status === "to_reply");
+  if (fresh.needs_reply && owed && old.auto?.status !== "to_reply") {
     out.auto = { status: "to_reply", at: "" };
   }
   return fit(out);

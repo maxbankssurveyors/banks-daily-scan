@@ -208,7 +208,7 @@ after = found(store_of(call("n", tel, "Caller wants a valuation.")))[0]
 check(before["lead_id"] == after["lead_id"] and before["cache_key"] != after["cache_key"], "new text is asked about again")
 
 # ---------------------------------------------------------------- the Job board: publish and replies
-import shutil, subprocess
+import collections, shutil, subprocess
 from shared import board_list as BL, agents as AG
 from register import board_timeline as BT
 
@@ -220,13 +220,22 @@ class Resp:
 
 class FakeList:
     """Just enough of Graph's list items API. before_read: {read number: what someone else does just before it}."""
-    def __init__(self): self.items, self.next, self.calls, self.written, self.before_read, self.reads, self.refuse = {}, 1, 0, [], {}, 0, ""
+    def __init__(self):
+        self.items, self.next, self.calls, self.written, self.before_read, self.reads, self.refuse = {}, 1, 0, [], {}, 0, ""
+        self.versions, self.matched, self.before_patch = collections.defaultdict(int), [], []
     def add(self, **fields):
         self.items[str(self.next)] = fields; self.next += 1
+    def tag(self, i): return f'"{i},{self.versions[i]}"'
+    def change(self, lead_id, edit=None, notes=None):
+        """Someone else saves the lead: the website (edit the record) or staff (notes)."""
+        i, f = next((i, f) for i, f in self.items.items() if f["TaskId"] == "_lead|" + lead_id)
+        if edit: f["Task"] = json.dumps(edit(json.loads(f["Task"])))
+        if notes: f["Notes"] = json.dumps(notes)
+        self.versions[i] += 1
     def get(self, url, headers=None, params=None, timeout=None):
         self.calls += 1; self.reads += 1
         if self.reads in self.before_read: self.before_read.pop(self.reads)()
-        return Resp({"value": [{"id": i, "fields": dict(f)} for i, f in self.items.items()]})
+        return Resp({"value": [{"id": i, "eTag": self.tag(i), "fields": dict(f)} for i, f in self.items.items()]})
     def post(self, url, headers=None, json=None, timeout=None):
         self.calls += 1
         if self.refuse and self.refuse in json["fields"]["TaskId"]: return Resp({}, 400)
@@ -235,8 +244,11 @@ class FakeList:
     def patch(self, url, headers=None, json=None, timeout=None):
         self.calls += 1
         i = url.split("/items/")[1].split("/")[0]
+        self.matched.append((headers or {}).get("If-Match"))
+        if self.before_patch: self.before_patch.pop(0)()
+        if self.matched[-1] not in (None, self.tag(i)): return Resp({}, 412)
         if self.refuse and self.refuse in self.items[i]["TaskId"]: return Resp({}, 400)
-        self.written.append(json); self.items[i].update(json)
+        self.written.append(json); self.items[i].update(json); self.versions[i] += 1
         return Resp(json)
     def lead(self, lead_id):
         return next((json.loads(f["Task"]) for f in self.items.values() if f["TaskId"] == "_lead|" + lead_id), None)
@@ -358,6 +370,33 @@ old_call = lead(40, way="phone", phone="07700900471", day="2026-12-23", status="
 publish(lst, [old_call])
 check(fake.lead(hexid(39))["auto"]["status"] == "to_reply", "a call older than their latest contact does not")
 
+# 15b a later contact that needs an answer puts a Replied lead back to To reply
+for way, status, back_ in (("website", "to_reply", True), ("email", "to_reply", True), ("portal", "to_reply", True), ("social", "to_reply", True),
+                           ("phone", "to_reply", True), ("phone", "replied", False), ("in_person", "to_reply", False)):
+    got = E.merge_lead(lead(1, status="replied"), lead(2, way=way, status=status, day="2026-12-27"))
+    check((got["auto"]["status"] == "to_reply") is back_, f"{way}, {status}: {'back to To reply' if back_ else 'stays Replied'}")
+check(E.merge_lead(lead(1, status="replied"), lead(2, needs_reply=False))["auto"]["status"] == "replied", "a property alert does not")
+fake, lst = board()
+put(fake, lead(46, way="website", phone="07700 900461", status="replied"))
+voicemail = lead(47, way="phone", phone="07700900461", day="2026-12-27")
+check(publish(lst, [voicemail]) == counts(merged=1) and fake.lead(hexid(46))["auto"]["status"] == "to_reply", "a call we owe is back under To reply")
+
+# 15c call times are UK time, though calls.py marks them Z
+def at_utc(day, time):
+    c_ = call("t", "tel:07700900461", "Please ring", day=day) | dict(sent=f"{day}T{time}:00Z", received=f"{day}T{time}:00Z")
+    return E.candidates(store_of(c_), {}, {}, ROLES, CLIENTS, OWN, dt.date.fromisoformat(day))[0]["at"]
+for day, local, utc in (("2026-07-15", "10:30", "09:30"), ("2026-12-15", "10:30", "10:30"),
+                        ("2026-03-29", "00:59", "00:59"), ("2026-03-29", "02:00", "01:00"), ("2026-03-28", "12:00", "12:00"), ("2026-03-30", "12:00", "11:00"),
+                        ("2026-10-25", "00:30", "23:30"), ("2026-10-25", "01:59", "00:59"), ("2026-10-25", "02:00", "02:00"), ("2026-10-24", "12:00", "11:00"),
+                        ("2027-03-28", "02:00", "01:00"), ("2027-10-31", "02:00", "02:00")):
+    got = at_utc(day, local)
+    check(got[11:16] == utc and got.endswith("Z"), f"a call at {local} on {day} is {utc} UTC")
+check(at_utc("2026-10-25", "00:30").startswith("2026-10-24"), "and on the day before, just after midnight")
+july = call("j", "luke@" + OWN, "", to=["tel:07700900461"]) | dict(sent="2026-07-15T10:30:00Z", received="2026-07-15T10:30:00Z")
+asked_ = lead(48, way="website", phone="07700900461", day="2026-07-15", time="09:45:00")
+check(replied(july, l=asked_) == "", "a July call at 10:30 is before a form at 09:45Z: not replied")
+check(replied(july, l=lead(49, phone="07700900461", day="2026-07-15", time="09:15:00")) == "2026-07-15T09:30:00Z", "and after one at 09:15Z")
+
 # 16 modes
 for mode in ("off", "nonsense"):
     fake, lst = board()
@@ -440,6 +479,29 @@ n = len(fake.written)
 check(publish(lst, []) == counts() and len(fake.written) == n, "and again writes nothing")
 check(all(json.loads(w["Task"])["dry"] in (True, False) and type(json.loads(w["Task"])["dry"]) is bool for w in fake.written), "dry is written as true or false")
 
+# 16c a dry lead partly held by a real one does not hide a newer contact
+def part_held(notes=None):
+    fake, lst = board()
+    put(fake, lead(140, way="website", email="ann@example.test"), notes)
+    d = lead(141, email="ann@example.test", dry=True)
+    d["touches"].append(dict(id=hexid(142), way="email", at="2026-12-26T09:00:00Z", wants="new words"))
+    put(fake, d)
+    fake.change(hexid(140), lambda r: r | {"touches": r["touches"] + d["touches"][:1]})   # the first was moved over earlier
+    return fake, lst
+
+fake, lst = part_held()
+check(publish(lst, []) == counts(merged=1) and [t["id"] for t in fake.lead(hexid(140))["touches"]] == [hexid(140), hexid(141), hexid(142)],
+      "partly held: the contact not yet held is added to the open lead")
+n = len(fake.written)
+check(publish(lst, []) == counts() and len(fake.written) == n, "once only, then")
+fake, lst = part_held(lost("2026-12-22T00:00:00Z"))
+publish(lst, [])
+d = fake.lead(hexid(141))
+check(d["dry"] is False and [t["id"] for t in d["touches"]] == [hexid(142)] and (d["at"], d["wants"]) == ("2026-12-26T09:00:00Z", "new words"),
+      "partly held by a lead since lost: the newer contact becomes a real lead, with only what is not held")
+fake, lst = part_held(lost("2026-12-27T00:00:00Z"))
+check(publish(lst, []) == counts() and fake.lead(hexid(141))["dry"] is True, "marked lost after the newer contact: stays dry")
+
 # 17 what is written, and what is left alone
 check(all(set(w) <= {"TaskId", "Title", "BoardDate", "Task"} for w in fake.written), "only Task, Title and BoardDate are written")
 fake, lst = board()
@@ -461,6 +523,48 @@ fake, lst = board()
 fake.before_read[2] = lambda: put(fake, lead(70, way="website", email="ann@example.test"))
 check(publish(lst, [lead(71, email="ann@example.test", day="2026-12-21")]) == counts(merged=1) and list(fake.leads()) == [hexid(70)],
       "the leads are read again just before writing")
+
+# 18b a form arrives between the read and the write
+def website_adds(fake, lead_id, contact):
+    form_ = dict(id=contact, way="website", at="2026-12-22T09:00:00.500Z", wants="")
+    return lambda: fake.change(lead_id, lambda r: r | {"touches": r["touches"] + [form_], "auto": {"status": "to_reply", "at": ""}})
+
+fake, lst = board()
+put(fake, lead(72, way="website", email="ann@example.test"))
+fake.before_patch = [website_adds(fake, hexid(72), hexid(73))]
+check(publish(lst, [lead(74, email="ann@example.test", day="2026-12-21")]) == counts(merged=1), "a form just before the write: saved at the second go")
+check([t["id"] for t in fake.lead(hexid(72))["touches"]] == [hexid(72), hexid(73), hexid(74)], "the form is kept and the morning's contact is added")
+check(len(fake.matched) == 2 and all(fake.matched), "each update says which version it read")
+
+fake, lst = board()
+put(fake, lead(72, way="website", email="ann@example.test"))
+fake.before_patch = [lambda: fake.change(hexid(72), notes={"lost": {"by": "Luke", "at": "2026-12-20T12:00:00Z", "reason": "price"}})]
+check(publish(lst, [lead(74, email="ann@example.test", day="2026-12-21")]) == counts(new=1) and len(fake.lead(hexid(72))["touches"]) == 1,
+      "marked Lost just before the write: planned again, as a new lead")
+
+fake, lst = board()
+put(fake, lead(72, way="website", email="ann@example.test"))
+fake.before_patch = [website_adds(fake, hexid(72), hexid(75 + i)) for i in range(3)]
+said.clear()
+check(publish(lst, [lead(74, email="ann@example.test", day="2026-12-21"), lead(79, email="cy@example.test", day="2026-12-22")]) == counts(new=1)
+      and len(fake.matched) == 3 and len(fake.lead(hexid(72))["touches"]) == 4 and "Changed x1" in " ".join(said),
+      "changed three times running: counted as not saved, the rest carry on")
+
+fake, lst = board()
+lst.write({}, "x", {"Title": "a"}); lst.write(lst.read(), "x", {"Title": "b"})
+check(fake.matched == [None], "other writers send no If-Match")
+
+# 18c the replies loop
+fake, lst = board()
+for i in range(5): put(fake, lead(85 + i, email=f"p{i}@example.test"))
+for i in range(20): fake.add(TaskId=f"C1-{i}|respond|court", BoardDate="2026-12-29", Title="t", Task="{}", Notes="[]")
+parsed, asked_about, real_object, real_answered = [], [], E._object, E._answered
+E._object = lambda v: parsed.append(v) or real_object(v)
+E._answered = lambda existing, tid, *a: asked_about.append(tid) or real_answered(existing, tid, *a)
+publish(lst, [], mode="dry-run")
+E._object, E._answered = real_object, real_answered
+check(len(asked_about) == 5 and all(t.startswith("_lead|") for t in asked_about), "the replies loop looks only at lead items")
+check(len(parsed) == 10, f"each lead is parsed once, Task and Notes (parsed {len(parsed)})")
 
 # 19 no Timeline row and no job note
 fake, lst = board()
@@ -498,8 +602,12 @@ pairs = [
     (rec(100, touches=touches(100, 30, "\u00e9\U0001F600\"\n" * 600)), rec(2, way="website", wants="x" * 1000)),
     (rec(200, touches=touches(200, 700, "x")), rec(2)),
     (rec(1, touches=touches(1, 1, "y" * 61000)), rec(2)),
+    *[(rec(1, status="replied"), rec(2, way=w, status=st)) for w in ("website", "email", "portal", "social", "phone", "in_person") for st in ("to_reply", "replied")],
+    (rec(1, status="replied"), rec(2, way="portal", needs_reply=False)),
+    (rec(1, name=5, postcode=None, wants=["x"], phone=0), rec(2, name="Ann", postcode="PR3 1AB", wants="w", phone="07700900461")),
 ]
-phones = ["07700 900461", "+44 7700 900461", "+44 (0)7700 900461", "0044 (0)7700 900461", "(01632) 960555", "440", "12345", "", None, 7700900461]
+phones = ["07700 900461", "+44 7700 900461", "+44 (0)7700 900461", "0044 (0)7700 900461", "(01632) 960555", "440", "12345", "", None, 7700900461,
+          "0044 123456789", "0044 07700900461", "44 (0) 1632 960555", "0044 44 7700 900461"]
 if not shutil.which("node"):
     print("SKIP the comparison with desk/worker/src/leads.js: node is not installed")
 else:
