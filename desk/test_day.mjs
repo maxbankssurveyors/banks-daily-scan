@@ -1,7 +1,7 @@
 // The page's day planning against the same cases as the morning run (tests/plan_cases.json), and the lanes.
 // Run from the repo folder: node desk/test_day.mjs
 import { readFileSync } from "node:fs";
-import { fill, laneOf, withState, archived, whose, dayFor, jobItem, lookAgain } from "./public/day.js";
+import { fill, laneOf, withState, archived, inArchive, finishedOn, whose, dayFor, jobItem, lookAgain } from "./public/day.js";
 import { phaseOf } from "./public/phase.js";
 import { changeJob } from "./public/job-state.js";
 let ok = true;
@@ -44,6 +44,13 @@ check("Still right does not freeze the stage", withState({ Stage: "Waiting" }, s
 check("time is for the step it was set on", jobItem(row({ Plan: { task: "x", hours: 0.25 } }, change({}, { action: "hours", value: 2, task: "x" })), today).hours === 2 && jobItem(row({ Plan: { task: "y", hours: 0.25 } }, change({}, { action: "hours", value: 2, task: "x" })), today).hours === 0.25);
 check("a chase dated ahead is Waiting, and not red", lane({ Court: "us", Hold: "2027-01-11", Deadline: "2026-12-24", "Deadline kind": "promise" }) === "waiting" && phaseOf(row({ Hold: "2027-01-11", Deadline: "2026-12-24", "Deadline kind": "promise" }), today) === "doing");
 check("Completed: said to be paid, but Xero shows money owed: not archived", !archived(row({ "Owed £": 90 }, close("yes", true))) && archived(row({}, close("yes", true))) && archived(row({}, close("none", false))));
+const fin = (s, x, st) => inArchive(row({ "Job status": s, ...x }, st));
+check("Archive: jobs the master shows finished are listed without anyone pressing Completed", fin("Complete") && fin("Payment not confirmed"));
+check("Archive: live, quiet, unbilled and unpaid jobs are not listed", !fin("Active") && !fin("Quiet (3-12 months)") && !fin("Dormant (no activity 12 months+)") && !fin("To invoice") && !fin("Awaiting payment") && !fin("") && !fin("Payment not confirmed", { "Owed £": 90 }));
+check("Archive: listing a job does not call it paid: it stays with the money", !archived(row({ "Job status": "Payment not confirmed" })) && lane({ "Job status": "Payment not confirmed" }) === "money");
+check("Archive: the person's answer wins over the master: said unpaid leaves it, said paid keeps it", !fin("Payment not confirmed", {}, close("yes", false)) && fin("Payment not confirmed", {}, close("yes", true)));
+check("Archive: dated by Completed, else the last thing that happened; a date in words is left out", finishedOn(row({}, close("yes", true))) === today && finishedOn(row({ Updated: "2025-04-02", "Last activity": "2025-01-01" })) === "2025-04-02"
+  && finishedOn(row({ "Last activity": "2024-07-22" })) === "2024-07-22" && finishedOn(row({ "Last activity": "early 2025" })) === "");
 check("Completed but not invoiced: still to invoice", lane({}, close("no", false)) === "money");
 check("colours: unpaid never hides a near deadline or live work", phaseOf(row({ "Owed £": 90, Deadline: "2026-12-30", "Deadline kind": "fixed" }), today) === "urgent"
   && phaseOf(row({ "Owed £": 90 }), today) === "doing" && phaseOf(row({ "Job status": "Awaiting payment", "Owed £": 90 }), today) === "invoice"

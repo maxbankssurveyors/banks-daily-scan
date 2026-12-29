@@ -8,7 +8,7 @@ import { icon } from "./icons.js";
 import { renderPack, packProgress, drafting, progressMeter } from "./pack.js";
 import { renderJobs, renderJob } from "./jobs.js";
 import { renderDebtors, debtLines } from "./debtors.js";
-import { withState, dayFor, archived, completed, whose, parked, lookAgain } from "./day.js";
+import { withState, dayFor, inArchive, completed, whose, parked, lookAgain } from "./day.js";
 import { renderDay, daySummary, renderArchive, manageBox, addTask } from "./work.js";
 import { changeJob, newTodo, changeTodo } from "./job-state.js";
 import { asking } from "./ask.js";
@@ -346,7 +346,7 @@ function render() {
     $("#hello-date").textContent = dayName(state.board.date);
     $("#hello").textContent = onDay ? `${greeting()}, ${state.me}.` : onArchive ? "Archive" : onReports ? "Reports" : onSign ? "BanksSign" : onDebtors ? "Debtors list" : "All jobs";
     $("#hello-sum").textContent = onDay ? (jobsCache ? daySummary(workCtx()) : "Loading your day…")
-      : onArchive ? "Completed and paid jobs. Nothing is deleted: open one to see it as it was, or reopen it."
+      : onArchive ? "Finished jobs. Nothing is deleted: open one to see it as it was."
       : onReports
       ? "Answer the questions and add the photos for each report. Once everything is in, press Draft report."
       : onDebtors ? "Every invoice still to be paid, as Xero shows it. Open one to see its job card."
@@ -629,7 +629,7 @@ function countViews() {
   $("#n-today").textContent = state.board.tasks.filter((t) => onToday(t) && !t.done).length;
   const js = jobsCache || (state.board.jobs || []).map((j) => withState(j));
   $("#n-jobs").textContent = js.filter((j) => j["Job status"] === "Active" && !completed(j)).length || "";
-  $("#n-archive").textContent = js.filter(archived).length || "";
+  $("#n-archive").textContent = js.filter(inArchive).length || "";
   $("#n-day").textContent = jobsCache ? dayFor(state.me, js, [...todos.shared, ...(todos.secret || [])], state.board.team, day0()).day.length || "" : "";
   $("#n-debtors").textContent = debtLines(jobsCache || state.board.jobs || []).length || "";
   $("#n-reports").textContent = reports().filter((r) => !drafting(r)).length || "";
