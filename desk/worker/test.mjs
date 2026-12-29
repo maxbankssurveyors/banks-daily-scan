@@ -1638,9 +1638,29 @@ delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
   const at = "2026-12-29T09:00:00Z";
   const a = await fromForm({ form: "Call-back request", name: "Ann Example", postcode: "BB7 1AA", property: "The barn" }, at);
   check("a form's lead has the agreed fields", JSON.stringify(Object.keys(a)) === JSON.stringify(["name", "email", "phone", "postcode", "wants",
-    "service", "way", "source", "at", "needs_reply", "check", "dry", "auto", "touches"]) && a.wants === "The barn" && a.needs_reply === true
+    "service", "way", "source", "at", "needs_reply", "check", "dry", "auto", "touches"]) && a.wants === "Property: The barn" && a.needs_reply === true
     && JSON.stringify(a.auto) === '{"status":"to_reply","at":""}' && /^[0-9a-f]{24}$/.test(a.touches[0].id)
-    && a.touches[0].id === createHash("sha256").update("Call-back request|Ann Example||||The barn|2026-12-29").digest("hex").slice(0, 24));
+    && a.touches[0].id === createHash("sha256").update("Call-back request|Ann Example||||Property: The barn|2026-12-29").digest("hex").slice(0, 24));
+  // everything a visitor told us, with the field names each website form sends
+  const callback = { form: "Call-back request", property: "Land at Example Lane", page: "https://www.example.test/land/", service: "Buying, selling or letting land",
+    name: "Ann Example", phone: "07700 900461", best_time: "Morning", message: "Is it still available?", prefer_email: "yes", email: "ann@example.test" };
+  const cb = await fromForm(callback, at);
+  check("call-back form: the message first, then each answer on its own labelled line", cb.wants
+    === "Is it still available?\nProperty: Land at Example Lane\nBest time to call: Morning\nPrefers email: yes" && cb.touches[0].wants === cb.wants && cb.source === "");
+  const fee = await fromForm({ form: "Fee checker", service: "Wayleave or utility works", page: "https://www.example.test/", what_happened: "Works planned on my land",
+    from: "Water", signed: "No", name: "Ann Example", phone: "07700 900461", best_time: "Any time", message: "" }, at);
+  check("fee checker: every answer, no blank line for the empty message", fee.wants
+    === "What happened: Works planned on my land\nCompany or authority: Water\nSigned anything: No\nBest time to call: Any time");
+  const alerts = await fromForm({ form: "Property alerts", name: "Bob Sample", email: "bob@example.test", interest: "Land, Farms" }, at);
+  check("property alerts: what they want to hear about", alerts.wants === "Interested in: Land, Farms" && alerts.needs_reply === false);
+  const other = await fromForm({ ...callback, property: "Barn at Example Farm" }, at);
+  check("two properties on one day are two contacts; an exact repeat is the same one", other.touches[0].id !== cb.touches[0].id
+    && (await fromForm({ ...callback }, at)).touches[0].id === cb.touches[0].id);
+  const huge = await fromForm({ ...callback, message: "m".repeat(2000) }, at);
+  check("over the limit: the message and property are the last to be cut", huge.wants.length === 1000
+    && huge.wants.endsWith("m\nProperty: Land at Example Lane"));
+  const nearly = await fromForm({ ...callback, message: "m".repeat(960) }, at);
+  check("over the limit: an answer that does not fit is left out whole", nearly.wants === "m".repeat(960) + "\nProperty: Land at Example Lane");
   const long = await fromForm({ name: "n".repeat(200), email: "e".repeat(300), message: "m".repeat(3000), service: "s".repeat(200) }, at);
   check("a form's fields are held to their limits", long.name.length === 120 && long.email.length === 200 && long.wants.length === 1000
     && long.service.length === 120);

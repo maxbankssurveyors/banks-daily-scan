@@ -991,6 +991,7 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .lead-name .tag { vertical-align: 2px; }
 .lead-unsure { margin: 0 0 10px; font-weight: 700; color: var(--tan-dark); }
 .leads .stale { margin: 0; }
+.lead-wants { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; white-space: pre-line; }
 .lead-meta { color: var(--muted); font-size: 15px; }
 .lead-lost { margin: 0; padding: 0 22px 10px; color: var(--muted); font-size: 15px; }
 .lead-more { margin: 0 22px; padding: 14px 0; border-top: 1px solid var(--line); }

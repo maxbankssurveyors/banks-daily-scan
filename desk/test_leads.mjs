@@ -1,4 +1,5 @@
 // Plain node test for the Leads page's helpers (no browser): node desk/test_leads.mjs
+import { readFileSync } from "node:fs";
 import { sortLeads, waited, countLeads, telHref } from "./public/leads.js";
 
 let failed = 0;
@@ -31,6 +32,11 @@ check("+44 (0) drops the (0)", telHref("+44 (0)7700 900461"), "tel:+447700900461
 check("a UK number keeps its 0", telHref("(0)7700 900461"), "tel:07700900461");
 check("spaces and brackets go", telHref("07700 900 461"), "tel:07700900461");
 check("no number, no link", telHref(""), "");
+
+// what a visitor told us is several lines: the list row shows them as lines, and only the first two
+const rule = readFileSync(new URL("./public/board.css", import.meta.url), "utf8").match(/\.lead-wants \{([^}]*)\}/)?.[1] || "";
+check("the row keeps the lines", /white-space: pre-line/.test(rule), true);
+check("the row stays short", /line-clamp: 2/.test(rule) && /overflow: hidden/.test(rule), true);
 
 if (failed) { console.log(`${failed} FAILED`); process.exit(1); }
 console.log("ALL PASS");

@@ -439,14 +439,25 @@ def _join(old, record):
     return out
 
 
+def _turned_down(leads, record):
+    """Whether staff marked one of these leads, for the same person, Lost or Not a lead after record's latest contact."""
+    last = _last_contact(record)
+    for old, marks in leads:
+        mark = marks.get("lost") or marks.get("not_lead")
+        at = _time(mark.get("at")) if isinstance(mark, dict) else None
+        if at and (not last or at > last) and same_lead(old, record): return True
+    return False
+
+
 def _add(existing, fresh, dry):
     """Where a contact found by the scan goes -> (TaskId, record, "new" or "merged"), or None when it is on the
-    board already. Dry and real leads are never merged here, so a dry run changes no real lead, and a dry lead left
-    behind cannot hide a new contact."""
+    board already, or staff turned that person down (a real lead) after it was made. Dry and real leads are never merged
+    here, so a dry run changes no real lead, and a dry lead left behind cannot hide a new contact."""
     leads = _board_leads(existing)
     tid = LEAD + fresh["id"]
     record = {k: v for k, v in fresh.items() if k != "id"} | {"dry": dry}
     if tid in existing or any(_ids(record) & _ids(old) for old, _ in leads.values()): return None
+    if _turned_down([v for v in leads.values() if not _is_dry(v[0])], record): return None
     for old_tid, (old, marks) in leads.items():
         if _is_dry(old) == dry and _group(old, marks) in OPEN and same_lead(old, record):
             return old_tid, _join(old, record), "merged"
@@ -468,12 +479,7 @@ def _go_live(existing, tid):
     for old_tid, (old, old_marks) in real.items():
         if _group(old, old_marks) in OPEN and same_lead(old, record):
             return old_tid, _join(old, record), "merged"
-    last = _last_contact(record)
-    for old, old_marks in real.values():
-        mark = old_marks.get("lost") or old_marks.get("not_lead")
-        at = _time(mark.get("at")) if isinstance(mark, dict) else None
-        # staff turned this person down after the last contact the dry lead holds
-        if at and (not last or at > last) and same_lead(old, record): return None
+    if _turned_down(real.values(), record): return None   # after the last contact the dry lead holds
     return tid, record | {"dry": False}, ""
 
 

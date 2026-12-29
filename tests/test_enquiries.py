@@ -472,6 +472,28 @@ for name, mark in (("lost", lost), ("not a lead", not_lead)):
     check(publish(lst, [lead(123, email="cy@example.test", day="2026-12-28")]) == counts(new=1) and fake.lead(hexid(123))["dry"] is False,
           f"and a new contact from them still appears ({name})")
 
+# 16c staff said no after this contact was made: the mark covers it, so nothing is added
+def summer_call(time):
+    c_ = call("s", "tel:07700900461", "Please ring", day="2026-07-15") | dict(sent=f"2026-07-15T{time}:00Z", received=f"2026-07-15T{time}:00Z")
+    at = E.candidates(store_of(c_), {}, {}, ROLES, CLIENTS, OWN, dt.date(2026, 7, 15))[0]["at"]
+    return lead(151, way="phone", phone="07700900461", status="replied") | dict(at=at, touches=[dict(id=hexid(151), way="phone", at=at, wants="")])
+for name, mark in (("lost", lost), ("not a lead", not_lead)):
+    for mode in ("live", "dry-run"):
+        fake, lst = board()
+        put(fake, lead(150, way="website", phone="07700 900461", email="ann@example.test", day="2026-07-15", time="08:00:00"), mark("2026-07-15T10:10:00.000Z"))
+        check(publish(lst, [summer_call("11:00")], mode=mode) == counts() and not fake.written,
+              f"{mode}: a call made before the {name} press (11:00 UK is 10:00 UTC) adds nothing")
+        check(publish(lst, [lead(152, email="ann@example.test", day="2026-07-16")], mode=mode) == counts(new=1) and len(fake.leads()) == 2,
+              f"{mode}: an email after the {name} press is a new lead")
+        check(publish(lst, [summer_call("11:00")], mode=mode) == counts() and len(fake.lead(hexid(152))["touches"]) == 1,
+              f"{mode}: the covered call does not join that new lead either ({name})")
+fake, lst = board()
+put(fake, lead(150, way="website", phone="07700 900461", day="2026-07-15", time="08:00:00"), lost("2026-07-15T09:30:00Z"))
+check(publish(lst, [summer_call("11:00")]) == counts(new=1), "a call made after the press is a new lead")
+fake, lst = board()
+put(fake, lead(150, email="ann@example.test", dry=True), lost("2026-12-21T00:00:00Z"))
+check(publish(lst, [lead(153, email="ann@example.test", day="2026-12-19")]) == counts(new=1), "a mark on a dry lead does not cover a real contact")
+
 fake, lst = board()
 put(fake, lead(130, way="website", email="al@example.test", needs_reply=False))
 put(fake, lead(131, email="al@example.test", dry=True))
@@ -780,6 +802,25 @@ written = len(fake.written)
 check(board_run(lst, jobs_only=True) == [] and len(fake.written) == written, "a jobs-only run leaves leads alone")
 saved_path.write_text("{broken zed@example.test", encoding="utf-8")
 check(board_run(lst) == ["Job board: leads not published (JSONDecodeError)"], "a problem is printed by its kind and the board carries on")
+
+# the leads go on the List before the report packs are researched, which can take a long while
+from register import report_packs as RP, pack_research as PR, pack_plan as PP
+done = []
+kept = (BL.publish_jobs, TK.job_cards, TK.job_plans, RP.packs, RP.finished_fn, RP.publish, PR.research, E.publish_saved)
+BL.publish_jobs, TK.job_cards, TK.job_plans = lambda *a: done.append("jobs"), lambda *a, **k: ([], []), lambda *a: {}
+RP.packs, RP.finished_fn, RP.publish = lambda *a: {}, lambda *a: None, lambda *a, **k: done.append("packs")
+PR.research = lambda *a, **k: done.append("research") or set()
+E.publish_saved = lambda *a, **k: done.append("leads")
+kept_publish, BL.publish = BL.publish, lambda *a, **k: done.append("board") or []
+with contextlib.redirect_stdout(io.StringIO()): TK.publish_board([], TODAY, TK.open_list(settings), wb=object())
+check(done.index("board") < done.index("leads") < done.index("research"), "board step: the board, then the leads, then report pack research")
+def fails(*a, **k): raise ValueError("zed@example.test")
+E.publish_saved, done[:] = fails, []
+said_ = io.StringIO()
+with contextlib.redirect_stdout(said_): TK.publish_board([], TODAY, TK.open_list(settings), wb=object())
+check("research" in done and "packs" in done and "zed@" not in said_.getvalue(), "leads failing does not stop the report packs")
+BL.publish = kept_publish
+BL.publish_jobs, TK.job_cards, TK.job_plans, RP.packs, RP.finished_fn, RP.publish, PR.research, E.publish_saved = kept
 
 yml = [(R / ".github" / "workflows" / f).read_text(encoding="utf-8") for f in ("daily.yml", "check.yml")]
 check("test_enquiries" not in yml[0] and "python tests/test_enquiries.py" in yml[1],

@@ -37,13 +37,31 @@ function record({ name, email = "", phone = "", postcode = "", wants = "", servi
 
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
+// What a form asks besides the message and what has its own place on a lead, under the website's field names. No
+// form asks how they heard of us, so a website lead's source stays blank. The page sent from is not an answer.
+const ANSWERS = [["property", "Property"], ["what_happened", "What happened"], ["from", "Company or authority"],
+  ["signed", "Signed anything"], ["interest", "Interested in"], ["best_time", "Best time to call"], ["prefer_email", "Prefers email"]];
+
+// Everything the visitor told us: the message, then each answer on its own labelled line. When it is too long,
+// room goes to the property first, then the message, and an answer that no longer fits is left out whole.
+function told(data) {
+  const lines = [clip(data, "message", MAX.wants),
+    ...ANSWERS.map(([key, label]) => { const v = clip(data, key, MAX.wants); return v ? `${label}: ${v}` : ""; })];
+  let room = MAX.wants;
+  for (const i of [1, 0, ...ANSWERS.slice(1).map((_, n) => n + 2)]) {
+    if (i > 1 && lines[i].length > room) lines[i] = "";
+    lines[i] = lines[i].slice(0, Math.max(room, 0)).trim();
+    if (lines[i]) room -= lines[i].length + 1;
+  }
+  return lines.filter(Boolean).join("\n");
+}
+
 // A website form's fields -> a lead. Its id comes from what was sent and the day, so the same form arriving
 // twice is seen to be the same.
 export async function fromForm(data, at) {
   const form = clip(data, "form");
   const f = { name: clip(data, "name"), email: clip(data, "email"), phone: clip(data, "phone"), postcode: clip(data, "postcode"),
-    service: clip(data, "service"), way: "website", at, needs_reply: form !== "Property alerts",
-    wants: ["message", "what_happened", "property", "interest"].map((k) => clip(data, k, MAX.wants)).find(Boolean) || "" };
+    service: clip(data, "service"), way: "website", at, needs_reply: form !== "Property alerts", wants: told(data) };
   const key = [form, f.name, f.email, f.phone, f.service, f.wants, at.slice(0, 10)].join("|");
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
   return record(f, hex(digest).slice(0, 24));
