@@ -20,12 +20,12 @@ export function ranked(items, today) {
     return x.id < y.id ? -1 : x.id > y.id ? 1 : 0;
   }).map(([, t]) => t);
 }
-// one person's items -> {day, left, used, room}: priority order; picked and fixed deadlines always go on
+// one person's items -> {day, left, used, room}: priority order; picked, claimed and fixed deadlines always go on
 export function fill(items, hours, today) {
   const room = Math.round(hours * SHARE * 1e4) / 1e4, day = [], rest = [];
   let used = 0, big = 0;
   for (const t of ranked(items, today)) {
-    const left = room - used, isBig = t.hours > BIG, must = t.picked || tier(t, today) === 1;
+    const left = room - used, isBig = t.hours > BIG, must = t.picked || t.claimed || tier(t, today) === 1;
     const starts = isBig && t.hours > room && big === 0 && left > BIG;      // longer than the day: started, takes the time left
     if (!must && ((isBig && big >= MAX_BIG) || (t.hours > left + 1e-6 && !starts))) { rest.push(t); continue; }
     used += starts ? Math.min(t.hours, left) : t.hours; big += isBig; day.push(t);
@@ -61,7 +61,7 @@ const billing = (r) => ["awaiting payment", "to invoice", "payment not confirmed
 // a step ticked off here and not yet due to be looked at again, unless the morning run has since found a different step
 export function parked(r, today) {
   const s = r._st?.step_done;
-  return s && s.chase > today && (!r.Plan || !s.step || r.Plan.step === s.step) ? s : null;
+  return s && s.chase > today && (!r.Plan || (r.Plan.step || "") === s.step || (!s.step && !!s.task && s.task === r.Plan.task)) ? s : null;
 }
 
 export const LANES = [
@@ -76,7 +76,7 @@ export function laneOf(r, today) {
   if (parked(r, today)) return "waiting";
   const left = r.Deadline && day10(r.Deadline) ? daysTo(r.Deadline, today) : null, k = r["Deadline kind"];
   if (left != null && k === "fixed" && left <= SOON && left >= -STALE) return "now";
-  if (r._st?.today === today) return "ours";
+  if (r._st?.today === today || claimer(r)) return "ours";      // someone said they are doing it
   if (r.Hold > today) return "waiting";                         // the step itself says to wait until that day
   if (status(r) === "complete") return "close";
   if (billing(r) && !onUs(r)) return "money";
@@ -87,10 +87,16 @@ export function laneOf(r, today) {
 }
 const day10 = (s) => /^\d{4}-\d{2}-\d{2}/.test(String(s || ""));
 
-// whose day a job is in: the owner set here; else whoever the morning run gave it to; else the admin person for an admin
+// who has claimed the job's next step: the claim made on the job, for this step only (one let go is kept with no name, so it
+// beats an older one on the board's card); else the card's (r._card_claim, set by the page from the card with Plan.task's id)
+export const claimFor = (st, p) => (st?.claim && (st.claim.task || "") === (p?.task || "") && (p?.task || (st.claim.step || "") === (p?.step || "")) ? st.claim : null);
+export const claimer = (r) => (claimFor(r._st, r.Plan) || { name: r._card_claim }).name || "";
+
+// whose day a job is in: whoever claimed it; else the owner set here; else whoever the morning run gave it to; else the admin person for an admin
 // step, or its owner
 export function whose(r, team) {
-  const here = (n) => team.some((p) => p.name === n);
+  const here = (n) => team.some((p) => p.name === n), has = claimer(r);
+  if (has) return has;
   if (r._st?.owner) return !here(r._st.owner) && r.Plan?.for ? r.Plan.for : r._st.owner;   // off today: whoever is covering
   if (r.Plan?.for && here(r.Plan.for)) return r.Plan.for;
   if (r.Plan?.role === "Admin") { const a = team.find((p) => p.role === "admin"); if (a) return a.name; }
@@ -109,16 +115,37 @@ export function lookAgain(r, today) {
 export function jobItem(r, today) {
   const p = r.Plan || {};
   return { id: r["Job ref"], job: r, hours: stepHours(r), value: p.value ?? (+r["Fee £"] || 0), replying: p.kind === "respond", waited: p.waited || 0,
-    date: day10(r.Deadline) ? r.Deadline : null, date_kind: r["Deadline kind"], picked: r._st?.today === today };
+    date: day10(r.Deadline) ? r.Deadline : null, date_kind: r["Deadline kind"], picked: r._st?.today === today, claimed: !!claimer(r) };
+}
+// a card that is no job's next step, as an item for the day
+export const cardItem = (card) => ({ id: `card|${card.id}`, card, hours: card.effort_h || 0.25, value: card.value?.amount || 0, date: day10(card.due) ? card.due : null,
+  date_kind: card.date_kind || (card.fixed ? "fixed" : "promise"), claimed: !!card.claimed_by, replying: card.kind === "reply", waited: card.waited || 0 });
+const needsUs = (r, today) => ["now", "ours"].includes(laneOf(r, today));
+// the jobs whose step is still to do: not one whose card was put off (Not today), or ticked off without its job
+export function openJobs(jobs, tasks, today) {
+  const off = new Set(tasks.filter((t) => !t.done && t.snoozed_until > today).map((t) => t.id)), done = new Set(tasks.filter((t) => t.done).map((t) => t.id));
+  return jobs.filter((r) => !off.has(r.Plan?.task) && !(done.has(r.Plan?.task) && needsUs(r, today)));
+}
+// open cards on the board that no job row stands for: one does when its step is the card and it is in someone's day or To
+// claim, or has just been ticked off. A job in any other lane (waiting, quiet, completed) leaves its card to show by itself
+export function looseCards(tasks, jobs, today) {
+  const steps = new Set(jobs.filter((r) => r.Plan?.task && (needsUs(r, today) || (!completed(r) && parked(r, today)))).map((r) => r.Plan.task));
+  return tasks.filter((t) => t.on_board !== false && !t.done && !(t.snoozed_until > today) && !steps.has(t.id));
 }
 // a task someone was given: its due date is a promise, so it goes up the list as the day nears
 export const todoItem = (t) => ({ id: `todo|${t.id}`, todo: t, hours: 0.25, value: 0, date: t.due, date_kind: "promise" });
 
-// one person's day: their jobs that need something from us, and their tasks due today or late
-export function dayFor(name, jobs, todos, team, today) {
-  const mine = jobs.filter((r) => ["now", "ours"].includes(laneOf(r, today)) && whose(r, team) === name).map((r) => jobItem(r, today));
+// one person's day: their jobs that need something from us, the cards they claimed, and their tasks due today or late
+export function dayFor(name, jobs, todos, team, today, cards = []) {
+  const mine = [...jobs.filter((r) => needsUs(r, today) && whose(r, team) === name).map((r) => jobItem(r, today)), ...cards.filter((t) => t.claimed_by === name).map(cardItem)];
   const tasks = todos.filter((t) => t.who === name && t.due <= today).map(todoItem);
   const hours = team.find((p) => p.name === name)?.hours || 0;
   if (!hours) tasks.forEach((t) => { t.picked = true; });        // no time set aside for jobs: their tasks still show
   return fill([...mine, ...tasks], hours, today);
+}
+// the work needing us that is in nobody's day, in order: nobody's jobs, what did not fit, and cards no one has claimed
+export function toClaim(jobs, cards, todos, team, people, today) {
+  const names = new Set([...people, ...team.map((p) => p.name)]);
+  const taken = new Set([...names].flatMap((n) => dayFor(n, jobs, todos, team, today, cards).day.map((t) => t.id)));
+  return ranked([...jobs.filter((r) => needsUs(r, today)).map((r) => jobItem(r, today)), ...cards.map(cardItem)].filter((t) => !taken.has(t.id)), today);
 }

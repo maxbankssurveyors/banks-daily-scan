@@ -48,10 +48,10 @@ const refKey = (r) => { const m = String(r["Job ref"]).match(/^C(\d+)-(\d+)/); r
 export const jobsUI = { q: "", status: "Active", service: "", who: "", phase: "", sort: "phase", dir: 1 };
 
 // the search reads what staff can see, not the fields that plan the day
-const HIDDEN = new Set(["Plan", "Court", "Deadline kind", "Deadline what", "Xero paid", "Xero n", "Hold", "_st"]);
+const HIDDEN = new Set(["Plan", "Court", "Deadline kind", "Deadline what", "Xero paid", "Xero n", "Hold", "_st", "_card_claim"]);
 const seen = (k, v) => (HIDDEN.has(k) ? undefined : v);
 
-// opts.onBoard(ref): the job's card on today's board or null; opts.priority(ref): make the job today's priority
+// opts.note(ref): why there is nothing to claim ("In my day"), or ""; opts.claim(ref): claim its next step for them
 export function renderJobs(root, jobs, open, today, opts = {}) {
   root.replaceChildren();
   jobs = jobs.filter((j) => !completed(j));      // completed jobs are on the Debtors list until paid, then in the Archive
@@ -85,7 +85,7 @@ export function renderJobs(root, jobs, open, today, opts = {}) {
     b.onclick = () => { ui.dir = ui.sort === key ? -ui.dir : key === "Updated" || key === "Fee £" ? -1 : 1; ui.sort = key; draw(); };
     th.append(b); tr.append(th);
   }
-  if (opts.priority) { const th = el("th", null, "Today"); th.scope = "col"; tr.append(th); }
+  if (opts.claim) { const th = el("th", null, "Today"); th.scope = "col"; tr.append(th); }
   thead.append(tr);
   const tbody = el("tbody");
   table.append(thead, tbody); wrap.append(table);
@@ -128,15 +128,15 @@ export function renderJobs(root, jobs, open, today, opts = {}) {
       ];
       if (owes(r)) { const both = el("span", "phase-both"); both.append(cells[1], owedMark(r)); cells[1] = both; }
       cells.forEach((c, i) => { const td = el("td"); td.dataset.col = COLS[i][1]; c instanceof Node ? td.append(c) : (td.textContent = c || ""); row.append(td); });
-      if (opts.priority) row.append(todayCell(r["Job ref"], opts));
+      if (opts.claim) row.append(todayCell(r["Job ref"], opts));
       row.style.setProperty("--phase", PHASES[r._phase].col);
       if (r._phase === "done" || r._phase === "hold") row.classList.add("is-quiet");
       return row;
     }));
-    if (!rows.length) { const e = el("tr"), td = el("td", "jobs-empty", "No job matches. Try fewer words, or set Status to All."); td.colSpan = COLS.length + (opts.priority ? 1 : 0); e.append(td); tbody.append(e); }
+    if (!rows.length) { const e = el("tr"), td = el("td", "jobs-empty", "No job matches. Try fewer words, or set Status to All."); td.colSpan = COLS.length + (opts.claim ? 1 : 0); e.append(td); tbody.append(e); }
   }
   draw();
-  if (ui.q) q.focus();
+  if (ui.q) q.focus({ preventScroll: true });
 }
 
 // the Latest update cell: the day in bold, then what changed (from the Timeline); older jobs show their last activity
@@ -148,25 +148,19 @@ function latestCell(r) {
   return s;
 }
 
-// the Today cell: open the job's card on today's board, or make the job today's priority
+// the Today cell: claim the job's next step, or why there is no need to
 function todayCell(ref, opts) {
   const td = el("td", "jobs-today"); td.dataset.col = "Today";
-  const t = opts.onBoard?.(ref);
-  td.append(priorityButton(ref, t, opts.priority, true));
+  td.append(claimButton(ref, opts, true));
   td.onclick = (e) => e.stopPropagation();   // the button, not the row
   td.onkeydown = (e) => e.stopPropagation();
   return td;
 }
-function priorityButton(ref, t, make, small) {
-  const b = el("button", "btn" + (small ? " btn-small" : "") + (t?.pinned ? "" : " btn-priority"), t?.pinned ? "Today's priority" : t ? "On today's board" : "Make today's priority");
-  b.type = "button";
-  b.title = t ? `Open it on today's board${t.pinned ? "" : ", pinned to the top"}` : "Put this job at the top of today's board, claimed by you";
-  b.onclick = async () => {
-    if (t && !t.pinned) b.textContent = "Pinning…"; else if (!t) b.textContent = "Adding…";
-    b.disabled = true;
-    try { if (t?.pinned) location.hash = `task=${encodeURIComponent(t.id)}`; else await make(ref); }
-    catch (err) { b.disabled = false; b.textContent = "Try again"; b.title = err.message; alert(err.message); }
-  };
+function claimButton(ref, opts, small) {
+  const note = opts.note(ref); if (note) return el("span", "in-day", note);
+  const b = el("button", `btn${small ? " btn-small" : ""} btn-claim`, "Claim"); b.type = "button"; b.dataset.k = `claim|${ref}`;
+  b.setAttribute("aria-label", `Claim ${ref}`); b.title = "Put this job's next step in your day";
+  b.onclick = async () => { if (b.busy) return; b.busy = true; try { await opts.claim(ref); } finally { b.busy = false; } };
   return b;
 }
 
@@ -200,8 +194,8 @@ export function renderJob(root, r, extra = {}, today) {
   if (pdf) { const a = el("a", "btn", "Open the job card PDF"); a.href = pdf; a.target = "_blank"; a.rel = "noopener"; links.append(a); }
   if (fold) { const a = el("a", "btn", "Open the client folder"); a.href = fold; a.target = "_blank"; a.rel = "noopener"; links.append(a); }
   for (const rep of extra.reports || []) { const a = el("a", "btn btn-primary", `Report pack: ${rep.report}`); a.href = `#report=${encodeURIComponent(rep.id)}`; links.append(a); }
-  if (extra.priority && !extra.compact) links.prepend(priorityButton(ref, extra.onBoard, extra.priority, false));
-  for (const t of extra.tasks || []) { const a = el("a", "btn", `On the board: ${t.title}`); a.href = `#task=${encodeURIComponent(t.id)}`; links.append(a); }
+  if (extra.claim && !extra.compact) links.prepend(claimButton(ref, extra, false));
+  for (const t of extra.tasks || []) { const a = el("a", "btn", `Open the task: ${t.title}`); a.href = `#task=${encodeURIComponent(t.id)}`; links.append(a); }
   root.append(links);
   if (extra.manage && !extra.compact) root.append(extra.manage);
 

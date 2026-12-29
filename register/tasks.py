@@ -688,17 +688,19 @@ def unpaid_invoices(invs):
     return sorted(out, key=lambda i: (i["date"], i["number"]))
 
 
-def job_plans(tasks, today, planned=None):
+def job_plans(tasks, today, planned=None, claimed=()):
     """{job ref: what the page needs to plan the day}: each job's first task in the priority order, how long it takes, how
-    long they have waited for our reply, and who the morning run gave it to (planned: {task id: name})."""
+    long they have waited for our reply, and who the morning run gave it to (planned: {task id: name}).
+    A step someone claimed (claimed: task ids) stays the job's step, so the claim still shows."""
     out = {}
     first = lambda t: PLAN.order_key(dict(t, hours=t["effort"], replying=t["kind"] == "respond"), today)
-    for t in sorted(tasks, key=first):
+    for t in sorted(tasks, key=lambda t: (t["id"] not in claimed, first(t))):
         p = {"task": t["id"], "step": t["task"], "kind": t["kind"], "hours": t["effort"], "role": t.get("person") or "",
              "value": round(t.get("value") or 0), "waited": int(t.get("waited") or 0) if t["kind"] == "respond" else 0}
         who = (planned or {}).get(t["id"])
         if who: p["for"] = who
-        if t["job"] not in out or (who and "for" not in out[t["job"]]): out[t["job"]] = p
+        had = out.get(t["job"])
+        if not had or (who and "for" not in had and had["task"] not in claimed): out[t["job"]] = p
     return out
 
 
@@ -801,7 +803,8 @@ def publish_board(tasks, today, opened, force=False, wb=None, jobs_only=False):
     def extras():                               # All jobs and report packs: after the board, so research never delays it
         if wb is not None:                          # every job for "All jobs"; a problem here never stops the board
             try:
-                BL.publish_jobs(lst, *job_cards(wb, today=today, plans=job_plans(tasks, today, planned)))
+                claimed = BL.claimed_ids(tasks, lst.last_read)
+                BL.publish_jobs(lst, *job_cards(wb, today=today, plans=job_plans(tasks, today, planned, claimed)))
             except Exception as e:                  # noqa: BLE001
                 print(f"Job board: all jobs not written ({type(e).__name__}: {str(e)[:200]})")
             try:                                    # the report packs for the Reports page (register/report_packs.py)

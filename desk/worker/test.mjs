@@ -47,7 +47,7 @@ const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 const G = "https://graph.microsoft.com/v1.0/sites/SITE-1/lists/LIST-1/items";
 
 const world = { items: new Map(), next: 1, calls: [], keyFetches: 0, tokenFetches: 0, tokenBodies: [], codeBodies: [],
-  pageSize: 2, fail412: 0, during412: null, graphError: null, signin: null, created: 0, duringCreate: null,
+  pageSize: 2, fail412: 0, during412: null, failCreate: [], graphError: null, signin: null, created: 0, duringCreate: null,
   // Outlook (delegated Mail.Send): live refresh tokens -> mailbox, access tokens -> mailbox, what was sent
   refresh: new Map(), access: new Map(), rtN: 0, refreshBodies: [], invalidGrant: false, sent: [], sendStatus: 202,
   // SharePoint files with a user token (Files.ReadWrite.All): mailboxes without that consent, shared folders by URL,
@@ -152,6 +152,7 @@ globalThis.fetch = async (input, init = {}) => {
       if (world.duringCreate) { world.duringCreate(fields); world.duringCreate = null; }
       if (!/\|priority\|staff$|^_state\||^_todo\|/.test(fields.TaskId || "")) return resp({ error: "the Worker made an item that is not a staff priority" }, 400);
       if (byTask(fields.TaskId)) return resp({ error: { code: "nameAlreadyExists" } }, 409);
+      if (world.failCreate.length && world.failCreate.shift()) return resp({ error: "busy" }, 503);
       const id = addItem(fields); world.created++;
       return resp(view(world.items.get(id)), 201);
     }
@@ -1660,6 +1661,43 @@ delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
   check("an unreadable state is never overwritten", (await st({ action: "today" }, { w })).status === 500 && byTask("_state|C950-1").fields.Notes === "{broken");
   world.items.delete(byTask("_state|C950-1").id);
 
+  // claims: on the job for the step it is at, with the board's card for that step counting until there is one
+  const STEP = "C950-1|build|next-step", claimed = () => JSON.parse(byTask("_state|C950-1")?.fields.Notes || "{}").claim;
+  byTask("_job|C950-1").fields.Task = JSON.stringify({ "Job ref": "C950-1", Surveyor: "Cara", Plan: { task: STEP, step: "Write the statement" } });
+  addItem({ TaskId: STEP, BoardDate: TODAY, Rank: 90, Title: "Write the statement", Task: JSON.stringify({ title: "Write the statement", job_ref: "C950-1" }), ClaimedBy: "Bob" });
+  const claim = (o) => ({ action: "claim", task: STEP, step: "Write the statement", expect: "", ...o }), unclaim = { action: "unclaim", task: STEP, step: "Write the statement" };
+  r = await st(claim(), { w });
+  check("claim: refused when the board's card is already someone else's, and nothing is saved", r.status === 409 && r.json.error === "Bob claimed this a moment ago." && !claimed());
+  r = await st(claim({ expect: "Bob", by: "Bob", name: "Bob" }), { w });
+  check("claim: taken over from the card, for the person signed in; the card and owner are left alone", r.status === 200 && r.json.state.claim.name === "Ann" && r.json.state.claim.task === STEP && byTask(STEP).fields.ClaimedBy === "Bob" && r.json.state.owner === undefined);
+  check("claim: everyone's page gets it", (await call("/api/jobs", { w, session: BOB })).json.states["C950-1"].claim.name === "Ann");
+  check("unclaim: only by whoever has it; let go is kept, so the card's old claim does not come back", (await st(unclaim, { w, session: BOB })).status === 409
+    && (await st(unclaim, { w })).json.state.claim.name === "" && (await st(claim(), { w, session: BOB })).json.state.claim.name === "Bob");
+  await st(unclaim, { w, session: BOB });
+  world.fail412 = 1; world.during412 = (it) => { it.fields.Notes = JSON.stringify({ claim: { name: "Bob", task: STEP, step: "Write the statement", by: "Bob", at: day(0) } }); };
+  r = await st(claim(), { w }); world.during412 = null;
+  check("claim: two at the same moment, the second is told who got it", r.status === 409 && r.json.error === "Bob claimed this a moment ago." && claimed().name === "Bob");
+  world.items.delete(byTask("_state|C950-1").id); byTask(STEP).fields.ClaimedBy = "";
+  world.duringCreate = (f) => addItem({ ...f, Notes: JSON.stringify({ claim: { name: "Bob", task: STEP, step: "Write the statement", by: "Bob", at: day(0) } }) });
+  r = await st(claim(), { w });
+  check("claim: the same on a job never changed before", r.status === 409 && claimed().name === "Bob");
+  await st({ action: "step_done", step: "Write the statement", task: STEP, chase: day(9) }, { w, session: BOB });
+  check("claim: gone once the step is done, and back with Undo", claimed().name === "" && (await st({ action: "step_undo" }, { w })).json.state.claim.name === "Bob");
+  world.items.delete(byTask("_state|C950-1").id); byTask(STEP).fields.ClaimedBy = "Cara";
+  world.fail412 = 0;
+  r = await st({ action: "step_done", step: "Write the statement", task: STEP, chase: day(9) }, { w });
+  check("claim: Undo of Done gives a claim made on the card back too", r.json.state.claim.name === "" && (await st({ action: "step_undo" }, { w })).json.state.claim.name === "Cara");
+  world.items.delete(byTask("_state|C950-1").id); Object.assign(byTask(STEP).fields, { ClaimedBy: "Bob", BoardDate: day(-5) });
+  r = await st(claim(), { w });
+  check("claim: a name left on a card that is not on today's board does not count, as the page cannot show it", r.status === 200 && r.json.state.claim.name === "Ann");
+  byTask(STEP).fields.BoardDate = TODAY;
+  check("claim: a step the job has left is refused in plain words", (await st(claim({ task: "C950-1|old|next-step" }), { w })).status === 409);
+  byTask(STEP).fields.ClaimedBy = "Bob";
+  check("card claim: with what the page last saw, refused if someone else has it since", (await post(STEP, { action: "claim", expect: null }, { w })).json.error === "Bob claimed this a moment ago." && byTask(STEP).fields.ClaimedBy === "Bob"
+    && (await post(STEP, { action: "claim", expect: "Bob" }, { w })).json.claimed_by === "Ann" && (await post(STEP, { action: "claim", expect: "" }, { w })).status === 200);
+  check("card unclaim: with what the page last saw, refused if someone else has it since", (await post(STEP, { action: "unclaim", expect: "Ann" }, { w })).json.claimed_by === null && (byTask(STEP).fields.ClaimedBy = "Bob") && (await post(STEP, { action: "unclaim", expect: "Ann" }, { w })).status === 409);
+  world.items.delete(byTask("_state|C950-1").id); world.items.delete(byTask(STEP).id);
+
   const add = (body, opts = {}) => call("/api/todos", { method: "POST", body, w, ...opts });
   const edit = (id, body, opts = {}) => call(`/api/todos/${id}`, { method: "POST", body, w, ...opts });
   const list = async (session = ANN) => (await call("/api/todos", { w, session })).json;
@@ -1671,6 +1709,44 @@ delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
   check("task: passed on with a note", r.json.todo.who === "Ann" && r.json.todo.history.at(-1).text === "Passed to Ann: you have the plan" && r.json.todo.history.at(-1).by === "Bob");
   await edit(T1.id, { action: "done", took: 12 });
   check("task: done leaves the list, undone brings it back", !(await list()).todos.length && (await edit(T1.id, { action: "undone" })).json.todo.done === null && (await list()).todos.length === 1);
+
+  const every = { title: "Close the gates", who: "Everyone", due: day(1) }, gates = async () => (await list()).todos.filter((t) => t.title === "Close the gates");
+  check("everyone and private together: 400, nothing made", (await add({ ...every, private: true })).status === 400 && !(await gates()).length);
+  r = await add(every);
+  check("task for everyone: a copy each, the adder's too, in one group", r.status === 201 && r.json.todos.map((t) => t.who).sort().join() === "Ann,Bob,Cara" && new Set(r.json.todos.map((t) => t.group)).size === 1
+    && new Set(r.json.todos.map((t) => t.id)).size === 3 && (await gates()).length === 3);
+  await edit(r.json.todos.find((t) => t.who === "Bob").id, { action: "done" }, { session: BOB });
+  check("task for everyone: one person's tick leaves the others'", (await gates()).map((t) => t.who).sort().join() === "Ann,Cara");
+  for (const t of await gates()) await edit(t.id, { action: "done" });
+  world.failCreate = [false, true];
+  r = await add(every);
+  check("task for everyone: one copy that fails is tried again", r.status === 201 && (await gates()).length === 3);
+  for (const t of await gates()) await edit(t.id, { action: "done" });
+  world.failCreate = [false, true, false, true];
+  r = await add(every);
+  check("task for everyone: saved for some, it says who and what to do", r.status === 502 && r.json.error === "This was saved for Ann and Cara, but not for Bob. Press Add task again: it only adds the missing one." && (await gates()).length === 2);
+  r = await add(every);
+  check("task for everyone: trying again adds only the missing copy", r.status === 201 && r.json.todos.length === 3 && (await gates()).map((t) => t.who).sort().join() === "Ann,Bob,Cara" && new Set((await gates()).map((t) => t.group)).size === 1);
+  check("task for everyone: sent twice makes no second copies", (await add(every)).status === 201 && (await gates()).length === 3);
+  for (const t of await gates()) await edit(t.id, { action: "done" });
+  // saved for some; those copies are ticked off, or moved to another day; then Add task again
+  const again = async (body, change) => {
+    world.failCreate = [false, true, false, true]; await add(body);
+    const mine = (await list()).todos.filter((t) => t.title === body.title), ann = mine.find((t) => t.who === "Ann");
+    await edit(ann.id, change); r = await add(body);
+    return { ann, r, open: (await list()).todos.filter((t) => t.title === body.title), all: [...world.items.values()].filter((it) => it.fields.Title === body.title).length };
+  };
+  let g = await again({ ...every, title: "Test the alarm" }, { action: "done" });
+  check("task for everyone: trying again never brings back a copy already ticked off", g.r.status === 201 && g.all === 3 && g.open.map((t) => t.who).sort().join() === "Bob,Cara");
+  g = await again({ ...every, title: "Lock the store" }, { action: "due", due: day(4) });
+  check("task for everyone: nor doubles one moved to another day", g.r.status === 201 && g.all === 3 && g.open.length === 3 && g.open.find((t) => t.who === "Ann").due === day(4));
+  await Promise.all([add({ ...every, title: "Salt the path" }), add({ ...every, title: "Salt the path" })]);
+  check("task for everyone: two sends at the same moment make one copy each", (await list()).todos.filter((t) => t.title === "Salt the path").length === 3);
+  for (const t of (await list()).todos.filter((t) => t.group)) await edit(t.id, { action: "done" });
+  world.failCreate = Array(6).fill(true);
+  r = await add(every);
+  check("task for everyone: saved for no one, it says so", r.status === 502 && r.json.error === "This was not saved for anyone. Try again in a minute." && !(await gates()).length);
+  world.failCreate = [];
 
   check("private: with no database, refused in plain words and never put in the List", (await add({ title: "SECRET-WORDS", due: day(1), private: true })).status === 503
     && (await list()).mine_private === null && ![...world.items.values()].some((it) => JSON.stringify(it).includes("SECRET-WORDS")));

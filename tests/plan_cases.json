@@ -36,6 +36,13 @@
    "day": ["today", "tomorrow", "passed", "passed-long"], "left": []},
   {"name": "a promised date long passed is not trusted", "hours": 7.5,
    "items": [{"id": "old", "date": "2026-09-11", "date_kind": "promise", "value": 1, "hours": 0.25}, {"id": "reply", "replying": true, "waited": 1, "hours": 0.25}],
-   "day": ["reply", "old"], "left": []}
+   "day": ["reply", "old"], "left": []},
+  {"name": "a claimed job goes on a full day, in its usual place", "hours": 1,
+   "items": [{"id": "a", "value": 9, "hours": 0.5}, {"id": "b", "value": 8, "hours": 0.25}, {"id": "mine", "value": 1, "hours": 0.5, "claimed": true}],
+   "day": ["a", "b", "mine"], "left": []},
+  {"name": "claimed jobs show with no hours, even a fourth bigger one", "hours": 0,
+   "items": [{"id": "a", "value": 9, "hours": 1, "claimed": true}, {"id": "b", "value": 8, "hours": 1, "claimed": true}, {"id": "c", "value": 7, "hours": 1, "claimed": true},
+             {"id": "d", "value": 6, "hours": 1, "claimed": true}, {"id": "e", "value": 99, "hours": 0.25}],
+   "day": ["a", "b", "c", "d"], "left": ["e"]}
  ]
 }

@@ -18,11 +18,13 @@
 //   POST /api/jobs/{ref}/notes   add a note to a job's context file {text}
 //   POST /api/jobs/{ref}/priority  {}: make the job today's priority: pins its best task on today's board, or
 //                          writes a "<ref>|priority|staff" task for today -> {task_id, created}
-//   POST /api/jobs/{ref}/state     {action, ...}: stage, deadline, owner, hours, today, step_done, help, complete, reopen...
+//   POST /api/jobs/{ref}/state     {action, ...}: stage, deadline, owner, hours, today, claim, unclaim, step_done, help, complete, reopen...
 //                          (desk/public/job-state.js) -> {state}. Kept in the "_state|{ref}" item, which only this Worker writes
 //   GET  /api/todos        tasks people added: {todos, mine_private}; private ones come from D1, the signed-in person's only
-//   POST /api/todos        add one {title, who, due, job, private}; POST /api/todos/{id} {action}: done, undone, due, pass
-//   POST /api/tasks/{id}   {action, ...}: claim, unclaim, note, done, undone, snooze, pin, unpin, restore
+//   POST /api/todos        add one {title, who, due, job, private} -> {todo}; who "Everyone": a copy each -> {todos}
+//   POST /api/todos/{id}   {action}: done, undone, due, pass
+//   POST /api/tasks/{id}   {action, ...}: claim, unclaim, note, done, undone, snooze, pin, unpin, restore.
+//                          claim and unclaim may send expect: who the page last saw has it (409 if it is someone else now)
 //   GET  /api/agreements   e-signing (desk/sign/README.md): ?job={ref} one job's, ?status=all every one
 //                          (BanksSign), else those out or declined
 //   POST /api/agreements   send one for signing: form with job, title, file (the PDF), signers (JSON)
@@ -44,7 +46,7 @@
 // Who you are comes from the session, never from the request. The Worker never writes the Task column
 // (the morning run owns it), except on the staff-made "<ref>|priority|staff" items. No packages, so the same file runs in Node for desk/worker/test.mjs.
 
-import { changeJob, newTodo, changeTodo, ChangeError } from "../../public/job-state.js";
+import { changeJob, newTodos, changeTodo, EVERYONE, ChangeError } from "../../public/job-state.js";
 
 const G = "https://graph.microsoft.com/v1.0";
 const MS = "https://login.microsoftonline.com";
@@ -616,7 +618,7 @@ async function jsonBody(request) {
   return readBody(request);
 }
 
-// Reads the item with its eTag, saves edit(what it holds) -> {data, day, title}, and tries again if someone else saved first.
+// Reads the item with its eTag, saves (await) edit(what it holds) -> {data, day, title}, and tries again if someone else saved first.
 // make: create the item when there is none; without it, a missing item is a 404.
 async function saveOwn(env, id, edit, make) {
   for (let i = 0; i < TRIES; i++) {
@@ -624,7 +626,7 @@ async function saveOwn(env, id, edit, make) {
     if (!item && !make) throw new HttpError(404, "That task is no longer there.");
     const held = item ? obj(parseJson(item.fields?.Notes, null)) : {};
     if (!held) throw new HttpError(500, "What was saved before could not be read, so nothing was changed. Ask Maxwell.");
-    const { data, day, title } = edit(held);
+    const { data, day, title } = await edit(held);
     const fields = { Title: title.slice(0, 255), BoardDate: day, Notes: JSON.stringify(data) };
     const r = item
       ? await graph(env, "PATCH", `${itemsUrl(env)}/${encodeURIComponent(item.id)}/fields`, { body: fields, headers: item.eTag ? { "If-Match": item.eTag } : {} })
@@ -641,7 +643,15 @@ async function changeJobState(request, env, me, rawRef) {
   try { ref = decodeURIComponent(rawRef); } catch { throw new HttpError(400, "That job address is not valid."); }
   if (!/^C\d{1,5}-\d{1,4}$/.test(ref) || !(job = (await itemsWhere(env, "TaskId", `_job|${ref}`))[0])) throw new HttpError(404, "There is no job with that reference.");
   const body = await jsonBody(request), ctx = { ...context(env, me), row: obj(parseJson(job.fields?.Task, null)) || {} };
-  return json({ ref, state: await saveOwn(env, `_state|${ref}`, (st) => ({ data: changeJob(st, body, ctx), day: "_state", title: `Changes to ${ref}` }), true) });
+  // who the board's card for this step is claimed by: it counts until the job has a claim of its own. Read again on each try.
+  // Only a card on the board that is up, as on the page: an older one may still hold a name nobody can see
+  const step = ["claim", "unclaim", "step_done", "step_undo"].includes(body.action) && ctx.row.Plan?.task;
+  const card = async () => {
+    if (!step) return undefined;
+    const [f, up] = (await Promise.all([step, META].map((id) => itemsWhere(env, "TaskId", id)))).map((l) => l[0]?.fields);
+    return (f?.BoardDate === up?.BoardDate && f?.ClaimedBy) || "";
+  };
+  return json({ ref, state: await saveOwn(env, `_state|${ref}`, async (st) => ({ data: changeJob(st, body, { ...ctx, card: await card() }), day: "_state", title: `Changes to ${ref}` }), true) });
 }
 
 const PRIVATE = "p-";      // private tasks: in D1, only ever read and changed with the owner's own sign-in email
@@ -661,7 +671,8 @@ async function readTodos(env, email) {
 }
 
 async function addTodo(request, env, me, email) {
-  const body = await jsonBody(request), t = newTodo(body, context(env, me)), id = crypto.randomUUID();
+  const body = await jsonBody(request), all = newTodos(body, context(env, me)), t = all[0], id = crypto.randomUUID();
+  if (body.who === EVERYONE) return addForEveryone(env, all);
   if (body.private === true) {
     if (!(await privateRows(env, email))) throw new HttpError(503, NO_PRIVATE);
     await env.DB.prepare("INSERT INTO private_tasks (id, owner, open, data) VALUES (?, ?, 1, ?)").bind(PRIVATE + id, email, JSON.stringify(t)).run();
@@ -669,6 +680,40 @@ async function addTodo(request, env, me, email) {
   }
   await saveOwn(env, `_todo|${id}`, () => ({ data: t, day: "_todo", title: t.title }), true);
   return json({ todo: { ...t, id } }, 201);
+}
+
+// A copy each. One that fails is tried once more. If some are still missing the error says whose, and adding the same task
+// again only makes those. The group's id, and each copy's, are worked out from the task as it was first written and who the
+// copy is for, so a copy since ticked off or moved to another day still counts, and two sends at once make the same copies.
+// Once everyone has ticked theirs, the same task again is a new one.
+const idFrom = async (...parts) => {
+  const h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(parts))))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return h.slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+};
+async function addForEveryone(env, all) {
+  const { title, due, job, by } = all[0], made = (await Promise.all(["_todo", "_tododone"].map((d) => itemsWhere(env, "BoardDate", d)))).flat()
+    .map((it) => ({ ...obj(parseJson(it.fields?.Notes, null)), id: String(it.fields?.TaskId || "").slice("_todo|".length) }));
+  let todos, had;
+  for (let n = 0; ; n++) {
+    const group = await idFrom(title, due, job, by, n);
+    had = new Map(made.filter((t) => t.group === group).map((t) => [t.id, t]));
+    todos = await Promise.all(all.map(async (t) => { const id = await idFrom(group, t.who); return had.get(id) || { ...t, group, id }; }));
+    if (!todos.every((t) => had.has(t.id) && t.done)) break;
+  }
+  let left = todos.filter((t) => !had.has(t.id));
+  for (let go = 0; go < 2 && left.length; go++) {
+    const failed = [];
+    for (const t of left) {
+      const { id, ...data } = t;
+      try { await saveOwn(env, `_todo|${id}`, (was) => ({ data: was.title ? was : data, day: was.done ? "_tododone" : "_todo", title: t.title }), true); }
+      catch (err) { console.error("desk worker: a copy of a task for everyone was not saved:", err?.message); failed.push(t); }
+    }
+    left = failed;
+  }
+  if (!left.length) return json({ todos }, 201);
+  const said = (l) => l.map((t) => t.who).join(", ").replace(/, ([^,]*)$/, " and $1"), saved = todos.filter((t) => !left.includes(t));
+  throw new HttpError(502, saved.length ? `This was saved for ${said(saved)}, but not for ${said(left)}. Press Add task again: it only adds the missing one${left.length > 1 ? "s" : ""}.`
+    : "This was not saved for anyone. Try again in a minute.");
 }
 
 async function editTodo(request, env, me, email, id) {
@@ -1156,9 +1201,10 @@ const isTime = (s) => typeof s === "string" && s.length <= 40 && /^\d{4}-\d{2}-\
 // never from the request. edit runs again on each try, so a note is added to the latest notes.
 function planChange(body, env, me) {
   const now = new Date().toISOString();
+  const held = (s) => { if ("expect" in body && s.claimed_by && s.claimed_by !== me && s.claimed_by !== body.expect) throw new HttpError(409, `${s.claimed_by} claimed this a moment ago.`); };
   switch (body.action) {
-    case "claim": return () => ({ ClaimedBy: me });
-    case "unclaim": return () => ({ ClaimedBy: "" });
+    case "claim": return (s) => { held(s); return { ClaimedBy: me }; };
+    case "unclaim": return (s) => { held(s); return { ClaimedBy: "" }; };
     case "pin": return () => ({ Pinned: true });
     case "unpin": return () => ({ Pinned: false });
     case "undone": return () => ({ Done: "" });

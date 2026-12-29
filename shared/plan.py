@@ -127,27 +127,30 @@ class Day:
 
 
 def fill(items, hours, today):
-    """One person's items -> (on the day, left over), both in priority order. "picked" items (Do today) go first."""
+    """One person's items -> (on the day, left over), both in priority order. "picked" items (Do today) go first.
+    "claimed" items always go on, in their usual place."""
     day, left = Day(hours), []
     for t in sorted(items, key=lambda t: (not t.get("picked"), order_key(t, today))):
-        if not day.add(t, must=bool(t.get("picked")) or tier(t, today) == 1): left.append(t)
+        if not day.add(t, must=bool(t.get("picked") or t.get("claimed")) or tier(t, today) == 1): left.append(t)
     return day.items, left
 
 
 # ---------------------------------------------------------------- the whole team (the morning board)
 def share_out(tasks, team, today, max_cards=60):
-    """-> [(task, person)] in priority order. A claimed task is its claimer's and gets their time first; admin work goes to the admin staff first,
+    """-> [(task, person)] in priority order. A claimed task is its claimer's, whatever time they have (in or not), and
+    gets their time first; admin work goes to the admin staff first,
     then a surveyor; surveying work to the job's owner, or with no owner in the firm to the surveyor with most time left.
     When the owner is off, only a fixed deadline moves to whoever has the most time ("covering")."""
     days = {m["name"]: Day(m["hours"]) for m in team}
     role = {m["name"]: str(m.get("role") or "").lower() for m in team}
     free = lambda r: sorted((n for n in days if role[n] == r), key=lambda n: days[n].used - days[n].room)
     out = []
-    for t in sorted(tasks, key=lambda t: (not t.get("picked"), t.get("claimer") not in days, order_key(t, today))):
+    for t in sorted(tasks, key=lambda t: (not t.get("picked"), not t.get("claimer"), order_key(t, today))):
         if len(out) >= max_cards: break
-        must = bool(t.get("picked")) or tier(t, today) == 1
         claimer, owner = t.get("claimer"), t.get("owner")
-        if claimer in days: who = [claimer]
+        if claimer and claimer not in days: out.append((t, claimer)); continue     # theirs still: no one else's time
+        must = bool(t.get("picked") or claimer) or tier(t, today) == 1
+        if claimer: who = [claimer]
         elif t.get("role") == "Admin": who = free("admin") + free("surveying")
         elif owner in days: who = [owner]
         elif owner and not must: continue

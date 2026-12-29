@@ -1158,7 +1158,7 @@ export function signPage(root, store, { jobs, onCount } = {}) {
   openBtn.onclick = () => { form.hidden = false; openBtn.hidden = true; openBtn.setAttribute("aria-expanded", "true"); form.querySelector("input")?.focus(); showPageNote(); form.checkMail(); };
   form.checkMail().then(showPageNote);   // on load: is this person's Outlook connected?
 
-  // filters and search, like Today's board
+  // filters and search, like All jobs
   const bar = el("nav", "filters"); bar.setAttribute("aria-label", "Show");
   const pills = el("div", "pills"); pills.setAttribute("role", "tablist");
   const search = el("label", "search");

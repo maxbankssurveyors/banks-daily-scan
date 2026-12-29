@@ -1,6 +1,7 @@
-// Banks job board: today's ranked tasks, explained for someone new, claimed and ticked off by the team.
+// Banks job board: the page itself. My day (work.js) is one list to claim from and tick off; each task opens in a sheet that
+// explains it for someone new.
 // Two modes:
-//   demo (default): reads demo-board.json, keeps claims, notes, pins, snoozes and ticks in this browser only.
+//   demo (default): reads demo-board.json, keeps claims, notes, tasks and ticks in this browser only.
 //   live: <meta name="board-api"> (or ?api=/api, on this computer only). GET {api}/board, POST {api}/tasks/{id}
 //         {action, ...}. The desk Worker (desk/worker) answers both from the SharePoint "Job board" List.
 
@@ -8,9 +9,9 @@ import { icon } from "./icons.js";
 import { renderPack, packProgress, drafting, progressMeter } from "./pack.js";
 import { renderJobs, renderJob } from "./jobs.js";
 import { renderDebtors, debtLines } from "./debtors.js";
-import { withState, dayFor, archived, completed, whose, parked, lookAgain } from "./day.js";
-import { renderDay, daySummary, renderArchive, manageBox, addTask } from "./work.js";
-import { changeJob, newTodo, changeTodo } from "./job-state.js";
+import { withState, archived, completed, claimer, parked, lookAgain, looseCards, jobItem, cardItem } from "./day.js";
+import { renderDay, daySummary, myDay, holder, claimItem, unclaimItem, keepFocus, renderArchive, manageBox } from "./work.js";
+import { changeJob, newTodos, changeTodo } from "./job-state.js";
 import { asking } from "./ask.js";
 import { agreementStore, signPage, waitingCount, autoSaveSigned } from "./agreements.js";
 
@@ -22,8 +23,7 @@ const API = $('meta[name="board-api"]')?.content || (LOCAL && new URLSearchParam
 const POLL_MS = 30_000;
 const KIND = { priority: "Priority", reply: "Reply", chase: "Chase", bill: "Bill", check: "Check", review: "Check a draft", draft: "Write", setup: "Set up", admin: "Admin" };
 
-const state = { board: null, me: "", filter: "all", q: "", open: null, showSnoozed: false, undo: null, view: "day", report: null };
-const els = new Map();   // task id -> card <li>, reused so focus survives a refresh
+const state = { board: null, me: "", open: null, undo: null, view: "day", report: null };
 
 // ---------------- data ----------------
 const store = API ? liveStore() : demoStore();
@@ -42,7 +42,6 @@ function demoStore() {
     async load() {
       const b = await (await fetch("demo-board.json", { cache: "no-store" })).json();
       const saved = JSON.parse(localStorage.getItem(key(b)) || "{}");
-      for (const p of JSON.parse(localStorage.getItem(`${key(b)}-priority`) || "[]")) if (!b.tasks.some((t) => t.id === p.id)) b.tasks.push(p);
       for (const t of b.tasks) Object.assign(t, saved[t.id] || {});
       const packs = JSON.parse(localStorage.getItem(`${key(b)}-reports`) || "{}");
       for (const r of b.reports || []) if (packs[r.id]) r.pack_state = packs[r.id];
@@ -54,11 +53,15 @@ function demoStore() {
     },
     async jobs() { return { jobs: state.board.jobs || [], states: demoKept("states") }; },
     async change(ref, body) {
-      const all = demoKept("states"); all[ref] = changeJob(all[ref] || {}, body, { ...demoCtx(), row: (state.board.jobs || []).find((x) => x["Job ref"] === ref) });
+      const all = demoKept("states"), row = (state.board.jobs || []).find((x) => x["Job ref"] === ref);
+      all[ref] = changeJob(all[ref] || {}, body, { ...demoCtx(), row, card: task(row?.Plan?.task)?.claimed_by || "" });
       demoKept("states", all); return all[ref];
     },
     async todos() { const all = demoKept("todos", null, []).filter((t) => !t.done); return { todos: all.filter((t) => !t.private), mine_private: all.filter((t) => t.private && t.by === state.me) }; },
-    async addTodo(body) { const t = { ...newTodo(body, demoCtx()), id: crypto.randomUUID(), private: body.private === true }; demoKept("todos", [...demoKept("todos", null, []), t]); return t; },
+    async addTodo(body) {
+      const ts = newTodos(body, demoCtx()).map((t) => ({ ...t, id: crypto.randomUUID(), private: body.private === true }));
+      demoKept("todos", [...demoKept("todos", null, []), ...ts]); return ts;
+    },
     async todo(id, body) {
       const all = demoKept("todos", null, []), i = all.findIndex((t) => t.id === id);
       all[i] = { ...all[i], ...changeTodo(all[i], body, demoCtx()) }; demoKept("todos", all); return all[i];
@@ -90,26 +93,9 @@ function demoStore() {
       all[r.id] = form; localStorage.setItem(k, JSON.stringify(all));
       return { form, link: `https://sign.banks-surveyors.co.uk/f/${form?.id || "demo"}/demo-link-opens-nothing` };
     },
-    // demo of POST /api/jobs/{ref}/priority: pin the job's card on today's board, or add a card for today only
-    async priority(ref) {
-      const b = state.board, me = b.me || state.me || "You";
-      const on = b.tasks.filter((t) => t.job_ref === ref && onToday(t) && !t.done && !isSnoozed(t)).sort((x, y) => (x.rank ?? 99) - (y.rank ?? 99))[0];
-      if (on) { on.pinned = true; await this.act(on); return { task_id: on.id, created: false }; }
-      const j = (b.jobs || []).find((x) => x["Job ref"] === ref);
-      if (!j) throw new Error(`There is no job ${ref}.`);
-      const what = j["Job in short"] || ref, id = `${ref}|priority|staff`;
-      const t = { id, kind: "priority", title: `Work on ${what}`, job_ref: ref, score: 0, effort_h: 1, due: j.Deadline || null, value: null,
-        why: `Made today's priority by ${me}.`, about_task: [j["In plain English"], j["Next step"] && `Next step: ${j["Next step"]}`].filter(Boolean),
-        you_need: [], client: { name: j.Client }, job: what, words: [], steps: [], done_looks_like: "", links: [], email: null,
-        ask: "Surveyor", person: me, detail: "", on_board: true, rank: 0, pinned: true, claimed_by: me, notes: [], done: null, snoozed_until: null };
-      const k = `${key(b)}-priority`, kept = JSON.parse(localStorage.getItem(k) || "[]").filter((x) => x.id !== id);
-      localStorage.setItem(k, JSON.stringify([...kept, t]));
-      b.tasks = b.tasks.filter((x) => x.id !== id).concat(t); await this.act(t);
-      return { task_id: id, created: true };
-    },
     async act(t) {
       const all = JSON.parse(localStorage.getItem(key(state.board)) || "{}");
-      all[t.id] = { claimed_by: t.claimed_by, notes: t.notes, pinned: t.pinned, snoozed_until: t.snoozed_until, done: t.done };
+      all[t.id] = { claimed_by: t.claimed_by, notes: t.notes, snoozed_until: t.snoozed_until, done: t.done };
       localStorage.setItem(key(state.board), JSON.stringify(all));
     },
   };
@@ -127,7 +113,7 @@ function liveStore() {
       ...(body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
     signIn(r);
     const out = await r.json().catch(() => null);
-    if (!r.ok || !out) throw new Error(out?.error || `That was not saved (${r.status}). Try again.`);
+    if (!r.ok || !out) throw Object.assign(new Error(out?.error || `That was not saved (${r.status}). Try again.`), { status: r.status });
     return out;
   };
   return {
@@ -155,7 +141,7 @@ function liveStore() {
       });
       signIn(r);
       const body = await r.json().catch(() => null);
-      if (!r.ok) throw new Error(body?.error || `That change was not saved (${r.status}). Try again.`);
+      if (!r.ok) throw Object.assign(new Error(body?.error || `That change was not saved (${r.status}). Try again.`), { status: r.status });
       return body;   // the task's state as saved, with the Worker's own names and times
     },
     async jobs() {          // every job's short row; the Worker reads them from the List (written each morning)
@@ -167,17 +153,8 @@ function liveStore() {
     },
     async change(ref, body) { return (await send(`/jobs/${encodeURIComponent(ref)}/state`, body)).state; },
     async todos() { return send("/todos"); },
-    async addTodo(body) { return (await send("/todos", body)).todo; },
+    async addTodo(body) { const r = await send("/todos", body); return r.todos || [r.todo]; },
     async todo(id, body) { return (await send(`/todos/${encodeURIComponent(id)}`, body)).todo; },
-    async priority(ref) {   // make the job today's priority: {task_id, created}
-      const r = await fetch(`${API}/jobs/${encodeURIComponent(ref)}/priority`, {
-        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: "{}",
-      });
-      signIn(r);
-      const body = await r.json().catch(() => null);
-      if (!r.ok) throw new Error(body?.error || `It was not made today's priority (${r.status}). Try again.`);
-      return body;
-    },
     async job(ref) {        // one job's card
       const r = await fetch(`${API}/jobs/${encodeURIComponent(ref)}`, { credentials: "include", cache: "no-store" });
       signIn(r);
@@ -256,6 +233,7 @@ function workingDaysUntil(s) {
   while (x < end) { x.setDate(x.getDate() + 1); if (x.getDay() % 6) n++; }
   return n;
 }
+function lastWorkday(s) { const x = d(s); while (!(x.getDay() % 6)) x.setDate(x.getDate() - 1); return x.toISOString().slice(0, 10); }
 function addDays(s, n) { const x = d(s); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); }
 function nextMonday(s) { const x = d(s); x.setDate(x.getDate() + ((8 - x.getDay()) % 7 || 7)); return x.toISOString().slice(0, 10); }
 
@@ -307,31 +285,8 @@ function dueFact(t) {
 function greeting() { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; }
 function avatar(name) { const a = el("span", "avatar" + (name === state.me ? " me" : ""), initials(name)); a.setAttribute("aria-hidden", "true"); return a; }
 
-// ---------------- the list ----------------
-function order() {
-  const ts = state.board.tasks.slice();
-  if (!API) {   // demo: number the tasks by score. Live: the morning run's Rank, from the Worker, is the order
-    ts.sort((a, b) => b.score - a.score);
-    ts.filter((t) => t.kind !== "priority").forEach((t, i) => (t.rank = i + 1));
-  }
-  const rank = (t) => t.rank ?? Infinity;   // the morning order is fixed; pinning only lifts a task to the top
-  const top = (t) => (t.kind === "priority" ? 1 : 0);   // a job made today's priority goes above everything
-  return ts.sort((a, b) => (!!a.done - !!b.done) || (top(b) - top(a)) || (b.pinned - a.pinned) || (rank(a) - rank(b) || 0));
-}
-
-function visible(t) {
-  if (isSnoozed(t) && !state.showSnoozed) return false;
-  if (state.filter === "open" && (t.claimed_by || t.done)) return false;
-  if (state.filter === "mine" && t.claimed_by !== state.me) return false;
-  if (state.filter === "done" && !t.done) return false;
-  if (state.q) {
-    const hay = [t.title, t.job_ref, t.client?.name, t.job, KIND[t.kind]].join(" ").toLowerCase();
-    if (!state.q.toLowerCase().split(/\s+/).every((w) => hay.includes(w))) return false;
-  }
-  return true;
-}
-
-let firstPaint = true, shownReports = null;
+// ---------------- drawing the page ----------------
+let shownReports = null;
 function render() {
   countViews();
   for (const a of document.querySelectorAll(".side-nav a")) {
@@ -339,166 +294,24 @@ function render() {
   }
   const onReports = state.view === "reports", onJobs = state.view === "jobs", onSign = state.view === "sign", onDebtors = state.view === "debtors";
   const onDay = state.view === "day", onArchive = state.view === "archive";
-  $("#board-view").hidden = state.view !== "today"; $("#day-view").hidden = !onDay; $("#archive-view").hidden = !onArchive; $("#reports-view").hidden = !onReports; $("#jobs-view").hidden = !onJobs;
+  $("#day-view").hidden = !onDay; $("#archive-view").hidden = !onArchive; $("#reports-view").hidden = !onReports; $("#jobs-view").hidden = !onJobs;
   $("#sign-view").hidden = !onSign; $("#debtors-view").hidden = !onDebtors;
-  $("#ring").hidden = state.view !== "today";
-  if (state.view !== "today") {
-    $("#hello-date").textContent = dayName(state.board.date);
-    $("#hello").textContent = onDay ? `${greeting()}, ${state.me}.` : onArchive ? "Archive" : onReports ? "Reports" : onSign ? "BanksSign" : onDebtors ? "Debtors list" : "All jobs";
-    $("#hello-sum").textContent = onDay ? (jobsCache ? daySummary(workCtx()) : "Loading your day…")
+  $("#hello-date").textContent = dayName(state.board.date);
+  $("#hello").textContent = onDay ? `${greeting()}, ${state.me}.` : onArchive ? "Archive" : onReports ? "Reports" : onSign ? "BanksSign" : onDebtors ? "Debtors list" : "All jobs";
+  $("#hello-sum").textContent = onDay ? (jobsCache ? daySummary(workCtx()) : "Loading your day…")
       : onArchive ? "Completed and paid jobs. Nothing is deleted: open one to see it as it was, or reopen it."
       : onReports
       ? "Answer the questions and add the photos for each report. Once everything is in, press Draft report."
       : onDebtors ? "Every invoice still to be paid, as Xero shows it. Open one to see its job card."
       : onSign ? "Send any agreement to be signed online. Each person signs in turn: BanksSign emails them their link from your Outlook when it's their turn."
       : "Every job on the master. Search for anything, then open a job to see its job card.";
-  }
-  $("#me-avatar").textContent = initials(state.me || "?");
-  if (onReports || onJobs || onSign || onDebtors || onDay || onArchive) {
-    const k = `${state.view}|${state.report}|${state.job}`;
-    if (shownReports !== k) { shownReports = k; onReports ? renderReports() : onSign ? drawSign() : onDebtors ? drawDebtors() : onDay || onArchive ? drawWork() : drawJobs(); }
-    if (state.open) { const t = task(state.open); t ? fillSheet(t) : closeSheet(); }
-    return;
-  }
-  shownReports = null;
-  const b = state.board, ts = order().filter(onToday), live = ts.filter((t) => !isSnoozed(t));
-  const teamH = b.team.reduce((s, p) => s + p.hours, 0);
-  const workH = live.reduce((s, t) => s + t.effort_h, 0);
-  const done = live.filter((t) => t.done).length;
-  const claimed = live.filter((t) => t.claimed_by && !t.done).length;
-  const mine = live.filter((t) => t.claimed_by === state.me && !t.done).length;
-
-  // hello and the ring
-  if (state.view === "today") {
-  $("#hello-date").textContent = dayName(b.date);
-  $("#hello").textContent = `${greeting()}, ${state.me}.`;
-  $("#hello-sum").textContent = `${live.length} tasks on today's board, ${hours(workH)} of work, and the team has ${+teamH.toFixed(1)} hours. `
-    + (done === live.length && live.length ? "Everything is done." : mine ? `You have ${mine} claimed.` : "Claim one to get started.");
-  const pct = (n) => (live.length ? (n / live.length) * 100 : 0);
-  $(".ring-done").style.strokeDasharray = `${pct(done)} 100`;
-  $(".ring-claimed").style.strokeDasharray = `${pct(done + claimed)} 100`;
-  $("#ring-n").textContent = done;
-  $("#ring-of").textContent = `of ${live.length} done`;
-  $("#ring").title = `${done} done, ${claimed} claimed, ${live.length - done - claimed} not claimed yet`;
-  }
-  const stale = !b.demo && b.date !== today();
+  const last = lastWorkday(today()), stale = onDay && !state.board.demo && state.board.date < last;
   $("#stale").hidden = !stale;
-  if (stale) $("#stale").textContent = `This board was not refreshed this morning. It shows ${dayName(b.date)}'s list. Claims and notes still save.`;
-
-  const n = { all: live.length, open: live.filter((t) => !t.claimed_by && !t.done).length, mine: live.filter((t) => t.claimed_by === state.me).length, done };
-  for (const btn of $("#tabs").children) {
-    btn.replaceChildren(btn.dataset.label ||= btn.textContent.trim());
-    btn.append(el("span", "n", n[btn.dataset.f]));
-  }
-
-  // cards, moved only when their place changes (so focus and typing survive), then animated from where they were
-  const openL = $("#cards"), doneL = $("#cards-done"), before = new Map();
-  for (const [id, li] of els) if (li.isConnected) before.set(id, li.getBoundingClientRect().top);
-  const shown = ts.filter(visible), idx = new Map([[openL, 0], [doneL, 0]]);
-  shown.forEach((t, i) => {
-    const li = update(t), list = t.done ? doneL : openL, k = idx.get(list);
-    if (list.children[k] !== li) list.insertBefore(li, list.children[k] || null);
-    idx.set(list, k + 1);
-    if (firstPaint) li.style.setProperty("--i", i);
-  });
-  for (const [id, li] of els) if (!shown.some((t) => t.id === id)) li.remove();
-  $("#done-head").hidden = !doneL.children.length;
-
-  if (firstPaint) {
-    firstPaint = false;
-    if (!reduced()) { openL.classList.add("intro"); doneL.classList.add("intro"); setTimeout(() => { openL.classList.remove("intro"); doneL.classList.remove("intro"); }, 1400); }
-  } else if (!reduced()) {
-    for (const t of shown) {
-      const li = els.get(t.id), was = before.get(t.id);
-      if (was == null) { li.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" }); continue; }
-      const dy = was - li.getBoundingClientRect().top;
-      if (Math.abs(dy) > 1) li.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 360, easing: "cubic-bezier(.2,.8,.2,1)" });
-    }
-  }
-
-  const empty = $("#empty"), openShown = shown.filter((t) => !t.done).length;
-  const allDone = shown.length && !openShown && state.filter === "all" && !state.q;
-  empty.hidden = shown.length > 0 && !allDone;
-  empty.textContent = allDone ? "Everything on today's board is done. Nice work, team."
-    : state.q ? `Nothing on today's board matches "${state.q}".`
-    : state.filter === "mine" ? "You haven't claimed anything yet. Choose Claim on a task to take it."
-    : state.filter === "done" ? "Nothing is done yet today."
-    : state.filter === "open" ? "Every task on today's board has been claimed." : "There is nothing on today's board.";
-  const sn = ts.filter(isSnoozed).length, tog = $("#snoozed-toggle");
-  tog.hidden = !sn;
-  tog.textContent = state.showSnoozed ? "Hide snoozed tasks" : `Show ${sn} snoozed ${sn === 1 ? "task" : "tasks"}`;
-
+  if (stale) $("#stale").textContent = `The list was not refreshed this morning. It is from ${dayName(state.board.date)}. What you change still saves.`;
+  $("#me-avatar").textContent = initials(state.me || "?");
+  const k = `${state.view}|${state.report}|${state.job}`;
+  if (shownReports !== k) { shownReports = k; onReports ? renderReports() : onSign ? drawSign() : onDebtors ? drawDebtors() : onDay || onArchive ? drawWork() : drawJobs(); }
   if (state.open) { const t = task(state.open); t ? fillSheet(t) : closeSheet(); }
-}
-
-let footN = 0;
-// a job ref that opens the job's page (its job card)
-function refLink(ref) {
-  const a = el("a", "ref-link"); a.href = `#job=${encodeURIComponent(ref)}`; a.title = `Open the job page for ${ref}`;
-  a.innerHTML = svg("ref"); a.append(ref); return a;
-}
-
-function build(t) {
-  const id = t.id, T = () => task(id) || t;   // the live board is reloaded every 30 s, so always look the task up again
-  const li = el("li", "card"); li.dataset.id = id;
-  const open = el("button", "card-open"); open.type = "button"; open.setAttribute("aria-haspopup", "dialog");
-  open.append(el("span", "card-top"), el("span", "card-title"));
-  // the footer sits outside the button, so its job ref can be a link; clicking the rest of it still opens the task
-  const foot = el("div", "card-foot"); foot.id = `card-foot-${++footN}`; open.setAttribute("aria-describedby", foot.id);
-  const who = el("div", "card-who");
-  const pin = el("button", "pin"); pin.type = "button"; pin.innerHTML = svg("star");
-  li.append(open, foot, who, pin);
-  open.onclick = () => openSheet(id);
-  li.onclick = (e) => { if (!e.target.closest("a, button, .card-who")) openSheet(id); };
-  pin.onclick = () => act(T(), T().pinned ? "unpin" : "pin");
-  return li;
-}
-
-function update(t) {
-  let li = els.get(t.id);
-  if (!li) { li = build(t); els.set(t.id, li); }
-  const mine = t.claimed_by === state.me;
-  li.className = "card" + (t.pinned && !t.done ? " is-pinned" : "") + (t.done ? " is-done" : mine ? " is-mine" : "");
-
-  const top = $(".card-top", li); top.replaceChildren();
-  if (t.done) { const m = el("span", "done-mark"); m.innerHTML = svg("tick"); top.append(m); }
-  top.append(el("span", `tag t-${t.kind}`, KIND[t.kind] || t.kind));
-  if (t.person === "Admin" || t.person === "Surveyor") top.append(el("span", "tag t-role", t.person));
-  if (t.fixed && !t.done) top.append(el("span", "tag t-fixed", "Fixed deadline"));
-  if (t.kind === "priority" && onToday(t)) top.append(el("span", "rank", "Today's priority"));
-  else if (t.rank != null && onToday(t)) top.append(el("span", "rank", `#${t.rank}`));
-  else if (!onToday(t)) top.append(el("span", "rank", "not on today's board"));
-  if (t.value?.amount) {
-    const m = el("span", "money", money(t.value.amount));
-    m.append(el("small", null, t.value.estimated ? "estimate" : t.kind === "bill" ? "to bill" : "fee"));
-    m.title = t.value.basis ? `Where this figure comes from: ${t.value.basis}` : "";
-    top.append(m);
-  }
-  $(".card-title", li).textContent = t.title;
-  const foot = $(".card-foot", li); foot.replaceChildren(fact("client", t.client.name));
-  if (t.done) foot.append(fact("tick", `Done by ${t.done.by === state.me ? "you" : t.done.by} at ${timeOf(t.done.at)}`));
-  else {
-    if (t.job_ref) foot.append(refLink(t.job_ref));
-    const due = dueFact(t); if (due) foot.append(due); foot.append(fact("time", hours(t.effort_h)));
-    const rep = reportFor(t), pr = rep && packProgress(rep);
-    if (pr) foot.append(drafting(rep) ? fact("ok", "Drafting asked for", "pack-ready") : pr.ready ? fact("ok", "Ready to draft: press Draft report", "pack-ready") : fact("need", `Report pack: questions ${pr.qDone}/${pr.qAll}${pr.qAgent ? ` (${pr.qAgent} filled in by the agent, to tick)` : ""}, photos ${pr.pDone}/${pr.pAll}`, "pack-wait"));
-  }
-
-  const who = $(".card-who", li); who.replaceChildren();
-  if (!t.done && t.claimed_by) who.append(avatar(t.claimed_by), mine ? "You" : t.claimed_by);
-  else if (!t.done) {
-    const c = el("button", "claim-quick", "Claim"); c.type = "button";
-    c.setAttribute("aria-label", `Claim: ${t.title}`);
-    c.onclick = () => act(task(t.id) || t, "claim");
-    who.append(c);
-  }
-  const pin = $(".pin", li);
-  pin.hidden = !!t.done;
-  pin.innerHTML = svg(t.pinned ? "starFill" : "star");
-  pin.setAttribute("aria-pressed", !!t.pinned);
-  pin.setAttribute("aria-label", t.pinned ? `Unpin: ${t.title}` : `Pin to the top: ${t.title}`);
-  pin.title = t.pinned ? "Unpin" : "Pin to the top";
-  return li;
 }
 
 // ---------------- the sheet: one task, explained in full ----------------
@@ -573,7 +386,6 @@ function reportFor(t) { return reports().find((r) => r.task === t.id) || (t.kind
 const packTimers = new Map();   // one per report, so saving one never drops another's change
 const packWaiting = new Map();  // report id -> the promises waiting on its next save
 function savePack(r) {
-  for (const t of state.board.tasks) if (reportFor(t) === r && els.has(t.id)) update(t);
   countViews();
   clearTimeout(packTimers.get(r.id));
   const done = new Promise((resolve) => { if (!packWaiting.has(r.id)) packWaiting.set(r.id, []); packWaiting.get(r.id).push(resolve); });
@@ -622,15 +434,14 @@ function renderReports() {
   if (n > 0) root.append(el("p", "rep-planning", n === 1 ? "1 more report being prepared" : `${n} more reports being prepared`));
 }
 
-// ---------------- views: today's board, the full board, reports ----------------
+// ---------------- views ----------------
 const onToday = (t) => t.on_board !== false;
 function countViews() {
   if (!state.board) return;
-  $("#n-today").textContent = state.board.tasks.filter((t) => onToday(t) && !t.done).length;
   const js = jobsCache || (state.board.jobs || []).map((j) => withState(j));
   $("#n-jobs").textContent = js.filter((j) => j["Job status"] === "Active" && !completed(j)).length || "";
   $("#n-archive").textContent = js.filter(archived).length || "";
-  $("#n-day").textContent = jobsCache ? dayFor(state.me, js, [...todos.shared, ...(todos.secret || [])], state.board.team, day0()).day.length || "" : "";
+  $("#n-day").textContent = jobsCache ? myDay(workCtx()).day.length || "" : "";
   $("#n-debtors").textContent = debtLines(jobsCache || state.board.jobs || []).length || "";
   $("#n-reports").textContent = reports().filter((r) => !drafting(r)).length || "";
 }
@@ -638,7 +449,7 @@ function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith("task=")) return;   // a task sheet opens over whichever view is showing
   const m = h.match(/^report=(.+)$/), j = h.match(/^job=(.+)$/);
-  state.view = m ? "reports" : j || h === "jobs" || h === "all" ? "jobs" : h === "reports" ? "reports" : h === "sign" ? "sign" : h === "debtors" ? "debtors" : h === "archive" ? "archive" : h === "today" ? "today" : "day";
+  state.view = m ? "reports" : j || h === "jobs" || h === "all" ? "jobs" : h === "reports" ? "reports" : h === "sign" ? "sign" : h === "debtors" ? "debtors" : h === "archive" ? "archive" : "day";
   state.report = m ? m[1] : null;
   state.job = j ? j[1] : null;
   if (state.board) { render(); scrollTo(0, 0); }
@@ -652,80 +463,126 @@ function drawSign() {
   signPage($("#sign-view"), agreements, { jobs: () => loadJobs(), onCount: showSignCount });
 }
 
-// Today's priority, from All jobs or a job's page: pin the job's card on today's board (or add one for today),
-// then show today's board with that card open
-function onBoard(ref) {   // the job's best card on today's board, or null
-  return (state.board?.tasks || []).filter((t) => t.job_ref === ref && onToday(t) && !t.done && !isSnoozed(t))
-    .sort((x, y) => (y.pinned ? 1 : 0) - (x.pinned ? 1 : 0) || (x.rank ?? 99) - (y.rank ?? 99))[0] || null;
-}
-async function makePriority(ref) {
-  const { task_id } = await store.priority(ref);
-  const r = (await loadJobs()).find((j) => j["Job ref"] === ref), c = workCtx();        // and at the top of My day, the same as Do today
-  if (r && (whose(r, c.team) || (await c.change(ref, { action: "owner", name: c.me })))) await c.change(ref, { action: "today" });
-  state.board = await store.load();
-  els.clear(); $("#cards").replaceChildren(); $("#cards-done").replaceChildren();
-  history.pushState(null, "", "#today"); route();
-  openSheet(task_id);
+// Claim, on All jobs and a job's page: the job's next step goes in the day of whoever presses it, and the page stays put
+function claiming() {
+  const c = workCtx(), mine = new Set(myDay(c).day.map((t) => t.id)), find = (ref) => c.jobs.find((j) => j["Job ref"] === ref);
+  // a job with no step of its own: its first open card is the work to claim
+  const itemFor = (r) => { const card = !r.Plan?.step && !claimer(r) && c.cards.find((t) => t.job_ref === r["Job ref"]); return card ? cardItem(card) : jobItem(r, c.today); };
+  return { note: (ref) => { const r = find(ref) || {}, off = parked(r, c.today); return mine.has(ref) || mine.has(itemFor(r).id) ? "In my day" : !off && !completed(r) && task(r.Plan?.task)?.done ? "Done today" : off ? `Back on ${shortDay(off.chase)}` : ""; },
+    claim: (ref) => { const t = itemFor(find(ref)); return claimItem(t, c, (t.job ? claimer(t.job) : t.card.claimed_by) || holder(t.id, c)); } };
 }
 
-// the jobs list is read once and kept for 10 minutes; a job's card is read each time it is opened
+// the jobs list is kept for 10 minutes, and read again with every refresh of My day, where a claim someone else makes must show;
+// a job's card is read each time it is opened
 const demoNotes = {};
-let jobsCache = null, jobsAt = 0;
-async function loadJobs() {
-  if (!jobsCache || Date.now() - jobsAt > 6e5) { const r = await store.jobs(); state.rawJobs = new Map(r.jobs.map((j) => [j["Job ref"], j])); jobsCache = r.jobs.map((j) => withState(j, r.states[j["Job ref"]], day0())); jobsAt = Date.now(); countViews(); }
+let jobsCache = null, jobsAt = 0, changes = 0;
+async function loadJobs(fresh = false) {
+  if (!fresh && jobsCache && Date.now() - jobsAt <= 6e5) return jobsCache;
+  const n = changes, r = await store.jobs();
+  if (jobsCache && n !== changes) return jobsCache;      // something was saved while this was being read: it may be out of date
+  state.rawJobs = new Map(r.jobs.map((j) => [j["Job ref"], j])); jobsCache = r.jobs.map((j) => withState(j, r.states[j["Job ref"]], day0())); jobsAt = Date.now(); countViews();
   return jobsCache;
 }
+async function saveState(ref, body) {
+  changes++;
+  try {
+    const st = await store.change(ref, body);
+    jobsCache = (jobsCache || []).map((j) => (j["Job ref"] === ref ? withState(state.rawJobs.get(ref) || j, st, day0()) : j));
+  } finally { changes++; }
+}
+// the jobs, each with who claimed its step's card on the board (a claim on the job itself beats it: day.js claimer)
+function jobsNow() {
+  const by = new Map(state.board.tasks.map((t) => [t.id, t.claimed_by]));
+  for (const r of jobsCache || []) r._card_claim = by.get(r.Plan?.task) || "";
+  return jobsCache || [];
+}
+// the job whose next step a card is, or null: that card is claimed on the job
+const stepJob = (t) => jobsNow().find((r) => r.Plan?.task === t.id && !completed(r)) || null;
+const itemOf = (t) => { const r = stepJob(t); return r ? jobItem(r, day0()) : cardItem(t); };
 
 // ---------------- My day, the Archive, and changes to jobs and tasks (work.js) ----------------
 const todos = { shared: [], secret: null };
 async function loadTodos() { const r = await store.todos(); todos.shared = r.todos || []; todos.secret = r.mine_private; }
+// cards and steps finished today, newest first; a card and its step are one line
+function doneToday(jobs) {
+  const now = day0(), is = (at) => state.board.demo || String(at || "").slice(0, 10) === now, out = [];
+  const ticked = jobs.filter((r) => parked(r, now) && r._st.step_done.at?.slice(0, 10) === now), step = (r) => r._st.step_done;
+  for (const t of state.board.tasks.filter((t) => t.done && is(t.done.at))) {
+    const r = ticked.find((r) => step(r).task === t.id);
+    out.push({ id: t.id, title: t.title, brief: t.id, ref: t.job_ref, client: t.client?.name, by: t.done.by, at: t.done.at, job: r?.["Job ref"],
+      undo: t.done.what === CLOSED ? null : () => act(task(t.id), "undone").then((ok) => ok && syncStep(t, false)) });
+  }
+  for (const r of ticked) if (!out.some((d) => d.job === r["Job ref"])) out.push({ id: r["Job ref"], title: step(r).step || "The next step", ref: r["Job ref"], client: r.Client, by: step(r).by, at: step(r).at, job: r["Job ref"],
+    undo: () => workCtx().change(r["Job ref"], { action: "step_undo" }) });
+  return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+}
 const FROM_DAY = "Done from My day", CLOSED = "Job completed";      // shared/board_list.py _PAGE_DONE
 const people = () => state.board.people || state.board.team.map((p) => p.name);
 function workCtx() {
   const redraw = () => { shownReports = null; render(); };
   // quiet: a form is open and shows the error itself
-  const tried = async (fn, quiet) => { try { return await fn(); } catch (err) { redraw(); if (quiet) throw err; toast(err.message); return null; } };
+  const tried = async (fn, quiet) => {
+    try { return await fn(); } catch (err) {
+      if (err.status === 409) await Promise.all([loadJobs(true), loadTodos()]).catch(() => {});      // someone got there first: show what they did
+      redraw(); if (quiet) throw err; toast(err.message); return null;
+    }
+  };
+  const jobs = jobsNow(), tasks = state.board.tasks;
+  // a card whose job's claim was let go is nobody's, whatever the card itself says
+  const cards = looseCards(tasks, jobs, day0()).map((t) => { const r = stepJob(t); return r ? { ...t, claimed_by: claimer(r) || null } : t; });
   return {
-    jobs: jobsCache || [], todos: todos.shared, secret: todos.secret, team: state.board.team, people: people(), me: state.me, today: day0(), toast, redraw,
+    jobs, tasks, cards, putOff: tasks.filter((t) => isSnoozed(t) && (onToday(t) || stepJob(t))), done: doneToday(jobs), todos: todos.shared, secret: todos.secret, team: state.board.team, people: people(), me: state.me, today: day0(), toast, redraw,
     head: () => { $("#hello-sum").textContent = daySummary(workCtx()); }, brief: (id) => !!id && !!task(id),
-    change: (ref, body, quiet) => tried(async () => {
-      const st = await store.change(ref, body);
-      jobsCache = (jobsCache || []).map((j) => (j["Job ref"] === ref ? withState(state.rawJobs.get(ref) || j, st, day0()) : j));
-      // the same step on today's board is ticked off too, so it is not done twice
+    card: async (id, action, extra, undone) => {
+      const t = task(id), r = t && stepJob(t);
+      // Done on a card that stands for its job's step finishes the step too
+      return action === "done" && r ? finish(t, extra.what) : act(t, action, extra, undone);
+    },
+    // undone(): what else the toast's Undo puts back
+    change: (ref, body, quiet, undone) => tried(async () => {
+      const step = jobsNow().find((j) => j["Job ref"] === ref)?._st?.step_done?.task;       // before it is put back
+      await saveState(ref, body);
+      // the step's card is ticked off too, so it is not done twice
       const t = body.action === "step_done" && task(body.task);
       if (t && !t.done) await act(t, "done", { what: FROM_DAY });
-      const back = body.action === "step_undo" && state.board.tasks.find((x) => x.job_ref === ref && x.done?.what === FROM_DAY);
+      const back = body.action === "step_undo" && state.board.tasks.find((x) => x.job_ref === ref && x.done && (x.id === step || x.done.what === FROM_DAY));
       if (back) await act(back, "undone");
-      // a completed job's cards leave today's board for everyone (its bill stays if there is one to raise); reopened, they come back
+      // a completed job's cards leave My day for everyone (its bill stays if there is one to raise); reopened, they come back
       if (body.action === "complete") for (const x of state.board.tasks.filter((x) => x.job_ref === ref && !x.done && !(x.kind === "bill" && body.invoiced === "no"))) await act(x, "done", { what: CLOSED });
       if (body.action === "reopen") for (const x of state.board.tasks.filter((x) => x.job_ref === ref && x.done?.what === CLOSED)) await act(x, "undone");
       ctxJobs.delete(ref); redraw();
-      if (body.action !== "today") toast({ stage: "Stage saved", deadline: "Deadline saved", owner: body.name ? `Given to ${body.name}` : "Owner removed", hours: "Time saved", step_done: "Done. Moved to Waiting",
-        complete: "Completed", reopen: "Reopened", help: "Flagged for help" }[body.action] || "Saved",
-        body.action === "step_done" ? () => workCtx().change(ref, { action: "step_undo" }) : body.action === "complete" ? () => workCtx().change(ref, { action: "reopen" }) : null);
+      const has = claimer(jobsNow().find((j) => j["Job ref"] === ref) || {});
+      toast({ stage: "Stage saved", deadline: "Deadline saved", owner: body.name ? `Given to ${body.name}` : "Owner removed", hours: "Time saved", step_done: `Done. It comes back on ${shortDay(body.chase || day0())}`,
+        complete: "Completed", reopen: "Reopened", help: "Flagged for help", claim: `Claimed: ${ref} is in your day`, unclaim: has ? `Back with ${has}` : "Unclaimed", step_undo: "Put back" }[body.action] || "Saved",
+        { step_done: () => workCtx().change(ref, { action: "step_undo" }), complete: () => workCtx().change(ref, { action: "reopen" }),
+          claim: async () => { if (await workCtx().change(ref, { ...body, action: "unclaim", back: true })) await undone?.(); },
+          unclaim: () => workCtx().change(ref, { ...body, action: "claim", expect: has }) }[body.action]);
       return jobsCache;
     }, quiet),
     todo: (id, body, quiet) => tried(async () => {
       await store.todo(id, body); await loadTodos(); redraw();
       toast(body.action === "pass" ? `Passed to ${body.who}` : body.action === "done" ? "Task done" : "Saved", body.action === "done" ? () => workCtx().todo(id, { action: "undone" }) : null);
     }, quiet),
-    add: async (body) => { const t = await store.addTodo(body); await loadTodos(); redraw(); toast(t.private ? "Added to your private list" : t.who === state.me ? "Task added" : `Task given to ${t.who}`); },
+    add: async (body) => {
+      let ts; try { ts = await store.addTodo(body); } catch (err) { loadTodos().then(redraw, () => {}); throw err; }      // some copies may have been saved
+      const t = ts[0]; await loadTodos(); redraw(); toast(t.group ? "Task given to everyone" : t.private ? "Added to your private list" : t.who === state.me ? "Task added" : `Task given to ${t.who}`);
+    },
   };
 }
-// a card ticked (or unticked) on Today's board is the same step as on My day: the job moves to Waiting, or comes back
+// a card ticked (or unticked) in its sheet is the same step as on My day: the job waits, or comes back
 async function syncStep(t, done) {
   try {
     const r = (await loadJobs()).find((j) => j["Job ref"] === t.job_ref), last = r?._st?.step_done;
-    if (!r || completed(r)) return;
+    if (!r || completed(r)) return true;
     let body = null;
     if (done && r.Plan?.task === t.id && !parked(r, day0())) body = { action: "step_done", step: r.Plan.step || "", task: t.id, chase: lookAgain(r, day0()) };
     if (!done && last && last.task === t.id) body = { action: "step_undo" };
-    if (!body) return;
-    const st = await store.change(t.job_ref, body);
-    jobsCache = jobsCache.map((j) => (j["Job ref"] === t.job_ref ? withState(state.rawJobs.get(t.job_ref) || j, st, day0()) : j));
-    shownReports = null; render();
-  } catch (err) { toast(`The card was saved, but My day was not. ${err.message}`); }
+    if (body) { await saveState(t.job_ref, body); shownReports = null; render(); }
+    return true;
+  } catch (err) { toast(done ? err.message : `The task was put back, but its job was not. ${err.message}`); return false; }
 }
+// the step first: if the job cannot be saved, the card is left alone
+const finish = async (t, what) => (await syncStep(t, true)) && act(task(t.id) || t, "done", { what });
 async function drawWork() {
   const view = state.view, root = $(view === "day" ? "#day-view" : "#archive-view");
   if (!jobsCache) root.replaceChildren(el("p", "jobs-count", "Loading…"));
@@ -735,14 +592,10 @@ async function drawWork() {
   const c = workCtx(), y = scrollY;
   view === "day" ? renderDay(root, c) : renderArchive(root, c);
   if (view === "day") c.head();
+  if (state.open && task(state.open)) fillSheet(task(state.open));       // whose it is, now the jobs are in
   countViews(); scrollTo(0, y);
 }
 let todosLoaded = null;
-$("#add-task").onclick = async () => {
-  if (!state.board) return;
-  try { await (todosLoaded ||= loadTodos()); } catch (err) { todosLoaded = null; return toast(err.message); }
-  addTask(workCtx(), state.job ? { job: state.job } : {});
-};
 async function drawDebtors() {
   const root = $("#debtors-view");
   if (!jobsCache) root.replaceChildren(Object.assign(document.createElement("p"), { className: "jobs-count", textContent: "Loading…" }));
@@ -771,7 +624,9 @@ async function drawJobs() {
   const typed = same && $("#jc-note-new")?.value, y = scrollY;
   root.dataset.job = r ? want : "";
   if (!r) {
-    renderJobs(root, jobs, (ref) => (location.hash = `job=${encodeURIComponent(ref)}`), undefined, { onBoard, priority: makePriority });
+    const y = scrollY, was = $(".jobs-table-wrap", root), x = was?.scrollLeft;         // drawn again after a claim: the page stays put
+    keepFocus(root, () => renderJobs(root, jobs, (ref) => (location.hash = `job=${encodeURIComponent(ref)}`), undefined, claiming()));
+    if (was) { $(".jobs-table-wrap", root).scrollLeft = x; scrollTo(0, y); }
     if (state.job) root.prepend(Object.assign(document.createElement("p"), { className: "jobs-count", textContent: `There is no job ${state.job}.` }));
     return;
   }
@@ -780,7 +635,7 @@ async function drawJobs() {
     tasks: state.board.tasks.filter((t) => t.job_ref === r["Job ref"] && !t.done),
     notes: r._notes || [],
     addNote: (text) => store.addNote(r["Job ref"], text),
-    onBoard: onBoard(r["Job ref"]), priority: completed(r) ? null : makePriority,
+    ...(completed(r) ? {} : claiming()),
     agreements, manage: manageBox(r, workCtx()),
   });
   if (typed) $("#jc-note-new").value = typed;
@@ -791,7 +646,7 @@ function closeSheet(fromHistory = false) {
   if (!sheet.open || sheet.classList.contains("closing")) { state.open = null; return; }
   const id = state.open; state.open = null;
   $("#s-snooze-menu").hidden = true;
-  const finish = () => { sheet.classList.remove("closing"); sheet.close(); els.get(id)?.querySelector(".card-open")?.focus({ preventScroll: true }); };
+  const finish = () => { sheet.classList.remove("closing"); sheet.close(); document.body.append($("#toast")); $(`[data-k="${CSS.escape(`open|${id}`)}"]`)?.focus({ preventScroll: true }); };
   if (reduced()) finish(); else { sheet.classList.add("closing"); closeTimer = setTimeout(finish, 180); }
   if (!fromHistory) {
     if (history.state?.task) history.back();
@@ -800,12 +655,10 @@ function closeSheet(fromHistory = false) {
 }
 
 function fillSheet(t) {
-  const mine = t.claimed_by === state.me;
+  const r = stepJob(t), by = (r ? claimer(r) : t.claimed_by) || "", mine = by === state.me;
   const tag = $("#s-tag"); tag.className = `tag t-${t.kind}`; tag.textContent = KIND[t.kind] || t.kind;
   const sref = $("#s-ref"); sref.replaceChildren();
   if (t.job_ref) { const a = el("a", null, t.job_ref); a.href = `#job=${encodeURIComponent(t.job_ref)}`; a.title = `Open the job page for ${t.job_ref}`; sref.append(a); }
-  if (t.kind === "priority") sref.append(`${t.job_ref ? ", " : ""}today's priority`);
-  else if (t.rank != null) sref.append(`${t.job_ref ? ", " : ""}number ${t.rank} on today's board`);
   showCtx(t);
   $("#s-title").textContent = typeof t.detail === "string" && t.detail.trim() ? t.detail : t.title;   // the full line when the card title was cut short
   const f = $("#s-facts"); f.replaceChildren(fact("client", t.client.name));
@@ -879,16 +732,16 @@ function fillSheet(t) {
   // the action bar
   const dl = $("#s-done-line"); dl.hidden = !t.done;
   if (t.done) dl.textContent = `Done by ${t.done.by === state.me ? "you" : t.done.by} at ${timeOf(t.done.at)}: ${t.done.what}`;
-  const claim = $("#s-claim");
+  const claim = $("#s-claim"), onClaim = document.activeElement === claim;
   claim.hidden = !!t.done;
-  claim.textContent = mine ? "Unclaim" : t.claimed_by ? `Take over from ${t.claimed_by}` : "Claim this task";
+  const has = by || (jobsCache && holder(itemOf(t).id, workCtx()));
+  if (!mine && has === state.me) claim.hidden = true;         // already in your day: there is nothing to claim
+  claim.textContent = mine ? "Unclaim" : has && has !== state.me ? `Take over from ${has}` : "Claim";
   claim.classList.toggle("is-mine", mine);
+  if (onClaim && claim.hidden) $("#s-done").focus();
   $("#s-done").textContent = t.done ? "Not done after all" : "Mark done";
   $("#s-done").classList.toggle("btn-go", !t.done && mine);
-  $(".menu-wrap", sheet).hidden = !!t.done;
-  const pin = $("#s-pin"); pin.hidden = !!t.done;
-  pin.setAttribute("aria-pressed", !!t.pinned);
-  pin.textContent = t.pinned ? "Pinned to the top" : "Pin to the top";
+  $(".menu-wrap", sheet).hidden = !!t.done || isSnoozed(t);
 }
 
 // A step is either plain text, or {do, why, clicks: [...], check}: what to do, why it matters,
@@ -920,13 +773,22 @@ sheet.addEventListener("click", (e) => {
   if (m) { const id = decodeURIComponent(m[1]); if (task(id)) { openSheet(id); $("#s-close").focus({ preventScroll: true }); } return; }
   closeSheet(); setTimeout(() => (location.hash = h.slice(1)), 200);
 });
-$("#s-claim").onclick = () => { const t = cur(); act(t, t.claimed_by === state.me ? "unclaim" : "claim"); };
+$("#s-claim").onclick = async () => {        // the same as Claim on its row
+  try { await Promise.all([loadJobs(), todosLoaded ||= loadTodos()]); } catch (err) { todosLoaded = null; return toast(err.message); }
+  const t = cur(); if (!t) return;
+  const c = workCtx(), x = itemOf(t), by = (x.job ? claimer(x.job) : t.claimed_by) || "";
+  by === state.me ? unclaimItem(x, c) : claimItem(x, c, by || holder(x.id, c));
+};
 const showDoneForm = (on) => { $("#s-done-form").hidden = !on; $("#s-buttons").hidden = on; };
 $("#s-done").onclick = () => { const t = cur(); if (t.done) return act(t, "undone").then((ok) => ok && syncStep(t, false)); showDoneForm(true); $("#s-done-what").focus(); };
 $("#s-done-cancel").onclick = () => { showDoneForm(false); $("#s-done").focus(); };
 $("#s-done-form").onsubmit = (e) => {
   e.preventDefault(); const what = $("#s-done-what").value.trim(); if (!what) return;
-  $("#s-done-what").value = ""; showDoneForm(false); const t = cur(); act(t, "done", { what }).then((ok) => ok && syncStep(t, true));
+  $("#s-done-what").value = ""; showDoneForm(false); const id = state.open, view = state.view;
+  finish(cur(), what).then((ok) => { if (ok === false) setTimeout(() => {      // not saved: the sheet comes back with what was typed, once it has finished closing
+    if (state.view !== view || (state.open && state.open !== id) || !task(id)) return;
+    openSheet(id); showDoneForm(true); $("#s-done-what").value ||= what;
+  }, 250); });
 };
 $("#s-snooze").onclick = () => { const m = $("#s-snooze-menu"); m.hidden = !m.hidden; $("#s-snooze").setAttribute("aria-expanded", !m.hidden); if (!m.hidden) m.querySelector("button").focus(); };
 for (const b of $("#s-snooze-menu").querySelectorAll("button")) b.onclick = () => {
@@ -934,50 +796,51 @@ for (const b of $("#s-snooze-menu").querySelectorAll("button")) b.onclick = () =
   act(cur(), "snooze", { until: b.dataset.d === "mon" ? nextMonday(day0()) : addDays(day0(), 1) });
 };
 $("#s-snooze-date").onchange = (e) => { if (e.target.value) { $("#s-snooze-menu").hidden = true; act(cur(), "snooze", { until: e.target.value }); e.target.value = ""; } };
-$("#s-pin").onclick = () => { const t = cur(); act(t, t.pinned ? "unpin" : "pin"); };
-$("#s-note-form").onsubmit = (e) => { e.preventDefault(); const text = $("#s-note").value.trim(); if (!text) return; $("#s-note").value = ""; act(cur(), "note", { text }); };
+$("#s-note-form").onsubmit = (e) => { e.preventDefault(); const text = $("#s-note").value.trim(); if (!text) return; $("#s-note").value = "";
+  const id = state.open; act(cur(), "note", { text }).then((ok) => { if (ok === false && state.open === id) $("#s-note").value ||= text; });      // not saved: nothing typed is lost
+};
 $("#s-note").onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("#s-note-form").requestSubmit(); };
 addEventListener("popstate", () => { const id = hashId(); id ? openSheet(id, false) : closeSheet(true); });
 
 // ---------------- actions ----------------
-const WORDS = { claim: "Claimed", unclaim: "Unclaimed", done: "Marked done", undone: "Marked not done", snooze: "Snoozed", pin: "Pinned to the top", unpin: "Unpinned", note: "Note added" };
+const WORDS = { claim: "Claimed", unclaim: "Unclaimed", done: "Marked done", undone: "Marked not done", note: "Note added" };
 
-const UNDOABLE = ["claimed_by", "pinned", "snoozed_until", "done"];   // notes are never undone
+const UNDOABLE = ["claimed_by", "snoozed_until", "done"];   // notes are never undone
 
-async function act(t, action, extra = {}) {
+async function act(t, action, extra = {}, undone = null) {
   if (!t) return;
-  const prev = structuredClone({ claimed_by: t.claimed_by, notes: t.notes, pinned: t.pinned, snoozed_until: t.snoozed_until, done: t.done });
+  // a claim shows on All jobs and the job's page too
+  const repaint = () => { if (state.view === "day" || (state.view === "jobs" && /claim$/.test(action))) shownReports = null; render(); };
+  const prev = structuredClone({ claimed_by: t.claimed_by, notes: t.notes, snoozed_until: t.snoozed_until, done: t.done });
   const now = new Date().toISOString();
   if (action === "claim") t.claimed_by = state.me;
   if (action === "unclaim") t.claimed_by = null;
-  if (action === "pin") t.pinned = true;
-  if (action === "unpin") t.pinned = false;
   if (action === "note") t.notes = [...t.notes, { by: state.me, at: now, text: extra.text }];
   if (action === "done") { t.done = { by: state.me, at: now, what: extra.what }; t.claimed_by ||= state.me; }
   if (action === "undone") t.done = null;
   if (action === "snooze") t.snoozed_until = extra.until;
-  if ((action === "done" || action === "snooze") && state.open === t.id) closeSheet();
+  if ((action === "done" || (action === "snooze" && extra.until > day0())) && state.open === t.id) closeSheet();
   const changed = UNDOABLE.filter((k) => JSON.stringify(prev[k] ?? null) !== JSON.stringify(t[k] ?? null));
-  render();
+  repaint();
   let saved;
-  try { saved = await store.act(t, action, { ...extra, by: state.me }); }
-  catch (err) { Object.assign(t, prev); render(); toast(err.message); return false; }
+  try { saved = await store.act(t, action, { ...extra, ...(/claim$/.test(action) ? { expect: prev.claimed_by || "" } : {}), by: state.me }); }
+  catch (err) { Object.assign(t, prev); repaint(); toast(err.message); if (err.status === 409) load(); return false; }
   for (const k of changed) if (saved && k in saved) t[k] = saved[k];   // live: what the Worker saved, its times too
   // Undo puts back only what this action changed, and only if nobody has changed those fields since.
   const back = Object.fromEntries(changed.map((k) => [k, prev[k] ?? null]));
   const expect = structuredClone(Object.fromEntries(changed.map((k) => [k, t[k] ?? null])));
-  const label = action === "snooze" ? `Snoozed until ${shortDay(extra.until)}` : WORDS[action];
+  const label = action === "snooze" ? (extra.until > day0() ? `Put off until ${shortDay(extra.until)}` : "Brought back") : WORDS[action];
   toast(`${label}: ${t.title}`, action === "note" || !changed.length ? null : async () => {
-    Object.assign(t, back); render();
-    try { await store.act(t, "restore", { ...back, expect }); if (action === "done") await syncStep(t, false); }
-    catch (err) { Object.assign(t, expect); render(); toast(err.message); }
+    Object.assign(t, back); repaint();
+    try { await store.act(t, "restore", { ...back, expect }); if (action === "done") await syncStep(t, false); await undone?.(); }
+    catch (err) { Object.assign(t, expect); repaint(); toast(err.message); }
   });
   return true;
 }
 
 let toastTimer;
 function toast(text, undo) {
-  const t = $("#toast"); $("#toast-text").textContent = text;
+  const t = $("#toast"); (sheet.open ? sheet : document.body).append(t); $("#toast-text").textContent = text;      // in the open sheet, or its Undo could not be pressed
   state.undo = undo || null; $("#toast-undo").hidden = !undo;
   t.hidden = false; t.style.animation = "none"; t.offsetHeight; t.style.animation = "";
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 5000);
@@ -986,7 +849,7 @@ function toast(text, undo) {
 // ---------------- wiring ----------------
 async function load() {
   try { state.board = await store.load(); }
-  catch (err) { $("#empty").hidden = false; $("#empty").textContent = err.message; return; }
+  catch (err) { $("#stale").hidden = false; $("#stale").textContent = err.message; return; }
   state.me ||= state.board.me;
   $("#demo").hidden = !state.board.demo;
   const me = $("#me");
@@ -996,7 +859,7 @@ async function load() {
   }
   me.value = state.me;
   if (API && state.view === "day" && jobsCache && !asking() && !$("#day-view").contains(document.activeElement?.closest?.("select"))) {
-    loadTodos().then(() => { if (state.view === "day" && !asking()) { shownReports = null; render(); } }).catch(() => {});   // a task someone just gave you
+    Promise.all([loadTodos(), loadJobs(true)]).then(() => { if (state.view === "day" && !asking()) { shownReports = null; render(); } }).catch(() => {});   // a task someone just gave you, or a claim someone just made
   }
   render();
   waitingCount(agreements).then(showSignCount).catch(() => {});   // e-signing may not be set up yet: no count then
@@ -1015,25 +878,17 @@ function saveSigned() {
 $("#me").onchange = (e) => {
   state.me = e.target.value; localStorage.setItem("banks-board-me", state.me);
   todosLoaded = null; shownReports = null;
-  els.clear(); $("#cards").replaceChildren(); $("#cards-done").replaceChildren(); render();
-};
-$("#tabs").onclick = (e) => {
-  const b = e.target.closest("button"); if (!b) return;
-  state.filter = b.dataset.f;
-  for (const x of $("#tabs").children) x.setAttribute("aria-selected", x === b);
   render();
 };
-$("#q").oninput = (e) => { state.q = e.target.value.trim(); render(); };
-$("#snoozed-toggle").onclick = () => { state.showSnoozed = !state.showSnoozed; render(); };
 $("#toast-undo").onclick = () => { $("#toast").hidden = true; state.undo?.(); };
 document.addEventListener("keydown", (e) => {
   if (sheet.open || asking()) return;
   if (e.target.matches("input, textarea, select")) { if (e.key === "Escape") e.target.blur(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  const opens = [...document.querySelectorAll(".card-open")], i = opens.indexOf(document.activeElement);
+  const opens = [...document.querySelectorAll("a.day-title")].filter((a) => a.checkVisibility()), i = opens.indexOf(document.activeElement);
   if (e.key === "j") { e.preventDefault(); opens[Math.min(i + 1, opens.length - 1)]?.focus(); }
   if (e.key === "k") { e.preventDefault(); opens[Math.max(i - 1, 0)]?.focus(); }
-  if (e.key === "/") { e.preventDefault(); $("#q").focus(); }
+  if (e.key === "/") { e.preventDefault(); [...document.querySelectorAll('main input[type="search"]')].find((i) => i.checkVisibility())?.focus(); }
 });
 if (API) setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
 route();

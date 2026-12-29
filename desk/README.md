@@ -1,7 +1,7 @@
 # Job board (desk)
 
-The page the team works from each day: today's top tasks, ranked, each explained for someone new to the firm.
-People claim tasks, add notes, mark them done, snooze or pin them. Part of agent 1 (Data and Registrar).
+The page the team works from each day: one list, "My day", ranked, each task explained for someone new to the firm.
+People claim work into their day, add notes and tasks, mark work done or put it off. Part of agent 1 (Data and Registrar).
 
 ## Run it now (demo data)
 
@@ -54,12 +54,12 @@ notes, snoozes and pins carry over between mornings. The page polls every 30 sec
 
 | action | extra fields | effect |
 |---|---|---|
-| claim / unclaim | | sets or clears `claimed_by` |
+| claim / unclaim | `expect`: who the page last saw has it | sets or clears `claimed_by`; 409 if it is someone else now. Only for a card that is no job's next step: that is claimed on the job (`/api/jobs/{ref}/state`) |
 | note | `text` | appends to `notes` |
 | done | `what` | sets `done` {by, at, what}; the next run writes it to the Timeline |
 | undone | | clears `done` |
-| snooze | `until` (YYYY-MM-DD) | hides the task until that date |
-| pin / unpin | | lifts the task to the top |
+| snooze | `until` (YYYY-MM-DD) | "Not today": hides the task, and the job step it stands for, until that date |
+| pin / unpin | | lifts the task to the top of the morning list. No longer on the page |
 | restore | the fields the last change touched, as they were; `expect`: those fields as they are now | undo of the last change |
 
 The Worker must take `by` from the sign-in, not from the request body.
@@ -99,7 +99,7 @@ are plain settings.
 | `GET /api/board` | reads the `_board` header item for the day, then every task with that `BoardDate`, in `Rank` order. Before the first morning run it answers 503 "The board has not been built yet." |
 | `GET /api/jobs` | every job's short row for "All jobs", from the `_jobs|n` items (BoardDate `_jobs`). 503 before the first morning run writes them |
 | `GET /api/jobs/{ref}` | one job's card (what its "00 Job card" PDF shows), from the `_job|<ref>` item |
-| `POST /api/jobs/{ref}/priority` | "make this job today's priority", from All jobs; JSON `{}`, see below |
+| `POST /api/jobs/{ref}/priority` | "make this job today's priority"; JSON `{}`, see below. The page no longer uses it: All jobs has Claim |
 | `POST /api/tasks/{id}` | the actions in the table above. It reads the task with its eTag and saves with `If-Match`. If someone else saved the task at the same moment, it reads again and retries, up to 3 times |
 | anything else | the page's files from `public/`. `/` and `/index.html` are switched to live mode |
 
@@ -191,15 +191,28 @@ It prints PASS or FAIL for each check and ends with ALL PASS.
 
 ## My day, tasks, Completed and the Archive (28 Dec 2026)
 
-The page opens on "My day": the person's jobs and tasks in priority order, filled to the time they have
-(`public/day.js`), what did not fit, and the lanes Waiting, To invoice / unpaid and Ready to close. "Everyone" shows
-all lanes and the jobs with nobody's name against them. An unpaid invoice is a small marker, never a job's main colour.
+The page is one list, "My day" ("Today's board" was folded into it on 29 Dec; old `#today` links open it):
+
+- **Today**: the person's jobs and tasks in priority order, filled to the time they have (`public/day.js`), and
+  everything they claimed, whatever time they have.
+- **To claim**: all the work needing us that is in nobody's day: nobody's jobs, what did not fit in someone's day, and
+  open cards that are no job's next step. Claim puts it in your day, with Undo. It never changes the job's owner.
+- Then the lanes Waiting, To invoice / unpaid and Ready to close, and **Done today**. "Not today" on a task hides it
+  until a date; a link at the bottom shows what is hidden.
+
+"Everyone" shows each person's day; taking work from someone asks first. Nothing is shown twice in one view. "Add task" is
+at the top: for one person, or for everyone, when each gets their own copy to tick off. An unpaid invoice is a small marker,
+never a job's main colour.
+
+A claim on a job's next step is kept in the job's state as `claim {name, task, step, by, at}` and counts for that step only.
+One let go is kept with no name, so it beats an older claim on the step's card. In My day the page reads the claims again
+every 30 seconds.
 
 | request | what happens |
 |---|---|
-| `POST /api/jobs/{ref}/state` | `{action, ...}`: stage, deadline, owner, hours, today, not_today, step_done, step_undo, help, help_done, complete, reopen. Rules in `public/job-state.js`, shared with the demo. Kept in the "_state|<ref>" List item (Notes), with who and when |
+| `POST /api/jobs/{ref}/state` | `{action, ...}`: stage, deadline, owner, hours, claim, unclaim, today, not_today, step_done, step_undo, help, help_done, complete, reopen. Rules in `public/job-state.js`, shared with the demo. Kept in the "_state|<ref>" List item (Notes), with who and when |
 | `GET /api/jobs` | also returns `states`, laid over the morning's rows by the page |
-| `GET /api/todos`, `POST /api/todos`, `POST /api/todos/{id}` | tasks people add: done, undone, due, pass. In "_todo|<id>" items |
+| `GET /api/todos`, `POST /api/todos`, `POST /api/todos/{id}` | tasks people add: done, undone, due, pass. In "_todo|<id>" items. `who: "Everyone"` makes a copy each, sharing a `group`, and answers `{todos}` |
 
 A completed job is on the Debtors list until Xero shows it paid, then in the Archive. Xero wins over the person's answer.
 Private tasks are in D1 (`private_tasks`), not the List, because staff can open the List. Every query is limited to the

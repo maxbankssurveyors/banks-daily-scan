@@ -149,6 +149,11 @@ sh = PL.share_out([{"id": "a", "value": 9000, "hours": 0.5, "role": "Surveyor", 
                   [{"name": "Luke", "hours": 0.6, "role": "surveying"}], T0)[0]
 check("a claimed task gets its claimer's time first", [t["id"] for t, _ in sh] == ["mine"])
 
+two_steps = [{"job": "C1-1", "id": "reply", "task": "Reply", "kind": "respond", "effort": 0.25}, {"job": "C1-1", "id": "draw", "task": "Draw", "kind": "build", "effort": 1.0}]
+jp = lambda **kw: T.job_plans(two_steps, T0, **kw)["C1-1"]["task"]
+check("a claimed step stays the job's step when a reply comes in", jp() == "reply" and jp(claimed={"draw"}) == "draw"
+      and jp(claimed={"draw"}, planned={"reply": "Luke"}) == "draw")
+
 # newsletters and our own summaries never attach to a job; councils' no-reply mail still does
 ctx = {"jobs": {"C1-1": {"client": "C1", "service": "", "status": "Active"}}, "clients": {"C1": {}}, "aliases": [], "ref_index": {}, "contact_job": {},
        "addr_client": {"pat@example.com": "C1"}, "word_job": {}, "postcode_client": {"PR4 1AA": "C1"}, "own": "example.org", "today": T0}
