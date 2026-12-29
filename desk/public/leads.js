@@ -18,6 +18,17 @@ export function sortLeads(leads) {
   return [...leads].sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
 }
 
+// the leads counted on a tab and in the menu: dry-run ones are shown to their checker but never counted
+export const countLeads = (leads, group) => leads.filter((l) => l.group === group && !l.dry).length;
+
+// "+44 (0)7700 ..." cannot be dialled with the 0 left in
+export function telHref(phone) {
+  let s = String(phone || "").trim();
+  if (s.startsWith("+")) s = s.replace(/\(\s*0\s*\)/g, "");
+  s = s.replace(/[^\d+]/g, "");
+  return s ? `tel:${s}` : "";
+}
+
 // how long ago, in calendar days as the UK counts them
 const ukDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" });
 export function waited(at, now) {
@@ -35,11 +46,14 @@ const blankDraft = () => ({ name: "", phone: "", service: "", word_of_mouth: fal
 const ui = { tab: "to_reply", open: new Set(), losing: null, adding: false, saving: false, draft: blankDraft(), error: "" };
 // while Add lead or the reasons for a lost lead are open, board.js does not refresh the list under the person's hands
 export const leadsBusy = () => ui.adding || !!ui.losing;
+export const closeReasons = () => { ui.losing = null; };   // for when the page is opened again
 
-let view = null;   // {root, leads, actions, now}: what to draw, the latest from board.js
+const NOT_SURE = "Claude was not sure this is a lead.";
 
-export function renderLeads(root, leads, actions, now = new Date().toISOString()) {
-  view = { root, leads, actions, now };
+let view = null;   // {root, leads, actions, now, stale}: what to draw, the latest from board.js
+
+export function renderLeads(root, leads, actions, now = new Date().toISOString(), stale = false) {
+  view = { root, leads, actions, now, stale };
   draw();
 }
 
@@ -57,14 +71,16 @@ function draw(focus) {
   for (const t of TABS) {
     const b = button(`tab-${t.key}`, "", t.label, () => { ui.tab = t.key; ui.losing = null; draw(); });
     b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(ui.tab === t.key));
-    b.append(" ", el("span", "n", String(leads.filter((l) => l.group === t.key).length)));
+    b.append(" ", el("span", "n", String(countLeads(leads, t.key))));
     tabs.append(b);
   }
 
   const shown = sortLeads(leads.filter((l) => l.group === ui.tab));
   const list = el("ul", "lead-list");
   list.append(...shown.map(row));
-  root.append(top, tabs, shown.length ? list : el("p", "empty", TABS.find((t) => t.key === ui.tab).empty));
+  root.append(top, tabs);
+  if (view.stale) { const s = el("p", "stale", "This list could not be refreshed. It may be out of date."); s.setAttribute("role", "status"); root.append(s); }
+  root.append(shown.length ? list : el("p", "empty", TABS.find((t) => t.key === ui.tab).empty));
 
   if (held) (root.querySelector(`[data-key="${CSS.escape(held)}"]`) || root.querySelector('[role="tab"][aria-selected="true"]'))?.focus();
 }
@@ -89,7 +105,8 @@ function row(l) {
   const head = button(`lead-${l.id}`, "lead-open", null, () => { open ? ui.open.delete(l.id) : ui.open.add(l.id); draw(); });
   head.setAttribute("aria-expanded", String(open));
   const name = el("span", "lead-name", l.name || "No name given");
-  if (l.check) { const c = el("mark", "check", "check"); c.title = "The board was not sure of this. Check before relying on it."; name.append(" ", c); }
+  if (l.check) { const c = el("mark", "check", "check"); c.title = NOT_SURE; name.append(" ", c); }
+  if (l.dry) name.append(" ", el("span", "tag", "Dry run"));
   const meta = [wayName(l.way), sentence(l.source), waited(l.at, view.now)].filter(Boolean).join(" · ");
   head.append(name);
   const wants = l.wants || l.service;
@@ -109,9 +126,10 @@ function details(l) {
   const box = el("div", "lead-more");
   const dl = el("dl", "lead-facts");
   const add = (term, value) => { const dd = el("dd"); dd.append(value || "Not known"); dl.append(el("dt", null, term), dd); };
-  const number = String(l.phone || "").replace(/[^\d+]/g, "");
+  const href = telHref(l.phone);
   let phone = "";
-  if (number) { phone = el("a", "lead-tel", l.phone); phone.href = `tel:${number}`; phone.dataset.key = `tel-${l.id}`; }
+  if (href) { phone = el("a", "lead-tel", l.phone); phone.href = href; phone.dataset.key = `tel-${l.id}`; }
+  if (l.check) box.append(el("p", "lead-unsure", NOT_SURE));
   add("Phone", phone);
   add("Email", l.email);
   add("Postcode", l.postcode);
@@ -176,9 +194,11 @@ function addForm() {
   const heard = el("div", "lead-choices"); heard.append(mouth);
 
   const error = el("p", "lead-error", ui.error); error.setAttribute("role", "alert"); error.hidden = !ui.error;
-  const close = () => { ui.adding = false; ui.draft = blankDraft(); ui.error = ""; draw("add"); };
+  // not while a save is on its way: if it then fails, the form must still be there to say so
+  const close = () => { if (ui.saving) return; ui.adding = false; ui.draft = blankDraft(); ui.error = ""; draw("add"); };
   const save = button("save", "btn btn-primary", "Save"); save.type = "submit"; save.disabled = ui.saving;
-  const bar = el("div", "lead-save"); bar.append(save, button("cancel-add", "btn btn-quiet", "Cancel", close));
+  const cancel = button("cancel-add", "btn btn-quiet", "Cancel", close); cancel.disabled = ui.saving;
+  const bar = el("div", "lead-save"); bar.append(save, cancel);
 
   form.append(el("h2", null, "Add lead"), field("name", "Name", "text", "off"), field("phone", "Phone", "tel", "off"),
     el("p", "lead-label", "What do they want?"), services, el("p", "lead-label", "How did they hear of us?"), heard, error, bar);
@@ -186,7 +206,7 @@ function addForm() {
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (ui.saving) return;
-    ui.saving = true; save.disabled = true;
+    ui.saving = true; save.disabled = cancel.disabled = true;
     try {
       const lead = await view.actions.add({ ...d, name: d.name.trim(), phone: d.phone.trim() });
       ui.saving = false; ui.tab = lead.group; close();

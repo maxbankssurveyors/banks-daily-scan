@@ -2324,6 +2324,33 @@
      "reason": "price"
     }
    }
+  },
+  {
+   "id": "000000000000000000000007",
+   "name": "Gail Dryrun",
+   "email": "gail@example.test",
+   "phone": "",
+   "postcode": "",
+   "wants": "Asking about a boundary dispute.",
+   "service": "",
+   "way": "email",
+   "source": "",
+   "at": "2026-12-07T11:00:00Z",
+   "needs_reply": true,
+   "check": false,
+   "dry": true,
+   "auto": {
+    "status": "to_reply",
+    "at": ""
+   },
+   "touches": [
+    {
+     "id": "demo-7",
+     "way": "email",
+     "at": "2026-12-07T11:00:00Z",
+     "wants": "Asking about a boundary dispute."
+    }
+   ]
   }
  ]
 }

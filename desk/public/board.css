@@ -982,10 +982,15 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .lead-tabs button { min-height: 44px; }
 .lead-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .lead { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow); overflow-wrap: anywhere; }
-.lead-open { display: grid; gap: 4px; width: 100%; min-height: 44px; text-align: left; background: none; border: 0; padding: 18px 22px 10px; border-radius: inherit; }
+.lead-open { position: relative; display: grid; gap: 4px; width: 100%; min-height: 44px; text-align: left; background: none; border: 0; padding: 18px 48px 10px 22px; border-radius: inherit; }
+.lead-open::after { content: ""; position: absolute; right: 22px; top: 26px; width: 9px; height: 9px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform var(--fast); }
+.lead-open[aria-expanded="true"]::after { transform: rotate(-135deg); }
 .lead-open:focus-visible { outline-offset: -3px; }
 .lead-name { font-size: 21px; font-weight: 700; color: var(--indigo); }
 .lead-name .check { font-size: 14px; vertical-align: 2px; }
+.lead-name .tag { vertical-align: 2px; }
+.lead-unsure { margin: 0 0 10px; font-weight: 700; color: var(--tan-dark); }
+.leads .stale { margin: 0; }
 .lead-meta { color: var(--muted); font-size: 15px; }
 .lead-lost { margin: 0; padding: 0 22px 10px; color: var(--muted); font-size: 15px; }
 .lead-more { margin: 0 22px; padding: 14px 0; border-top: 1px solid var(--line); }
@@ -1012,7 +1017,8 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 @media (max-width: 760px) {
   .lead-add { width: 100%; }
   .lead-tabs { justify-self: stretch; display: grid; grid-template-columns: 1fr 1fr; }
-  .lead-open { padding: 16px 16px 8px; }
+  .lead-open { padding: 16px 44px 8px 16px; }
+  .lead-open::after { right: 18px; top: 24px; }
   .lead-lost { padding: 0 16px 8px; }
   .lead-more { margin: 0 16px; }
   .lead-actions { padding: 6px 16px 14px; }

@@ -8,7 +8,7 @@ import { icon } from "./icons.js";
 import { renderPack, packProgress, drafting, progressMeter } from "./pack.js";
 import { renderJobs, renderJob } from "./jobs.js";
 import { renderDebtors, debtLines } from "./debtors.js";
-import { renderLeads, leadsBusy } from "./leads.js";
+import { renderLeads, leadsBusy, closeReasons, countLeads } from "./leads.js";
 import { agreementStore, signPage, waitingCount, autoSaveSigned } from "./agreements.js";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -631,7 +631,7 @@ function countViews() {
   $("#n-jobs").textContent = (jobsCache || state.board.jobs || []).filter((j) => j["Job status"] === "Active").length || "";
   $("#n-debtors").textContent = debtLines(jobsCache || state.board.jobs || []).length || "";
   $("#n-reports").textContent = reports().filter((r) => !drafting(r)).length || "";
-  $("#n-leads").textContent = (state.leads || []).filter((l) => l.group === "to_reply").length || "";
+  $("#n-leads").textContent = countLeads(state.leads || [], "to_reply") || "";
 }
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
@@ -684,28 +684,30 @@ async function drawDebtors() {
   renderDebtors(root, jobs, (ref) => (location.hash = `job=${encodeURIComponent(ref)}`));
 }
 // Leads: read on first load (for the menu count), when the page is opened and with each poll. A read that was
-// overtaken by a button press is dropped, and nothing is redrawn while someone is filling in Add lead or a reason.
+// overtaken by a button press is dropped, and nothing is redrawn while someone is filling in Add lead or a reason,
+// except after a press was refused (`force`).
 let leadsRead = null, leadsChanges = 0;
 const leadsInUse = () => state.view === "leads" && leadsBusy();
-function refreshLeads() {
-  if (leadsInUse()) return Promise.resolve();
+function refreshLeads(force = false) {
+  const held = () => !force && leadsInUse();
+  if (held()) return Promise.resolve();
   return (leadsRead ||= (async () => {
     const before = leadsChanges;
     try {
       const got = await store.leads();
-      if (before !== leadsChanges || leadsInUse()) return;
+      if (before !== leadsChanges || held()) return;
       state.leads = got; state.leadsError = "";
     } catch (err) { state.leadsError = err.message; }   // the rest of the board carries on
     countViews();
-    if (state.view === "leads" && !leadsInUse()) drawLeads();
+    if (state.view === "leads" && !held()) drawLeads();
   })().finally(() => (leadsRead = null)));
 }
-function openLeads() { drawLeads(); refreshLeads(); }
+function openLeads() { closeReasons(); drawLeads(); refreshLeads(); }
 function drawLeads() {
   const root = $("#leads-view");
   if (!state.leads) return root.replaceChildren(el("p", "jobs-count", state.leadsError || "Loading…"));
   const now = state.board.demo ? `${state.board.date}T12:00:00Z` : undefined;   // the demo keeps its own day
-  renderLeads(root, state.leads, leadActions, now);
+  renderLeads(root, state.leads, leadActions, now, !!state.leadsError);
 }
 // put one lead as saved into the list, or take it out once it is not a lead
 function keepLead(lead) {
@@ -721,7 +723,7 @@ async function saveLead(id, action, reason) {
   } catch (err) {
     toast(err.message);
     leadsChanges++;   // someone else may have changed it: read the list again, after any read already on its way
-    await leadsRead; await refreshLeads();
+    await leadsRead; await refreshLeads(true);
     return false;
   } finally { leadsChanges++; }
 }
@@ -739,9 +741,11 @@ const leadActions = {
   restore: (id) => pressLead(id, "restore"),
   async add(form) {   // an error goes to the form, which stays open
     leadsChanges++;
+    const had = new Set(state.leads.map((l) => l.id));
     try {
       const lead = await store.addLead(form);
-      keepLead(lead); drawLeads(); toast(`Lead added: ${lead.name}`);
+      keepLead(lead); drawLeads();
+      toast(had.has(lead.id) ? `Already on the list: ${lead.name}. Added to their lead.` : `Lead added: ${lead.name}`);
       return lead;
     } finally { leadsChanges++; }
   },

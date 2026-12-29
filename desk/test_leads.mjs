@@ -1,5 +1,5 @@
 // Plain node test for the Leads page's helpers (no browser): node desk/test_leads.mjs
-import { sortLeads, waited } from "./public/leads.js";
+import { sortLeads, waited, countLeads, telHref } from "./public/leads.js";
 
 let failed = 0;
 function check(name, got, want) {
@@ -21,6 +21,16 @@ check("late last night is 1 day ago", waited("2026-12-28T23:00:00Z", "2026-12-29
 check("UK days in summer", waited("2026-06-01T23:30:00Z", "2026-06-02T10:00:00Z"), "today");
 check("a date ahead of now is today", waited("2026-12-30T08:00:00Z", "2026-12-29T15:00:00Z"), "today");
 check("no date says nothing", waited("", "2026-12-29T15:00:00Z"), "");
+
+// dry-run leads are shown to the checker but never counted
+const some = [{ group: "to_reply" }, { group: "to_reply", dry: true }, { group: "to_reply", dry: false }, { group: "lost", dry: true }];
+check("counts leave dry leads out", countLeads(some, "to_reply"), 2);
+check("a tab of only dry leads counts none", countLeads(some, "lost"), 0);
+// the (0) in an international number cannot be dialled
+check("+44 (0) drops the (0)", telHref("+44 (0)7700 900461"), "tel:+447700900461");
+check("a UK number keeps its 0", telHref("(0)7700 900461"), "tel:07700900461");
+check("spaces and brackets go", telHref("07700 900 461"), "tel:07700900461");
+check("no number, no link", telHref(""), "");
 
 if (failed) { console.log(`${failed} FAILED`); process.exit(1); }
 console.log("ALL PASS");
