@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_envelope ON events (envelope_id);
 
--- Staff who connected their Outlook so BanksSign can email from their own mailbox (delegated Mail.Send).
+-- Staff who connected their Outlook so Banks-E-Sign can email from their own mailbox (delegated Mail.Send).
 CREATE TABLE IF NOT EXISTS mail_tokens (
   email         TEXT PRIMARY KEY,    -- staff sign-in (UPN), lowercase
   name          TEXT NOT NULL,       -- as on the STAFF list

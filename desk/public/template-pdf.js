@@ -204,7 +204,7 @@ export async function renderTemplate(tpls, values, meta = {}) {
       page.drawText("Date", { x: M + 190, y: top - h + 18, size: 7, font: reg, color: col("muted") });
       page.drawLine({ start: { x: M + 40, y: top - h + 16 }, end: { x: M + 180, y: top - h + 16 }, thickness: 0.4, color: col("line") });
       page.drawLine({ start: { x: M + 210, y: top - h + 16 }, end: { x: M + w - 14, y: top - h + 16 }, thickness: 0.4, color: col("line") });
-      const tag = b.who === "witness" ? "Witness: sign on paper" : "Signed online through BanksSign";
+      const tag = b.who === "witness" ? "Witness: sign on paper" : "Signed online through Banks-E-Sign";
       page.drawText(tag, { x: M + w - 14 - ital.widthOfTextAtSize(tag, 6.5), y: top - 18, size: 6.5, font: ital, color: col("tanLight") });
       boxes.push({ page: pages.indexOf(page), x: M, y: top - h, w, h, who: String(b.who || "party").toLowerCase(), label: lab });
       y = top - h - 14;
