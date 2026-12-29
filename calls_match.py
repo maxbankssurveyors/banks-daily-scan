@@ -119,7 +119,7 @@ def key_of(msg, cands):
     return hashlib.sha1((msg.get("body", "") + "|" + ",".join(c["job_ref"] for c in cands)).encode("utf-8")).hexdigest()[:16]
 
 
-def headless_runner(cfg, prompt, file_name):
+def headless_runner(cfg, prompt, file_name, timeout=600):
     """runner(prompt, payload_text) -> reply text, running Claude Code headless with no tools and `prompt` (written to
     `file_name`) as its system prompt; None when Claude Code is not found. Shared with register/enquiries.py."""
     import sys
@@ -135,7 +135,7 @@ def headless_runner(cfg, prompt, file_name):
     def runner(prompt, text):
         args = [exe, "-p", "--model", "sonnet", "--effort", "medium", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
                 "--system-prompt-file", str(pf), "--no-session-persistence", "--output-format", "json"]
-        r = subprocess.run(args, input=text, capture_output=True, text=True, encoding="utf-8", cwd=cwd, env=env, timeout=600)
+        r = subprocess.run(args, input=text, capture_output=True, text=True, encoding="utf-8", cwd=cwd, env=env, timeout=timeout)
         res = json.loads((r.stdout or "").strip())
         if res.get("is_error"): raise ValueError(str(res.get("result"))[:200])
         return res.get("result") or ""

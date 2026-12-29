@@ -200,13 +200,21 @@ It is **off** as shipped. Turn it on with a row `agent_enquiries_mode` on the ma
 | value | what happens |
 |---|---|
 | `off` (or no row) | nothing: no Claude call, leads are not read or written |
-| `dry-run` | leads are written, tagged Dry run, and only the checker sees them. The first run reads the last 30 days |
+| `dry-run` | leads are written, tagged Dry run, and only the checker sees them. It starts with the last 30 days |
 | `live` | leads everyone sees; the dry-run ones become real ones |
 
-Set it back to `off` to stop. `ENQUIRIES_PER_RUN` (in `settings.env`, default 200) caps the messages read in a run;
-the rest wait for the next. Each message is read once (`output/enquiry_ai.json`); `output/enquiries.json` holds the
-leads and when we last wrote to or rang people. Both travel in the run's saved state, never in git. The logs hold
-counts only: `enquiries: 12 read, 3 leads, 1 to check` and `Leads: 3 new, 1 merged, 2 replied`.
+Set it back to `off` to stop. So that it never holds up the morning run, the step is limited: 6 minutes in all
+(`ENQUIRIES_MINUTES`; under 2 means no calls), 120 seconds a call, 60 calls, and 200 messages (`ENQUIRIES_PER_RUN`).
+Both settings go in `settings.env`. It stops early if Claude cannot be reached twice running.
+
+**The first days.** With more than 200 messages in the last 30 days, or if the time runs out, the newest are read
+first and the rest wait for later mornings. Check the dry run against Teams only once the log shows `0 waiting`.
+A message still not judged after 25 days becomes a lead marked to check, so a person decides: on the first days this
+includes any of the oldest ones not reached yet. Messages that have failed go to the back of the queue.
+
+Each message is read once (`output/enquiry_ai.json`); `output/enquiries.json` holds the leads and when we last wrote
+to or rang people. Both travel in the run's saved state, never in git. The logs hold counts only:
+`enquiries: 12 read, 3 leads, 1 to check, 0 waiting, 0 tried 3 times or more` and `Leads: 3 new, 1 merged, 2 replied`.
 
 ## All jobs and Reports
 
