@@ -3,6 +3,9 @@
 // column names, so the live Worker can pass the Job cards row through unchanged.
 
 import { agreementsSection } from "./agreements.js";
+import { PHASES, phaseOf } from "./phase.js";
+import { owes, completed } from "./day.js";
+export { PHASES, phaseOf, owes };
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const lines = (v) => String(v || "").split("\n").map((l) => l.trim()).filter(Boolean);
@@ -20,29 +23,9 @@ const ALIAS = { LUKE: "EMAIL", JESS: "EMAIL", MAIL: "EMAIL", PLANNING: "TRACKER"
 const kind = (s) => { const k = ALIAS[String(s || "NOTE").toUpperCase()] || String(s || "NOTE").toUpperCase(); return KIND[k] ? k : "NOTE"; };
 const CONFIDENCE = { high: "The evidence is clear and recent.", medium: "Check dates before acting on them.", low: "There is little evidence: check with Luke before acting." };
 
-// ---------------- where each job is up to: one colour ----------------
-// green done · gold waiting for the invoice to be paid (Xero shows money still due, or a bill from before Xero not
-// yet confirmed paid) · red urgent (deadline in 7 days or passed) · orange in progress · grey on hold. Order matters:
-// a job waiting to be paid is never "urgent". A bill still to send is work to do: in progress (or urgent).
-export const PHASES = {
-  urgent: { label: "Urgent", col: "#B42318" },
-  doing: { label: "In progress", col: "#D9730D" },
-  invoice: { label: "Waiting for invoice to be paid", col: "#B08D2E" },
-  done: { label: "Done", col: "#1E7B3A" },
-  hold: { label: "Quiet / on hold", col: "#7A7287" },
-};
-export function phaseOf(r, today) {
-  const st = String(r["Job status"] || "").toLowerCase();
-  if (st === "complete" || st === "completed") return "done";
-  if (owes(r) || st === "awaiting payment" || st === "payment not confirmed") return "invoice";
-  if (/^(on hold|paused|quiet|dormant)/.test(st)) return "hold";
-  const dl = day(r.Deadline), now = today ? day(today) : new Date();   // today by default, so "urgent" is always current
-  if (dl && (dl - now) / 864e5 <= 7) return "urgent";
-  return "doing";
-}
-// money still owed on a job, as Xero shows it (the pipeline adds "Owed £" and "Unpaid invoices" to the row)
-export const owes = (r) => +r["Owed £"] > 0 || (r["Unpaid invoices"] || []).length > 0;
 const phasePill = (k) => { const p = PHASES[k], s = el("span", `phase phase-${k}`); s.append(el("i"), p.label); return s; };
+
+const owedMark = (r) => { const s = el("span", "owed-mark", "£ unpaid"); s.title = `${money(r["Owed £"])} still owed, as Xero shows it`; return s; };
 
 // ---------------- the table ----------------
 const ORDER = ["urgent", "doing", "invoice", "hold", "done"];
@@ -64,9 +47,14 @@ const refKey = (r) => { const m = String(r["Job ref"]).match(/^C(\d+)-(\d+)/); r
 
 export const jobsUI = { q: "", status: "Active", service: "", who: "", phase: "", sort: "phase", dir: 1 };
 
+// the search reads what staff can see, not the fields that plan the day
+const HIDDEN = new Set(["Plan", "Court", "Deadline kind", "Deadline what", "Xero paid", "Xero n", "Hold", "_st"]);
+const seen = (k, v) => (HIDDEN.has(k) ? undefined : v);
+
 // opts.onBoard(ref): the job's card on today's board or null; opts.priority(ref): make the job today's priority
 export function renderJobs(root, jobs, open, today, opts = {}) {
   root.replaceChildren();
+  jobs = jobs.filter((j) => !completed(j));      // completed jobs are on the Debtors list until paid, then in the Archive
   for (const j of jobs) Object.defineProperty(j, "_phase", { value: phaseOf(j, today), configurable: true, enumerable: false });
   const ui = jobsUI;
   const bar = el("div", "jobs-bar");
@@ -109,7 +97,7 @@ export function renderJobs(root, jobs, open, today, opts = {}) {
   function draw() {
     const words = ui.q.toLowerCase().split(/\s+/).filter(Boolean);
     const base = jobs.filter((r) => (!ui.status || r["Job status"] === ui.status) && (!ui.service || r.Service === ui.service) && (!ui.who || r.Surveyor === ui.who)
-      && (!words.length || words.every((w) => JSON.stringify(r).toLowerCase().includes(w))));
+      && (!words.length || words.every((w) => JSON.stringify(r, seen).toLowerCase().includes(w))));
     const rows = base.filter((r) => !ui.phase || r._phase === ui.phase);
     key.replaceChildren(...ORDER.map((k) => {
       const b = el("button", null); b.type = "button"; b.append(phasePill(k), el("b", null, String(base.filter((r) => r._phase === k).length)));
@@ -138,6 +126,7 @@ export function renderJobs(root, jobs, open, today, opts = {}) {
         el("strong", null, r["Job ref"]), phasePill(r._phase), r.Client, r["Job in short"], r.Service, r.Stage, r.Surveyor,
         money(r["Fee £"]), uk(r.Deadline), latestCell(r),
       ];
+      if (owes(r)) { const both = el("span", "phase-both"); both.append(cells[1], owedMark(r)); cells[1] = both; }
       cells.forEach((c, i) => { const td = el("td"); td.dataset.col = COLS[i][1]; c instanceof Node ? td.append(c) : (td.textContent = c || ""); row.append(td); });
       if (opts.priority) row.append(todayCell(r["Job ref"], opts));
       row.style.setProperty("--phase", PHASES[r._phase].col);
@@ -198,7 +187,7 @@ export function renderJob(root, r, extra = {}, today) {
   const c = r.client_contact || {};
   const contact = [[c.Phone, c.Email].filter(Boolean).join("  ·  "), c.Address].filter(Boolean);
   if (contact.length) right.append(el("p", "jc-contact", contact.join("\n")));
-  const status = el("p", "jc-status"); status.append(phasePill(phaseOf(r, today)), ` ${r.Service || ""}${r.Surveyor ? ` · ${r.Surveyor}` : ""}`);
+  const status = el("p", "jc-status"); status.append(phasePill(phaseOf(r, today)), ...(owes(r) ? [" ", owedMark(r)] : []), ` ${r.Service || ""}${r.Surveyor ? ` · ${r.Surveyor}` : ""}`);
   right.append(status);
   top.append(el("p", "jc-ref", ref), right);
   root.append(top);
@@ -214,6 +203,7 @@ export function renderJob(root, r, extra = {}, today) {
   if (extra.priority && !extra.compact) links.prepend(priorityButton(ref, extra.onBoard, extra.priority, false));
   for (const t of extra.tasks || []) { const a = el("a", "btn", `On the board: ${t.title}`); a.href = `#task=${encodeURIComponent(t.id)}`; links.append(a); }
   root.append(links);
+  if (extra.manage && !extra.compact) root.append(extra.manage);
 
   if (r["Human note"]) root.append(el("p", "jc-note", `Note from staff: ${r["Human note"]}`));
   if (extra.addNote || (extra.compact && extra.notes?.length)) root.append(notesBox(extra.notes || [], extra.addNote));

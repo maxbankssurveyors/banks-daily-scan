@@ -189,6 +189,26 @@ To make a `SESSION_KEY`: `openssl rand -base64 32`, or in PowerShell
 No network and no packages: it fakes Microsoft's sign-in, the SharePoint List and the page's files.
 It prints PASS or FAIL for each check and ends with ALL PASS.
 
+## My day, tasks, Completed and the Archive (28 Dec 2026)
+
+The page opens on "My day": the person's jobs and tasks in priority order, filled to the time they have
+(`public/day.js`), what did not fit, and the lanes Waiting, To invoice / unpaid and Ready to close. "Everyone" shows
+all lanes and the jobs with nobody's name against them. An unpaid invoice is a small marker, never a job's main colour.
+
+| request | what happens |
+|---|---|
+| `POST /api/jobs/{ref}/state` | `{action, ...}`: stage, deadline, owner, hours, today, not_today, step_done, step_undo, help, help_done, complete, reopen. Rules in `public/job-state.js`, shared with the demo. Kept in the "_state|<ref>" List item (Notes), with who and when |
+| `GET /api/jobs` | also returns `states`, laid over the morning's rows by the page |
+| `GET /api/todos`, `POST /api/todos`, `POST /api/todos/{id}` | tasks people add: done, undone, due, pass. In "_todo|<id>" items |
+
+A completed job is on the Debtors list until Xero shows it paid, then in the Archive. Xero wins over the person's answer.
+Private tasks are in D1 (`private_tasks`), not the List, because staff can open the List. Every query is limited to the
+signed-in email. Whoever manages the Cloudflare account could still read them in the database.
+
+To deploy, from `desk/sign`: `npx wrangler d1 execute banks-sign --remote --file migrations/0005_private_tasks.sql`,
+then from `desk/worker`: `npx wrangler deploy`. Without the first step everything but the Private tick works.
+Tests: `node desk/test_day.mjs`, `node desk/worker/test.mjs`, `python tests/test_plan.py`.
+
 ## All jobs and Reports
 
 "All jobs" is a searchable table of every job on the master, with a colour for where each is up to (red urgent:

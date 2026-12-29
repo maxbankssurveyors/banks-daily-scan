@@ -27,6 +27,7 @@ wb.create_sheet("Job cards").append(["Job ref", "Override: next action"])
 wb.save(master)
 
 T.publish_board = lambda *a, **k: None          # no SharePoint
+T.open_list = lambda *a, **k: (None, {}, None)
 T.xero_rows = lambda *a, **k: []                # no Xero
 
 def jobs(path):
