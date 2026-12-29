@@ -1763,7 +1763,6 @@ delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
   const bad = addItem({ TaskId: `_lead|${"b".repeat(24)}`, BoardDate: "_leads", Title: "Hal Sample", Task: "not json" });
   check("an unreadable lead is left out and logged", (await leads()).length === 2 && logs.some((x) => x.includes("b".repeat(24))));
   world.items.delete(bad);
-  check("no lead's name, phone or email is in the logs", !logs.some((x) => /(Ann|Bob|Dee|Eve|Fay|Hal) (Example|Sample)|7700 ?900|@example\.test/i.test(x)));
   // a mark is kept until it is restored: a press from a page loaded earlier cannot replace it
   wipe();
   const ivy = (await call("/api/leads", { method: "POST", body: { name: "Ivy Sample", phone: "07700 900466" } })).json.lead.id;
@@ -1818,6 +1817,8 @@ delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
     && l[0].email === "lee@example.test" && t2.name === "Max Sample" && t2.email === "max@example.test" && !("phone" in t2));
   check("nothing is repeated where it matches the lead's", [t1, t3].every((t) => !("name" in t) && !("email" in t) && !("phone" in t)));
 
+  check("0044 numbers without the +44 (0), as calls.norm_phone", normPhone("0044 1632 96055") === "0163296055"
+    && normPhone("0044 1632 960555") === "01632960555");
   check("+44 (0) numbers", normPhone("+44 (0)7700 900461") === "07700900461" && normPhone("0044 (0) 7700 900461") === "07700900461"
     && normPhone("0044 7700 900461") === "07700900461" && normPhone("+44 (0)1632 960555") === "01632960555" && normPhone("+44 0") === "");
 
@@ -1841,8 +1842,46 @@ delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
       && Array.isArray(x.touches) && x.touches.every((t) => strings(t, ["id", "way", "at", "wants"]))));
   const oddLost = odd.json.leads.find((x) => x.id === "c".repeat(24));
   check("odd mark: still lost, its fields text", oddLost.group === "lost" && strings(oddLost.state.lost, ["by", "at", "reason"]));
-  r = await send({ form: "Call-back request", name: "Pip Sample", email: "5", postcode: "BB7 1AA" });
-  check("odd items do not stop a contact that matches one", r.status === 200);
+  const open = addItem({ TaskId: `_lead|${"e".repeat(24)}`, BoardDate: "_leads", Title: "odd", Task: JSON.stringify({ name: { toString: 1 },
+    email: "pip@example.test", phone: 5, auto: "x", touches: [null, "x", { id: 4, wants: {} }] }) });
+  r = await send({ form: "Call-back request", name: "Pip Sample", email: "pip@example.test", message: "hello" });
+  const pip = (await leads()).find((x) => x.id === "e".repeat(24));
+  check("a contact that matches an odd item joins it, and its odd name is filled", r.status === 200 && leadItems().length === 4
+    && pip.name === "Pip Sample" && world.items.get(open).fields.Title === "Pip Sample" && pip.touches.at(-1).wants === "hello");
+
+  // dry-run leads: only the checker (env.LEADS_CHECKER) sees them
+  wipe();
+  const BOBS = (await signIn({ email: "bob@example.test", w: worker })).session;
+  const dryId = "9".repeat(24);
+  const dryItem = addItem({ TaskId: `_lead|${dryId}`, BoardDate: "_leads", Title: "Quin Sample", Task: JSON.stringify({ name: "Quin Sample",
+    email: "quin@example.test", phone: "07700 900480", way: "email", at, needs_reply: true, dry: true, auto: { status: "to_reply", at: "" },
+    touches: [{ id: "mail1", way: "email", at, wants: "A valuation" }] }) });
+  const seenBy = async (session) => (await call("/api/leads", { session })).json.leads.map((x) => x.id);
+  delete env.LEADS_CHECKER;
+  check("LEADS_CHECKER unset: nobody sees a dry lead", !(await seenBy(ANN)).length && !(await seenBy(BOBS)).length);
+  env.LEADS_CHECKER = "  ";
+  check("LEADS_CHECKER blank: nobody sees a dry lead", !(await seenBy(ANN)).length);
+  check("nor can they press its buttons: 404", (await press(dryId, { action: "not_lead" })).status === 404);
+  env.LEADS_CHECKER = "Ann";
+  l = await leads();
+  check("the checker sees it, marked dry", l.length === 1 && l[0].id === dryId && l[0].dry === true);
+  check("nobody else does", !(await seenBy(BOBS)).length);
+  r = await press(dryId, { action: "not_lead" }, { session: BOBS });
+  check("someone else pressing on a dry lead: 404 as if it were not there, nothing written", r.status === 404
+    && r.json?.error === "There is no lead at that address." && !world.items.get(dryItem).fields.Notes);
+  r = await press(dryId, { action: "not_lead" });
+  check("the checker can press it", r.status === 200 && r.json.lead.group === "hidden");
+  await press(dryId, { action: "restore" });
+  await send({ form: "Call-back request", name: "Quin Sample", phone: "07700 900480", message: "Website this time" });
+  check("a website form never joins a dry lead", leadItems().length === 2 && JSON.parse(world.items.get(dryItem).fields.Task).touches.length === 1
+    && (await seenBy(BOBS)).length === 1);
+  world.items.delete(leadItems().find((it) => it.id !== dryItem).id);
+  r = await call("/api/leads", { method: "POST", session: BOBS, body: { name: "Quin Sample", phone: "07700 900480" } });
+  check("Add lead never joins a dry lead", r.status === 201 && r.json.lead.id !== dryId && r.json.lead.dry === false && leadItems().length === 2
+    && JSON.parse(world.items.get(dryItem).fields.Task).touches.length === 1);
+  delete env.LEADS_CHECKER;
+
+  check("no lead's name, phone or email is in the logs", !logs.some((x) => / (Example|Sample)\b|7700 ?900|1632 ?96|@example\.test/i.test(x)));
   wipe();
   delete env.LEAD_KEY;
 }

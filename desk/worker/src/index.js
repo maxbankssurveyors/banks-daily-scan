@@ -19,7 +19,8 @@
 //   POST /api/jobs/{ref}/priority  {}: make the job today's priority: pins its best task on today's board, or
 //                          writes a "<ref>|priority|staff" task for today -> {task_id, created}
 //   POST /api/tasks/{id}   {action, ...}: claim, unclaim, note, done, undone, snooze, pin, unpin, restore
-//   GET  /api/leads        {leads: [{...record, id, group, state}]}, "not a lead" ones left out (leads.js)
+//   GET  /api/leads        {leads: [{...record, id, group, state}]}, "not a lead" ones left out (leads.js). Dry-run
+//                          leads go only to LEADS_CHECKER; to anyone else they do not exist
 //   POST /api/leads        Add lead: {name, phone, service, word_of_mouth} -> 201 {lead}
 //   POST /api/leads/{id}   {action: "lost", reason}, {action: "not_lead"} or {action: "restore"} -> {lead}
 //   GET  /api/agreements   e-signing (desk/sign/README.md): ?job={ref} one job's, ?status=all every one
@@ -163,7 +164,7 @@ async function handle(request, env) {
     return changeTask(request, env, me, path.slice("/api/tasks/".length));
   }
   if (path === "/api/leads") {
-    if (request.method === "GET") return readLeads(env);
+    if (request.method === "GET") return readLeads(env, me);
     if (request.method !== "POST") throw new HttpError(405, "Use GET to read the leads, or POST to add one.");
     return addLead(request, env);
   }
@@ -1946,8 +1947,13 @@ function pageLead(record, id, marks) {
   return { ...lead, id, group: leadGroup(lead, state), state };
 }
 
-async function readLeads(env) {
-  const leads = (await allLeads(env)).map((l) => pageLead(l.lead, l.id, l.state)).filter((l) => l.group !== "hidden");
+// Leads found in a dry run of the morning scan are for one person to check (env.LEADS_CHECKER, a STAFF name;
+// unset or blank: nobody).
+const hiddenDry = (env, me, lead) => lead.dry === true && me !== (str(env.LEADS_CHECKER).trim() || null);
+
+async function readLeads(env, me) {
+  const leads = (await allLeads(env)).filter((l) => !hiddenDry(env, me, l.lead))
+    .map((l) => pageLead(l.lead, l.id, l.state)).filter((l) => l.group !== "hidden");
   return json({ leads });
 }
 
@@ -1959,7 +1965,9 @@ async function saveContact(env, fresh) {
     const leads = await allLeads(env);
     const seen = leads.find((l) => Array.isArray(l.lead.touches) && l.lead.touches.some((t) => t?.id === id));
     if (seen) return pageLead(seen.lead, seen.id, seen.state);
-    const old = leads.find((l) => ["to_reply", "replied"].includes(leadGroup(l.lead, l.state)) && sameLead(l.lead, fresh));
+    // a website form or Add lead never joins a dry-run lead: staff could not see it there
+    const old = leads.find((l) => l.lead.dry !== true && ["to_reply", "replied"].includes(leadGroup(l.lead, l.state))
+      && sameLead(l.lead, fresh));
     if (!old) {
       const r = await graph(env, "POST", itemsUrl(env), { body: { fields: {
         TaskId: LEAD + id, BoardDate: LEADS, Title: fresh.name, Task: JSON.stringify(fresh) } } });
@@ -1969,7 +1977,7 @@ async function saveContact(env, fresh) {
     const merged = mergeLead(old.lead, fresh);
     const headers = old.item.eTag ? { "If-Match": old.item.eTag } : {};
     const r = await graph(env, "PATCH", `${itemsUrl(env)}/${encodeURIComponent(old.item.id)}/fields`,
-      { body: { Title: String(merged.name || "").slice(0, 255), Task: JSON.stringify(merged) }, headers });
+      { body: { Title: str(merged.name).slice(0, 255), Task: JSON.stringify(merged) }, headers });
     if (r.status === 412) continue;
     if (!r.ok) throw await graphFailed(r, "update");
     return pageLead(merged, old.id, old.state);
@@ -2017,7 +2025,7 @@ async function changeLead(request, env, me, id) {
   for (let i = 0; i < TRIES; i++) {
     const item = (await itemsWhere(env, "TaskId", LEAD + id))[0];
     const now = item && parseLead(item);
-    if (!now) throw new HttpError(404, NO_LEAD);
+    if (!now || hiddenDry(env, me, now.lead)) throw new HttpError(404, NO_LEAD);
     first ??= JSON.stringify(now.state);
     // marked already (perhaps by someone else, since this page was loaded), or marked while we were restoring it
     if ((now.state.lost || now.state.not_lead) && (action !== "restore" || JSON.stringify(now.state) !== first)) {

@@ -17,8 +17,8 @@ const clip = (data, key, max = MAX[key]) => (typeof data?.[key] === "string" ? d
 // Also '+44 (0)7700 900461', which calls.norm_phone does not read.
 export function normPhone(s) {
   let d = text(s).replace(/\D/g, "");
-  if (d.startsWith("0044")) d = d.slice(2);
   if (d.startsWith("44") && (d.length === 12 || d.length === 13)) d = "0" + d.slice(2).replace(/^0/, "");
+  if (d.startsWith("0044")) d = "0" + d.slice(4).replace(/^0/, "");
   return d.startsWith("0") && (d.length === 10 || d.length === 11) ? d : "";
 }
 
@@ -70,7 +70,11 @@ export function sameLead(a, b) {
 // again: the words of the oldest contacts after the first go first, and only then whole contacts.
 function fit(lead) {
   const tooBig = () => JSON.stringify(lead).length >= MAX_RECORD;
-  for (let i = 1; i < lead.touches.length && tooBig(); i++) lead.touches[i] = { ...lead.touches[i], wants: "" };
+  for (let i = 1; i < lead.touches.length; i++) {
+    if (!lead.touches[i].wants) continue;
+    if (!tooBig()) break;
+    lead.touches[i] = { ...lead.touches[i], wants: "" };
+  }
   while (lead.touches.length > 1 && tooBig()) lead.touches.splice(1, 1);
   return lead;
 }
@@ -80,7 +84,7 @@ function fit(lead) {
 // A website form or email that needs a reply puts them back under To reply.
 export function mergeLead(old, fresh) {
   const out = { ...old };
-  for (const k of BLANKS) if (!out[k]) out[k] = fresh[k] || "";
+  for (const k of BLANKS) if (!text(out[k])) out[k] = fresh[k] || "";     // an odd value (not text) counts as blank
   const own = {};
   for (const [k, same] of [["name", low], ["email", low], ["phone", normPhone]]) {
     if (fresh[k] && same(fresh[k]) !== same(out[k])) own[k] = fresh[k];

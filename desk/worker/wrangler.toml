@@ -56,6 +56,8 @@ SITE_ID = "bankssurveyors.sharepoint.com,ec348c44-e4c6-40a0-866a-669b177568f8,97
 LIST_ID = "4973de74-2165-49e1-b672-889f185baf7b"
 # E-signing (desk/sign/README.md): where signers' links point. Tests override it.
 SIGN_ORIGIN = "https://sign.banks-surveyors.co.uk"
+# Who sees the leads found in a dry run of the morning scan (their name as in STAFF). Blank or unset: nobody.
+LEADS_CHECKER = "Maxwell"
 
 # E-signing storage, shared with the sign Worker: agreements, signers and the audit trail in D1
 # (desk/sign/schema.sql), the PDFs in KV. Both are on the free plan, created 14 Dec 2026
