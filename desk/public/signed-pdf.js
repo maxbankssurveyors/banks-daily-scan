@@ -187,7 +187,7 @@ export async function buildSignedPdf(originalBytes, agreement, events = []) {
     page.drawRectangle({ x: 0, y: A4[1] - 74, width: A4[0], height: 74, color: navy });
     page.drawText("BANKS", { x: M, y: A4[1] - 38, size: 17, font: bold, color: rgb(1, 1, 1), characterSpacing: 3 });
     page.drawText("CHARTERED SURVEYORS", { x: M + 1, y: A4[1] - 50, size: 6, font: bold, color: tanLight, characterSpacing: 1.3 });
-    const tag = clean(bold, `BANKSSIGN  \u00b7  ${String(k).toUpperCase()}`);
+    const tag = clean(bold, `BANKS-E-SIGN  \u00b7  ${String(k).toUpperCase()}`);
     page.drawText(tag, { x: A4[0] - M - bold.widthOfTextAtSize(tag, 7) - tag.length * 0.8, y: A4[1] - 41, size: 7, font: bold, color: tanLight, characterSpacing: 0.8 });
     y = A4[1] - 74 - 30;
   };

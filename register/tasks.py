@@ -660,7 +660,7 @@ def updates_by_job(timeline, ref, n=5):
     return {jr: [{"date": d, "what": w} for d, _, w in sorted(us, reverse=True)[:n]] for jr, us in out.items()}
 
 
-# people outside Banks seen on a job's emails (mail_layer, output/job_contacts.csv): BanksSign's signer pick list.
+# people outside Banks seen on a job's emails (mail_layer, output/job_contacts.csv): Banks-E-Sign's signer pick list.
 # Only those with a known part in the job (client, solicitor, council, utility...); automated senders never.
 PEOPLE_NOISE = re.compile(r"no-?reply|donotreply|do-not-reply|notification|newsletter|mailer|marketing|receipt|orders?@|news@", re.I)
 

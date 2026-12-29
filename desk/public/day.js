@@ -55,6 +55,12 @@ export function archived(r) {
   const c = completed(r);
   return !!c && !owes(r) && (c.paid || c.invoiced === "none" || (r["Xero paid"] === true && ((r["Xero n"] || 0) > (c.n || 0) || (c.owed === true && c.invoiced === "yes"))));
 }
+// what the Archive lists: jobs completed here, and those the morning run found finished without anyone pressing Completed.
+// "Payment not confirmed" is finished work billed before Xero: listed and labelled, but not archived(), so it stays on the
+// Debtors list until someone says it was paid.
+export const inArchive = (r) => (completed(r) ? archived(r) : !owes(r) && ["complete", "payment not confirmed"].includes(status(r)));
+// the day it was completed here, or else the last thing that happened on it
+export const finishedOn = (r) => [completed(r)?.at, r.Updated, r["Last activity"]].map((d) => String(d || "").slice(0, 10)).find(day10) || "";
 const onUs = (r) => r.Court === "us" || (!r.Court && /^us\b/i.test(r["Waiting on"] || ""));
 const onThem = (r) => r.Court === "them" || (!r.Court && /^(them|client|council|third party|others?|rpa)\b/i.test(r["Waiting on"] || ""));
 const billing = (r) => ["awaiting payment", "to invoice", "payment not confirmed"].includes(status(r));
