@@ -798,7 +798,7 @@ def publish_board(tasks, today, opened, force=False, wb=None, jobs_only=False):
     if lst is None:
         print("Job board: no List set up yet (BOARD_SITE_ID, BOARD_LIST_ID); board not published"); return None
     planned = {}
-    def extras():                               # All jobs and report packs: after the board, so research never delays it
+    def extras():                               # All jobs, report packs, leads: after the board, so they never delay it
         if wb is not None:                          # every job for "All jobs"; a problem here never stops the board
             try:
                 BL.publish_jobs(lst, *job_cards(wb, today=today, plans=job_plans(tasks, today, planned)))
@@ -820,6 +820,12 @@ def publish_board(tasks, today, opened, force=False, wb=None, jobs_only=False):
                 RP.publish(lst, packs, existing=existing, finished=RP.finished_fn(wb, rows, ref))
             except Exception as e:                  # noqa: BLE001
                 print(f"Job board: report packs not written ({type(e).__name__}: {str(e)[:200]})")
+        if not jobs_only:                           # the leads the scan found, for the Leads page (register/enquiries.py)
+            try:
+                from register import enquiries as EQ
+                EQ.publish_saved(lst, cfg, ROOT / "output")
+            except Exception as e:                  # noqa: BLE001  (its text could quote a lead)
+                print(f"Job board: leads not published ({type(e).__name__})")
     if jobs_only:
         extras(); return []
     from register import board_timeline

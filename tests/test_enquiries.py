@@ -198,7 +198,12 @@ def dies(got):
     if len(got) > 1: return "not json"
     raise ValueError("down")
 asked.clear()
-check(E.ask(list(rec), {}, logged.append, runner=flaky(dies)) is None and len(asked) == 2, "not reached on the retry: stop")
+check(E.ask(list(rec), {}, logged.append, runner=flaky(dies)) is None and len(asked) == 3, "two calls running not reached: nothing more is sent")
+def one_dies(got):
+    if len(got) > 1: return "not json"
+    if got == ["new"]: raise ValueError("down")
+    return json.dumps([{"id": got[0], "verdict": "not"}])
+check(set(E.ask(list(rec), {}, logged.append, runner=flaky(one_dies))) == {"call:a"}, "one message not reached on the retry: the rest are still asked")
 
 # 11 cache key
 again = {x["id"]: x for x in found(store, links)}
@@ -620,3 +625,312 @@ else:
     differ = [i for i, (a, b) in enumerate(pairs) if E.merge_lead(a, b) != js["merged"][i]]
     check(not differ, f"merge_lead gives the same answers as mergeLead (differ: {differ})")
     check(len(js["merged"][11]["touches"]) < 701 and len(js["merged"][10]["touches"]) == 31, "the pairs reach the size cap")
+
+# 22 the morning run: the hook in daily_scan.py and the one in register/tasks.publish_board, run as written
+import tempfile, textwrap, types
+from register import tasks as TK
+import calls_match as CM
+
+SCAN_SRC = (R / "daily_scan.py").read_text(encoding="utf-8")
+HOOK = textwrap.dedent(SCAN_SRC[SCAN_SRC.index("    # ---- new enquiries"):SCAN_SRC.index("    # ---- read the attachments")])
+RAW_PHONES = "07700 900999=luke"   # as settings.env holds it
+PRIVATE = ("Zed", "zed@example.test", "900461", "900462", "900999", "PR3", "barn")
+
+def verdict(sent):
+    """A made-up answer for each message; it offers our own mobile as the person's."""
+    out = dict(id=sent["id"], verdict="lead", name="Zed Example", wants="barn advice", owed="true", phone="07700 900999")
+    if "unsure" in sent["text"]: out["verdict"] = "unsure"
+    if "newsletter" in sent["text"]: out["verdict"] = "not"
+    return out
+
+asked, up = [], [True]
+def fake_runner(prompt, payload):
+    if not up[0]: raise RuntimeError("zed@example.test not reached")
+    batch = json.loads(payload.split("\n", 1)[1])
+    asked.append([m["id"] for m in batch])
+    return json.dumps([verdict(m) for m in batch])
+made = []
+timeouts, real_headless = [], CM.headless_runner
+def fake_headless(cfg, prompt, file_name, timeout=600): made.append(file_name); timeouts.append(timeout); return fake_runner
+CM.headless_runner = fake_headless
+
+def morning_store():
+    body = "I am Zed, I need barn advice at PR3 1AB. Ring 07700 900461 or 07700 900999."
+    ms = [mail("z1", "zed@example.test", body, name="Zed Example"),
+          mail("z2", "zed2@example.test", "unsure about my barn, Zed"),
+          mail("z3", "zed3@example.test", "newsletter from Zed"),
+          call("z4", "tel:07700900462", "Zed rang about a barn"),
+          mail("out", "luke@" + OWN, "Dear Zed, secret words", day="2026-12-29"),
+          mail("out-draft", "luke@" + OWN, "x", draft=True),
+          mail("out-old", "luke@" + OWN, "x", day="2026-09-01"),
+          mail("inside", "luke@" + OWN, "x", day="2026-12-29")]
+    ms[4]["to"] = ["zed@example.test"]
+    ms[5]["to"] = ms[6]["to"] = ["zed@example.test"]
+    return store_of(*ms)
+
+def scan_run(out, store, cfg=None):
+    """The hook from daily_scan.run(), with the names it has there. -> the lines logged"""
+    lines = []
+    names = dict(SETTINGS_FOR_AI=dict(OWN_PHONES=RAW_PHONES) | (cfg or {}), store=store, res=dict(links={}), ai_now={},
+                 CONF=dict(roles=ROLES), clients_ml={"C9": dict(emails={"ann@example.test"})}, OWN=OWN,
+                 OWN_PHONES=C.own_phone_map(RAW_PHONES, OWN), TODAY=TODAY, OUT=out, log=lines.append)
+    exec(HOOK, names)
+    return lines
+
+def cfg_dir(tab=""):
+    d = Path(tempfile.mkdtemp())
+    (d / "agents.csv").write_text((R / "config" / "agents.csv").read_text(encoding="utf-8"), encoding="utf-8")
+    if tab: (d / "settings.csv").write_text("setting,value\nagent_enquiries_mode," + tab + "\n", encoding="utf-8")
+    return d
+
+ON = dict(agent_enquiries_mode="dry-run")
+def load(path): return json.loads(path.read_text(encoding="utf-8"))
+
+# off: nothing at all
+E.CFG = cfg_dir()
+out = Path(tempfile.mkdtemp()); store = morning_store(); before = json.dumps(store)
+(out / "enquiries.json").write_text("not to be read", encoding="utf-8")
+lines = scan_run(out, store)
+check(lines == [] and not asked and not made, "off: Claude is not called and nothing is logged")
+check([p.name for p in out.iterdir()] == ["enquiries.json"] and json.dumps(store) == before, "off: no new file, the store untouched")
+E.CFG = cfg_dir("off")
+check(scan_run(out, store, ON) == [] and not made, "off on the Settings tab wins over settings.env")
+
+# on, but Claude cannot be reached
+E.CFG = cfg_dir("dry-run")   # turned on from the Settings tab
+out = Path(tempfile.mkdtemp()); up[0] = False
+lines = scan_run(out, morning_store())
+check(lines[-1] == "  enquiries: 0 read, 0 leads, 0 to check, 4 waiting, 0 tried 3 times or more"
+      and [v.get("tries") for v in load(out / "enquiry_ai.json").values()] == [1] * 4, "Claude unreachable: the tries are counted, the scan carries on")
+check(not any(p in " ".join(lines) for p in PRIVATE), "and the lines logged name nobody")
+up[0] = True; asked.clear()
+lines = scan_run(out, morning_store())
+check(sorted(i for b in asked for i in b) == ["call:z4", "z1", "z2", "z3"], "the next run asks about them")
+check(lines == ["  enquiries: 4 read, 3 leads, 1 to check, 0 waiting, 0 tried 3 times or more"], "the one log line: counts only")
+asked.clear()
+check(scan_run(out, morning_store()) == ["  enquiries: 0 read, 0 leads, 0 to check, 0 waiting, 0 tried 3 times or more"] and not asked, "a second run asks about no message already read")
+
+saved = load(out / "enquiries.json")
+check(sorted(l["name"] for l in saved["leads"]) == ["Zed Example"] * 3, "the leads are kept for the board step")
+check(not any("900999" in l["phone"] for l in saved["leads"]), "our own mobile (OWN_PHONES, parsed) is never a lead's")
+check(saved["store"] == {"out": dict(sent="2026-12-29T09:00:00Z", frm="luke@" + OWN, to=["zed@example.test"], cc=[])},
+      "only what replied_at needs: our own recent sends to others, no bodies")
+try: E.to_lead(dict(way="email"), dict(verdict="lead"), OWN, RAW_PHONES); refused = False
+except TypeError: refused = True
+check(refused, "to_lead refuses the raw OWN_PHONES string")
+
+# the cap, and answers for old messages
+out = Path(tempfile.mkdtemp()); asked.clear()
+(out / "enquiry_ai.json").write_text(json.dumps({"old": dict(at="2026-10-29T09:00:00Z", result={}), "kept": dict(at="2026-10-30T09:00:00Z", result={})}), encoding="utf-8")
+scan_run(out, morning_store(), dict(ENQUIRIES_PER_RUN="2"))
+check([len(b) for b in asked] == [2], "ENQUIRIES_PER_RUN caps the messages read in a run")
+check("old" not in load(out / "enquiry_ai.json") and "kept" in load(out / "enquiry_ai.json"), "answers older than 60 days are dropped")
+asked.clear()
+many = store_of(*[mail(f"m{i:02}", f"p{i}@example.test", "Can you help?") for i in range(20)])
+lines = scan_run(Path(tempfile.mkdtemp()), many)
+check(sorted(len(b) for b in asked) == [4, 8, 8] and lines == ["  enquiries: 20 read, 20 leads, 0 to check, 0 waiting, 0 tried 3 times or more"], "asked in batches of 8")
+
+# a problem in the hook never reaches the scan
+kept, E.candidates = E.candidates, lambda *a, **k: (_ for _ in ()).throw(KeyError("zed@example.test"))
+lines = scan_run(Path(tempfile.mkdtemp()), morning_store())
+E.candidates = kept
+check(lines == ["  enquiries: not done, tried again next run (KeyError)"], "a problem is logged by its kind and the scan carries on")
+
+# 23 the board step
+import contextlib, io
+from register import board_timeline
+fake_msal = types.ModuleType("msal")
+fake_msal.ConfidentialClientApplication = lambda *a, **k: None
+sys.modules["msal"] = fake_msal
+board_timeline.record = lambda lst: None
+BL.publish = lambda *a, **k: []
+BL.team_today = lambda *a, **k: []
+TK.ROOT = Path(tempfile.mkdtemp()); (TK.ROOT / "output").mkdir()
+settings = TK.ROOT / "settings.env"
+
+class Untouchable:
+    def __getattr__(self, name): raise AssertionError("the List was used")
+
+def board_run(lst, extra="", **kw):
+    """register.tasks.publish_board with no workbook -> what it prints"""
+    settings.write_text("TENANT_ID=t\nCLIENT_ID=c\nCLIENT_SECRET=s\nBOARD_SITE_ID=S\nBOARD_LIST_ID=L\n" + extra, encoding="utf-8")
+    BL.JobBoardList = lambda *a: lst
+    said_ = io.StringIO()
+    with contextlib.redirect_stdout(said_): TK.publish_board([], TODAY, TK.open_list(settings), **kw)
+    return said_.getvalue().splitlines()
+
+real_list = BL.JobBoardList
+saved_path = TK.ROOT / "output" / "enquiries.json"
+saved_path.write_text((out / "enquiries.json").read_text(encoding="utf-8"), encoding="utf-8")
+E.CFG = TK.CFG = cfg_dir()
+check(board_run(Untouchable()) == [] and [p.name for p in saved_path.parent.iterdir()] == ["enquiries.json"],
+      "board step, off: the List's leads are not read or written, nothing printed")
+
+E.CFG = TK.CFG = cfg_dir("dry-run")
+fake = FakeList(); lst = real_list(lambda: "tok", "S", "L", fake)
+BL.publish = lambda l, *a, **k: l.read() and []
+saved_path.write_text(json.dumps(dict(leads=[lead(90, name="Zed Example", email="zed@example.test", dry=True),
+                                             lead(91, name="Zed Two", email="zed2@example.test", day="2026-12-21"),
+                                             lead(92, email="zed@example.test", day="2026-12-21")],
+                                      store={"out": dict(sent="2026-12-29T09:00:00Z", frm="luke@" + OWN, to=["zed2@example.test"], cc=[])})), encoding="utf-8")
+lines = board_run(lst)
+check(lines == ["  Leads: 2 new, 1 merged, 1 replied"], "board step: the leads go on the List; the one line is counts only")
+check(len(fake.leads()) == 2 and all(l["dry"] for l in fake.leads().values()), "as dry-run leads")
+written = len(fake.written)
+check(board_run(lst, jobs_only=True) == [] and len(fake.written) == written, "a jobs-only run leaves leads alone")
+saved_path.write_text("{broken zed@example.test", encoding="utf-8")
+check(board_run(lst) == ["Job board: leads not published (JSONDecodeError)"], "a problem is printed by its kind and the board carries on")
+
+yml = [(R / ".github" / "workflows" / f).read_text(encoding="utf-8") for f in ("daily.yml", "check.yml")]
+check("test_enquiries" not in yml[0] and "python tests/test_enquiries.py" in yml[1],
+      "the checks run this test; the daily run does not, so it can never stop the morning run")
+
+# 24 limits: time, calls, the queue, and nothing lost quietly
+E.CFG = cfg_dir("dry-run")
+def people(n, **kw): return store_of(*[mail(f"m{i:03}", f"p{i}@example.test", "Can you help?", **kw) for i in range(n)])
+clock = [0.0]
+E._clock = lambda: clock[0]
+def reply_with(answer):
+    """Claude is replaced by answer(ids of the messages sent)."""
+    global fake_runner
+    asked.clear()
+    def run(prompt, payload):
+        got = [m["id"] for m in json.loads(payload.split("\n", 1)[1])]
+        asked.append(got); return answer(got)
+    fake_runner = run
+def all_leads(got): return json.dumps([dict(id=i, verdict="lead", owed="true") for i in got])
+def down(got): raise TimeoutError("zed@example.test")
+def fresh(): return Path(tempfile.mkdtemp())
+
+reply_with(all_leads); made.clear(); timeouts.clear()
+scan_run(fresh(), people(40))
+check(made == ["enquiry_prompt.md"] and timeouts == [120] and len(asked) == 5, "one runner a run, 120 seconds a call")
+
+def slow(got): clock[0] += 300; return all_leads(got)
+reply_with(slow); out = fresh()
+lines = scan_run(out, people(40))
+check(len(asked) == 1 and lines == ["  enquiries: 8 read, 8 leads, 0 to check, 32 waiting, 0 tried 3 times or more"],
+      "no call starts with less than a call's time left of the 6 minutes")
+check(sum("tries" in v for v in load(out / "enquiry_ai.json").values()) == 0, "a message never sent has no failed try")
+reply_with(all_leads)
+scan_run(fresh(), people(8), dict(ENQUIRIES_MINUTES="1"))
+check(not asked, "ENQUIRIES_MINUTES sets the time")
+reply_with(slow)
+scan_run(fresh(), people(40), dict(ENQUIRIES_MINUTES="12"))
+check(len(asked) >= 2, "and can give it longer")
+
+reply_with(down); out = fresh()
+lines = scan_run(out, people(100))
+check(len(asked) == 2 and lines[-1] == "  enquiries: 0 read, 0 leads, 0 to check, 100 waiting, 0 tried 3 times or more",
+      "two calls running not reached: no more are sent")
+check(sum(v.get("tries", 0) for v in load(out / "enquiry_ai.json").values()) == 16, "only the messages sent count a try")
+reply_with(lambda got: down(got) if len(asked) == 1 else all_leads(got))
+lines = scan_run(fresh(), people(40))
+check(len(asked) == 5 and lines[-1].startswith("  enquiries: 32 read"), "one batch not reached does not stop the rest")
+
+reply_with(lambda got: "not json")
+scan_run(fresh(), people(600), dict(ENQUIRIES_PER_RUN="600"))
+check(len(asked) == 60 and sum(len(b) == 1 for b in asked) == 16, "at most 60 calls a run, 16 of them single retries")
+
+# fewest tries first, then newest
+store = store_of(*[mail(f"d{d}", f"d{d}@example.test", "Can you help?", day=f"2026-12-{d}") for d in (20, 21, 22, 23)])
+reply_with(down); out = fresh()
+scan_run(out, store, dict(ENQUIRIES_PER_RUN="2"))
+check(asked == [["d23", "d22"]], "newest first")
+reply_with(down)
+scan_run(out, store, dict(ENQUIRIES_PER_RUN="2"))
+check(asked == [["d21", "d20"]], "those that failed go behind those not tried")
+for _ in range(4):
+    lines = scan_run(out, store)
+check(lines[-1].endswith(", 4 waiting, 4 tried 3 times or more"), "messages tried 3 times or more are counted")
+reply_with(all_leads)
+lines = scan_run(out, store)
+check(lines == ["  enquiries: 4 read, 4 leads, 0 to check, 0 waiting, 0 tried 3 times or more"], "and are still read when Claude answers")
+
+# unjudged at 25 days: a person decides
+old = store_of(mail("aged", "zed@example.test", "Can you help?", day="2026-12-04", name="Zed Example", subject="Barn"),
+               mail("younger", "young@example.test", "Can you help?", day="2026-12-05"),
+               mail("portal", "noreply@rightmove.co.uk", "Enquiry", day="2026-12-04", name="Rightmove"),
+               mail("excluded", "noreply@example.test", "Offers", day="2026-12-04"),
+               mail("colleague", "josh@" + OWN, "Hi", day="2026-12-04"),
+               call("aged", "tel:07700900461", "x", day="2026-12-04"),
+               call("ours", "tel:07700900999", "x", day="2026-12-04"),
+               call("wrong", "tel:07700900462", "x", day="2026-12-04"))
+reply_with(down); out = fresh()
+EQ_leads = lambda: {l["id"]: l for l in load(out / "enquiries.json")["leads"]}
+def lead_of(mid): return EQ_leads().get(next(x["lead_id"] for x in found(old) if x["id"] == mid))
+lines = scan_run(out, old)
+got = lead_of("aged")
+check(got and got["check"] and got["name"] == "Zed Example" and got["email"] == "zed@example.test" and got["auto"]["status"] == "to_reply"
+      and got["wants"] == "Not read automatically, please check: Barn", "unjudged at 25 days: a lead to check, from the sender")
+check(lead_of("call:aged")["phone"] == "07700900461" and lead_of("call:ours")["phone"] == "", "a call by its number, never ours")
+check(lead_of("portal")["check"] and lead_of("portal")["email"] == lead_of("portal")["name"] == "", "a property website's own details are not the person's")
+check(lead_of("younger") is None, "24 days old still waits")
+check(len(EQ_leads()) == 5, "none for what the rules excluded")   # aged, portal, call:aged, call:ours, call:wrong
+def says_not(got): return json.dumps([dict(id=i, verdict="not") for i in got])
+reply_with(says_not); out = fresh()
+scan_run(out, old)
+check(EQ_leads() == {}, "none for a message Claude judged not a lead")
+
+# a message that has failed is asked on its own, so it cannot hold others back
+def bad_one(got):
+    if "m020" in got: raise ValueError("refused")
+    return all_leads(got)
+reply_with(bad_one); out = fresh()
+store = store_of(*[mail(f"m{i:03}", f"p{i}@example.test", "Can you help?", time=f"09:{i:02}:00") for i in range(21)])
+def read_ids(out): return {k for k, v in load(out / "enquiry_ai.json").items() if "result" in v}
+scan_run(out, store)
+check(len(read_ids(out)) == 13, "the first run: the bad message holds back its batch")
+asked.clear()
+scan_run(out, store)
+check(len(read_ids(out)) == 20 and all(len(b) == 1 for b in asked) and len(asked) == 8, "the second run asks each on its own: all 20 good ones are read")
+reply_with(all_leads); out = fresh()
+(out / "enquiry_ai.json").write_text(json.dumps({x["cache_key"]: dict(at=x["at"], tries=1 + int(x["id"][1:]) % 2) for x in found(people(40))}), encoding="utf-8")
+asked.clear()
+scan_run(out, people(40))
+left = [v["tries"] for v in load(out / "enquiry_ai.json").values() if "result" not in v]
+check(len(asked) == 16 and all(len(b) == 1 for b in asked), "at most 16 single calls: the rest wait")
+check(len(left) == 24 and left.count(2) == 20, "those with fewest tries go first")
+reply_with(lambda got: "not json")
+E.ask([dict(found(people(1))[0])], {}, lambda s: None, runner=fake_runner)
+check(len(asked) == 1, "one message on its own with an unreadable reply is not asked twice")
+
+# a first run over a full window: nobody is marked to check unseen until their last day
+spread = store_of(*[mail(f"s{i:03}", f"s{i}@example.test", "Can you help?", day=(TODAY - dt.timedelta(days=i % 31)).isoformat()) for i in range(300)])
+def unseen_checks(out, **cfg):
+    """-> (ages of the messages Claude never saw that are marked to check, ages of all it never saw)"""
+    asked.clear()
+    scan_run(out, spread, cfg)
+    seen = {i for b in asked for i in b}
+    checked = {l["email"] for l in load(out / "enquiries.json")["leads"] if l["check"]}
+    ages = {m["id"]: (TODAY - dt.date.fromisoformat(m["sent"][:10])).days for m in spread.values() if m["id"] not in seen}
+    return [a for i, a in ages.items() if spread[i]["frm"] in checked], list(ages.values())
+reply_with(all_leads)
+checked, ages = unseen_checks(fresh())
+check(len(ages) == 100 and checked == [] and max(ages) < 20, "300 messages: the old ones are read first, none marked to check unseen")
+checked, ages = unseen_checks(fresh(), ENQUIRIES_PER_RUN="40")
+check(20 <= max(ages) < 29 and checked == [], "a small cap: the oldest are read first; old ones not reached are not marked")
+checked, ages = unseen_checks(fresh(), ENQUIRIES_PER_RUN="5")
+check(checked and checked == [a for a in ages if a == 30], "one never seen is marked to check only on its last day")
+
+# one that cannot be made into a lead
+reply_with(all_leads); out = fresh()
+kept_to_lead = E.to_lead
+def raising(c, *a):
+    if c["id"] == "m001": raise KeyError("zed@example.test")
+    return kept_to_lead(c, *a)
+E.to_lead = raising
+lines = scan_run(out, people(3))
+E.to_lead = kept_to_lead
+check(len(load(out / "enquiries.json")["leads"]) == 2 and "  enquiries: 1 not made into a lead (KeyError x1)" in lines
+      and not any("example" in l for l in lines), "one that cannot be made into a lead is counted and skipped")
+
+# the runner itself: 600 seconds for calls, as before
+import subprocess
+ai_step = types.ModuleType("ai_step"); ai_step.find_claude = lambda cfg: "claude"; sys.modules["ai_step"] = ai_step
+used, kept_run, kept_here = [], subprocess.run, CM.HERE
+CM.HERE = fresh()
+subprocess.run = lambda args, **kw: (used.append(kw["timeout"]), types.SimpleNamespace(stdout='{"result": "ok"}'))[1]
+real_headless({}, "p", "calls_prompt.md")("p", "t"); real_headless({}, "p", "x.md", timeout=120)("p", "t")
+subprocess.run, CM.HERE = kept_run, kept_here
+check(used == [600, 120], "calls keep their 600 seconds")

@@ -209,6 +209,34 @@ To deploy, from `desk/sign`: `npx wrangler d1 execute banks-sign --remote --file
 then from `desk/worker`: `npx wrangler deploy`. Without the first step everything but the Private tick works.
 Tests: `node desk/test_day.mjs`, `node desk/worker/test.mjs`, `python tests/test_plan.py`.
 
+## Leads found by the morning run
+
+The morning scan reads the mail and calls it already holds for new enquiries (`register/enquiries.py`; Claude sorts
+them, with the prompt in `config/enquiry_prompt.md`). The board step then puts them on the Leads page and moves those
+we have answered to Replied.
+
+It is **off** as shipped. Turn it on with a row `agent_enquiries_mode` on the master's yellow Settings tab:
+
+| value | what happens |
+|---|---|
+| `off` (or no row) | nothing: no Claude call, leads are not read or written |
+| `dry-run` | leads are written, tagged Dry run, and only the checker sees them. It starts with the last 30 days |
+| `live` | leads everyone sees; the dry-run ones become real ones |
+
+Set it back to `off` to stop. So that it never holds up the morning run, the step is limited: 6 minutes in all
+(`ENQUIRIES_MINUTES`; under 2 means no calls), 120 seconds a call, 60 calls, and 200 messages (`ENQUIRIES_PER_RUN`).
+Both settings go in `settings.env`. It stops early if Claude cannot be reached twice running.
+
+**The first days.** With more than 200 messages in the last 30 days, or if the time runs out, the rest wait for
+later mornings. Those 20 or more days old are read first, then the newest. Check the dry run against Teams only once
+the log shows `0 waiting`. A message that has failed goes to the back of the queue and is then asked on its own (16
+such calls a run); if it is still not judged at 25 days old it becomes a lead marked to check, so a person decides.
+One never tried becomes a check lead only on its last day of the 30.
+
+Each message is read once (`output/enquiry_ai.json`); `output/enquiries.json` holds the leads and when we last wrote
+to or rang people. Both travel in the run's saved state, never in git. The logs hold counts only:
+`enquiries: 12 read, 3 leads, 1 to check, 0 waiting, 0 tried 3 times or more` and `Leads: 3 new, 1 merged, 2 replied`.
+
 ## All jobs and Reports
 
 "All jobs" is a searchable table of every job on the master, with a colour for where each is up to (red urgent:

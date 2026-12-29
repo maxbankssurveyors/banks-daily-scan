@@ -2,23 +2,39 @@
 
 Rules first (candidates), then Claude for the rest (ask), headless with no tools and the prompt in
 config/enquiry_prompt.md; its answer becomes a lead (to_lead). Then publish puts the leads on the Job board's List
-and moves those we have answered to Replied (replied_at). Only publish reads or writes SharePoint; nothing here
-sends anything. Log lines hold no name, number, address or message: the workflow's run page is public.
+and moves those we have answered to Replied (replied_at). The morning run calls scan (daily_scan.py) and then
+publish_saved (register/tasks.py); both do nothing while the enquiries agent is off (current_mode). Only publish
+reads or writes SharePoint; nothing here sends anything. Log lines hold no name, number, address or message: the workflow's run page is public.
 """
+import csv
 import datetime as dt
 import hashlib
 import json
 import re
+import threading
+import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 import calls as CA
 import calls_match as CM
 import mail_layer as ML
 from register.services import SERVICES
+from shared import agents as AG
 from shared import board_list as BL
 from register.tasks import PEOPLE_NOISE
 
-PROMPT_FILE = CM.HERE / "config" / "enquiry_prompt.md"
+CFG = CM.HERE / "config"
+PROMPT_FILE = CFG / "enquiry_prompt.md"
+PER_RUN = 200                   # new messages read a run unless the ENQUIRIES_PER_RUN setting says otherwise
+KEEP_ANSWERS, KEEP_SENT = 60, 90   # days: Claude's answers, and our sends kept for replied_at
+# the step sits in the middle of the morning scan, so its time and its calls to Claude are limited
+MINUTES = 6                     # for the whole step, unless the ENQUIRIES_MINUTES setting says otherwise
+CALL_SECONDS = 120              # the longest one call may take
+MAX_CALLS, MAX_SINGLES = 60, 16   # calls a run, and how many of them may ask about one message on its own again
+CLOSING = 20                    # days old: a message never tried goes to the front of the queue
+ASK_A_PERSON = 25               # days old: a message that has failed becomes a lead to check (never tried: its last day)
+_clock = time.monotonic         # tests replace it
 # enquiries these pass on arrive from automated addresses: kept, and Claude separates them from their marketing
 PASSED_ON = {"portal": ("rightmove.co.uk", "rightmove.com", "onthemarket.com", "zoopla.co.uk"),
              "social": ("facebook.com", "facebookmail.com", "linkedin.com")}
@@ -116,24 +132,57 @@ def candidates(store, links, call_ai, roles, client_emails, own, today, days=30)
     return sorted(out, key=lambda c: (c["at"], c["id"]))
 
 
-def ask(batch, cfg, log, runner=None):
+class _Limits:
+    """What one run may spend on Claude. A call starts only with a whole call's time left, within MAX_CALLS and
+    MAX_SINGLES, and not after two calls running were not reached. sent: the ids of the messages sent."""
+    def __init__(self, minutes=MINUTES):
+        self.end = _clock() + minutes * 60
+        self.calls = self.singles = self.misses = 0
+        self.answered, self.sent, self._lock = False, set(), threading.Lock()
+
+    def take(self, batch, single=False):
+        """single: one message that has failed before, asked on its own."""
+        with self._lock:
+            if (self.misses >= 2 or self.calls >= MAX_CALLS or (single and self.singles >= MAX_SINGLES)
+                    or self.end - _clock() < CALL_SECONDS): return False
+            self.calls += 1; self.singles += single
+            self.sent.update(c["id"] for c in batch)
+            return True
+
+    def heard(self, reached):
+        with self._lock:
+            self.misses = 0 if reached else self.misses + 1
+            self.answered = self.answered or reached
+
+
+def _prompt():
+    return PROMPT_FILE.read_text(encoding="utf-8").replace("{SERVICES}", "\n".join(SERVICE_NAMES))
+
+
+def ask(batch, cfg, log, runner=None, limits=None, single=False):
     """batch: [candidate] -> {id: result}. The same contract as calls_match.ask: None when Claude was not reached, {}
     when the reply could not be read. A message with no readable verdict is left out, so it is asked again next run.
     When a batch's reply cannot be read, each of its messages is asked once more on its own, so that one message
-    cannot hold up the rest."""
-    prompt = PROMPT_FILE.read_text(encoding="utf-8").replace("{SERVICES}", "\n".join(SERVICE_NAMES))
+    cannot hold up the rest. limits: the run's _Limits; a call they refuse is not made. single: batch is one message
+    that has failed before."""
+    prompt, limits = _prompt(), limits or _Limits()
     if runner is None:
-        runner = CM.headless_runner(cfg, prompt, "enquiry_prompt.md")
+        runner = CM.headless_runner(cfg, prompt, "enquiry_prompt.md", timeout=CALL_SECONDS)
         if not runner:
             log("  enquiries: skipped (Claude Code not found)"); return None
+    if not limits.take(batch, single): return None
     got = _ask_once(batch, prompt, log, runner)
+    limits.heard(got is not None)
     if got is not False: return got
-    out = {}
+    if len(batch) == 1: return {}   # already on its own
+    out, missed = {}, False
     for c in batch:
+        if not limits.take([c], single=True): break
         got = _ask_once([c], prompt, log, runner)
-        if got is None: return out or None
+        limits.heard(got is not None)
+        missed = missed or got is None
         out.update(got or {})
-    return out
+    return out or (None if missed else {})
 
 
 def _ask_once(batch, prompt, log, runner):
@@ -203,8 +252,10 @@ def _phone_in(number, text):
 
 def to_lead(candidate, result, own, own_phones):
     """Claude's answer about one candidate -> the lead item (with its "id"), or None when it is not a lead or the
-    verdict cannot be read. own: our email domain; own_phones: our staff's numbers (the OWN_PHONES setting). Neither
-    those nor the office numbers are ever given to a lead."""
+    verdict cannot be read. own: our email domain; own_phones: our staff's numbers, parsed from the OWN_PHONES
+    setting by calls.own_phone_map (never the setting's text). Neither those nor the office numbers are ever given
+    to a lead."""
+    if isinstance(own_phones, str): raise TypeError("own_phones: pass calls.own_phone_map(...), not the OWN_PHONES text")
     verdict = _verdict(result) if isinstance(result, dict) else ""
     if verdict not in ("lead", "unsure"): return None
     way = candidate["way"]
@@ -484,3 +535,117 @@ def publish(lst, leads, store, own, mode, log=print):
         log(f"  Leads: {sum(failed.values())} not saved, tried again next run ("
             + ", ".join(f"{kind} x{n}" for kind, n in sorted(failed.items())) + ")")
     return counts
+
+
+# ---------------------------------------------------------------- the morning run
+def current_mode(settings, cfg_dir=None):
+    """The enquiries agent's send mode: the Settings tab (config/settings.csv, as the run copied it), else
+    agent_enquiries_mode in settings.env, else config/agents.csv (shared/agents.py)."""
+    cfg_dir = cfg_dir or CFG
+    p, tab = cfg_dir / "settings.csv", {}
+    if p.exists():
+        with open(p, encoding="utf-8") as f:
+            tab = {r["setting"]: r["value"] for r in csv.DictReader(f) if r.get("value")}
+    return AG.mode("enquiries", {**settings, **tab}, cfg_dir)
+
+
+def _load(path):
+    try: got = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+    return got if isinstance(got, dict) else {}
+
+
+def _save(path, data):
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data), encoding="utf-8"); tmp.replace(path)
+
+
+def _days_ago(today, days):
+    return (today - dt.timedelta(days=days)).isoformat()
+
+
+def _ask_all(todo, failed_before, settings, log, runner, limits):
+    """ask in batches of 8, except that a message that has failed before (its id in failed_before) goes on its own, so
+    it cannot hold others back: one call at a time until Claude has answered, then six at once, all within limits."""
+    untried = [c for c in todo if c["id"] not in failed_before]
+    parts = [untried[i:i + 8] for i in range(0, len(untried), 8)] + [[c] for c in todo if c["id"] in failed_before]
+    if not parts: return {}
+    if runner is None:   # built once: each build writes the prompt's file, which calls under way are reading
+        runner = CM.headless_runner(settings, _prompt(), "enquiry_prompt.md", timeout=CALL_SECONDS)
+        if not runner:
+            log("  enquiries: skipped (Claude Code not found)"); return {}
+    def one(part): return ask(part, settings, log, runner, limits, single=part[0]["id"] in failed_before) or {}
+    out = {}
+    while parts and not limits.answered: out.update(one(parts.pop(0)))
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for got in pool.map(one, parts): out.update(got)
+    return out
+
+
+def _for_a_person(c):
+    """An answer standing in for Claude's on a message it has not judged, so that the lead is checked by a person."""
+    what = "this call" if c["kind"] == "call" else c["subject"]
+    return dict(verdict="unsure", owed="true", wants=f"Not read automatically, please check: {what}")
+
+
+def _our_sends(store, own, today):
+    """All replied_at needs from the store: when our recent emails and calls went, and who to. No subjects or text."""
+    since, out = _days_ago(today, KEEP_SENT), {}
+    for mid, m in store.items():
+        frm = (m.get("frm") or "").lower()
+        if m.get("is_draft") or "@" not in frm or not _our_address(frm, own) or _when(m)[:10] < since: continue
+        if mid.startswith(CA.CALL_PREFIX) and "#" in mid: continue
+        to, cc = ([a for a in m.get(k) or [] if not _our_address(a.lower(), own)] for k in ("to", "cc"))
+        if to or cc: out[mid] = dict(sent=_when(m), frm=frm, to=to, cc=cc)
+    return out
+
+
+def scan(settings, store, links, call_ai, roles, client_emails, own, own_phones, today, out_dir, log, runner=None):
+    """The scan's step (daily_scan.py): asks Claude about messages not judged yet (first those never tried that will
+    soon be too old to read, then the other new ones, newest first, then those that failed), and leaves the leads and our recent sends in out_dir/enquiries.json for publish_saved. enquiry_ai.json
+    keeps each answer, so a message is read once, or else the number of tries that failed. A message that has failed
+    becomes a lead to check once it is ASK_A_PERSON days old; one never tried, on its last day in the window. Does
+    nothing when the mode is off."""
+    if current_mode(settings) == "off": return
+    limits = _Limits(float(settings.get("ENQUIRIES_MINUTES") or MINUTES))
+    days = 30   # how far back messages are read
+    cands = candidates(store, links, call_ai, roles, client_emails, own, today, days)
+    cache_file, since = out_dir / "enquiry_ai.json", _days_ago(today, KEEP_ANSWERS)
+    cache = {k: v for k, v in _load(cache_file).items() if str(v.get("at"))[:10] >= since}
+    def judged(c): return "result" in cache.get(c["cache_key"], {})
+    def tries(c): return cache.get(c["cache_key"], {}).get("tries", 0)
+    unjudged = [c for c in cands if not judged(c)]   # oldest first
+    closing, never = _days_ago(today, CLOSING), [c for c in unjudged if not tries(c)]
+    todo = ([c for c in never if c["date"] <= closing] + [c for c in reversed(never) if c["date"] > closing]
+            + sorted((c for c in reversed(unjudged) if tries(c)), key=tries))[:int(settings.get("ENQUIRIES_PER_RUN") or PER_RUN)]
+    got = _ask_all(todo, {c["id"] for c in todo if tries(c)}, settings, log, runner, limits)
+    for c in todo:
+        if c["id"] in got: cache[c["cache_key"]] = dict(at=c["at"], result=got[c["id"]])
+        elif c["id"] in limits.sent: cache[c["cache_key"]] = dict(at=c["at"], tries=tries(c) + 1)
+    _save(cache_file, cache)
+
+    found, failed = {}, Counter()
+    late, last_day = _days_ago(today, ASK_A_PERSON), _days_ago(today, days)
+    for c in cands:
+        if not judged(c) and c["date"] > (late if tries(c) else last_day): continue
+        try: found[c["id"]] = to_lead(c, cache[c["cache_key"]]["result"] if judged(c) else _for_a_person(c), own, own_phones)
+        except Exception as e:   # its text could quote a message, so only its kind is logged
+            failed[type(e).__name__] += 1
+    _save(out_dir / "enquiries.json", dict(leads=[l for l in found.values() if l], store=_our_sends(store, own, today)))
+    if failed:
+        log(f"  enquiries: {sum(failed.values())} not made into a lead ("
+            + ", ".join(f"{kind} x{n}" for kind, n in sorted(failed.items())) + ")")
+    new = [found[c["id"]] for c in todo if c["id"] in got and found.get(c["id"])]
+    waiting = [c for c in cands if not judged(c)]
+    log(f"  enquiries: {len(got)} read, {len(new)} leads, {sum(l['check'] for l in new)} to check, "
+        f"{len(waiting)} waiting, {sum(tries(c) >= 3 for c in waiting)} tried 3 times or more")
+
+
+def publish_saved(lst, settings, out_dir, log=print):
+    """The board step (register/tasks.publish_board): publishes what the last scan left in out_dir. When the mode is
+    off, or no scan has left anything, the List is not touched."""
+    mode, path = current_mode(settings), out_dir / "enquiries.json"
+    if mode == "off" or not path.exists(): return
+    data = json.loads(path.read_text(encoding="utf-8"))
+    n = publish(lst, data["leads"], data["store"], settings.get("OWN_DOMAIN") or "banks-surveyors.co.uk", mode, log)
+    log(f"  Leads: {n['new']} new, {n['merged']} merged, {n['replied']} replied")
