@@ -119,27 +119,35 @@ def key_of(msg, cands):
     return hashlib.sha1((msg.get("body", "") + "|" + ",".join(c["job_ref"] for c in cands)).encode("utf-8")).hexdigest()[:16]
 
 
+def headless_runner(cfg, prompt, file_name):
+    """runner(prompt, payload_text) -> reply text, running Claude Code headless with no tools and `prompt` (written to
+    `file_name`) as its system prompt; None when Claude Code is not found. Shared with register/enquiries.py."""
+    import sys
+    sys.path.insert(0, str(HERE / "cards"))
+    from ai_step import find_claude
+    exe = find_claude(cfg)
+    if not exe: return None
+    cwd = HERE / "output" / "register" / "ai_cwd"; cwd.mkdir(parents=True, exist_ok=True)
+    pf = cwd / file_name; pf.write_text(prompt, encoding="utf-8")
+    env = dict(os.environ)
+    for k in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"): env.pop(k, None)
+    if cfg.get("CLAUDE_CODE_OAUTH_TOKEN"): env["CLAUDE_CODE_OAUTH_TOKEN"] = cfg["CLAUDE_CODE_OAUTH_TOKEN"]
+    def runner(prompt, text):
+        args = [exe, "-p", "--model", "sonnet", "--effort", "medium", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
+                "--system-prompt-file", str(pf), "--no-session-persistence", "--output-format", "json"]
+        r = subprocess.run(args, input=text, capture_output=True, text=True, encoding="utf-8", cwd=cwd, env=env, timeout=600)
+        res = json.loads((r.stdout or "").strip())
+        if res.get("is_error"): raise ValueError(str(res.get("result"))[:200])
+        return res.get("result") or ""
+    return runner
+
+
 def ask(batch, cfg, log, runner=None):
     """batch: [payload dict per call] -> {id: result}. runner(prompt, payload_text) -> reply text (tests pass one)."""
     if runner is None:
-        import sys
-        sys.path.insert(0, str(HERE / "cards"))
-        from ai_step import find_claude
-        exe = find_claude(cfg)
-        if not exe:
+        runner = headless_runner(cfg, PROMPT, "calls_prompt.md")
+        if not runner:
             log("  calls: AI matching skipped (Claude Code not found)"); return None
-        cwd = HERE / "output" / "register" / "ai_cwd"; cwd.mkdir(parents=True, exist_ok=True)
-        pf = cwd / "calls_prompt.md"; pf.write_text(PROMPT, encoding="utf-8")
-        env = dict(os.environ)
-        for k in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"): env.pop(k, None)
-        if cfg.get("CLAUDE_CODE_OAUTH_TOKEN"): env["CLAUDE_CODE_OAUTH_TOKEN"] = cfg["CLAUDE_CODE_OAUTH_TOKEN"]
-        def runner(prompt, text):
-            args = [exe, "-p", "--model", "sonnet", "--effort", "medium", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
-                    "--system-prompt-file", str(pf), "--no-session-persistence", "--output-format", "json"]
-            r = subprocess.run(args, input=text, capture_output=True, text=True, encoding="utf-8", cwd=cwd, env=env, timeout=600)
-            res = json.loads((r.stdout or "").strip())
-            if res.get("is_error"): raise ValueError(str(res.get("result"))[:200])
-            return res.get("result") or ""
     try:
         reply = runner(PROMPT, "CALLS:\n" + json.dumps(batch, ensure_ascii=False))
     except Exception as e:   # not signed in, no reply: None tells the caller not to send the other batches
