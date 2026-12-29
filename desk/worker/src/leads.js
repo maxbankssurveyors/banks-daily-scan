@@ -6,13 +6,19 @@ export const LOST_REASONS = ["price", "no_reply", "elsewhere", "not_for_us"];
 const MAX = { name: 120, email: 200, phone: 40, postcode: 12, wants: 1000, service: 120, form: 120 };
 const BLANKS = ["name", "email", "phone", "postcode", "wants", "service", "way", "source"];   // filled by a later contact
 
-const clip = (data, key, max = MAX[key]) => (typeof data?.[key] === "string" ? data[key].trim().slice(0, max).trim() : "");
+const MAX_RECORD = 60000;      // the Task column holds up to 63,999 characters
+const text = (v) => (typeof v === "string" || typeof v === "number" ? String(v) : "");
+
+// A field as it is kept: newlines are the only control characters left (a tab becomes a space).
+const clip = (data, key, max = MAX[key]) => (typeof data?.[key] === "string" ? data[key].replace(/\r\n?/g, "\n").replace(/\t/g, " ")
+  .replace(/[\x00-\x09\x0B-\x1F\x7F-\x9F]/g, "").trim().slice(0, max).trim() : "");
 
 // As calls.norm_phone: '07700 900461', '+44 7700 900461', '(01632) 960555' -> '07700900461'; anything else -> ''.
+// Also '+44 (0)7700 900461', which calls.norm_phone does not read.
 export function normPhone(s) {
-  let d = String(s || "").replace(/\D/g, "");
-  if (d.startsWith("44") && (d.length === 12 || d.length === 13)) d = "0" + d.slice(2);
-  if (d.startsWith("0044")) d = "0" + d.slice(4);
+  let d = text(s).replace(/\D/g, "");
+  if (d.startsWith("0044")) d = d.slice(2);
+  if (d.startsWith("44") && (d.length === 12 || d.length === 13)) d = "0" + d.slice(2).replace(/^0/, "");
   return d.startsWith("0") && (d.length === 10 || d.length === 11) ? d : "";
 }
 
@@ -50,8 +56,8 @@ export function fromStaff(body, at) {
     source: body.word_of_mouth === true ? "word of mouth" : "" }, hex(crypto.getRandomValues(new Uint8Array(12))));
 }
 
-const low = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
-const post = (s) => String(s || "").replace(/\s+/g, "").toUpperCase();
+const low = (s) => text(s).trim().toLowerCase().replace(/\s+/g, " ");
+const post = (s) => text(s).replace(/\s+/g, "").toUpperCase();
 
 // The same person: same email, same phone, or same name and postcode.
 export function sameLead(a, b) {
@@ -60,15 +66,29 @@ export function sameLead(a, b) {
     || (both(low(a.name), low(b.name)) && both(post(a.postcode), post(b.postcode)));
 }
 
-// A new contact from someone already on the page: blanks filled, nothing overwritten, the contact added.
+// Keeps the record small enough to save. Every contact's id, way and time stay, so nothing seen before is added
+// again: the words of the oldest contacts after the first go first, and only then whole contacts.
+function fit(lead) {
+  const tooBig = () => JSON.stringify(lead).length >= MAX_RECORD;
+  for (let i = 1; i < lead.touches.length && tooBig(); i++) lead.touches[i] = { ...lead.touches[i], wants: "" };
+  while (lead.touches.length > 1 && tooBig()) lead.touches.splice(1, 1);
+  return lead;
+}
+
+// A new contact from someone already on the page: blanks filled, nothing overwritten, the contact added, with its
+// own name, email and phone where they are not the lead's (a household or office number).
 // A website form or email that needs a reply puts them back under To reply.
 export function mergeLead(old, fresh) {
   const out = { ...old };
   for (const k of BLANKS) if (!out[k]) out[k] = fresh[k] || "";
-  const touches = Array.isArray(old.touches) ? old.touches : [];
-  out.touches = [...touches, ...fresh.touches.filter((t) => !touches.some((o) => o.id === t.id))];
+  const own = {};
+  for (const [k, same] of [["name", low], ["email", low], ["phone", normPhone]]) {
+    if (fresh[k] && same(fresh[k]) !== same(out[k])) own[k] = fresh[k];
+  }
+  const touches = (Array.isArray(old.touches) ? old.touches : []).filter((t) => t && typeof t === "object");
+  out.touches = [...touches, ...fresh.touches.filter((t) => !touches.some((o) => o.id === t.id)).map((t) => ({ ...t, ...own }))];
   if (fresh.needs_reply && (fresh.way === "website" || fresh.way === "email") && old.auto?.status !== "to_reply") {
     out.auto = { status: "to_reply", at: "" };
   }
-  return out;
+  return fit(out);
 }

@@ -1930,7 +1930,21 @@ function parseLead(item) {
 const allLeads = async (env) => (await itemsWhere(env, "BoardDate", LEADS))
   .filter((it) => String(it.fields?.TaskId || "").startsWith(LEAD)).map(parseLead).filter(Boolean);
 
-const pageLead = (lead, id, state) => ({ ...lead, id, group: leadGroup(lead, state), state });
+// A lead with every field set to the type the page expects (as pageTask), so one odd item cannot stop the page.
+function pageLead(record, id, marks) {
+  const auto = obj(record.auto) || {};
+  const lead = { ...record,
+    ...Object.fromEntries(["name", "email", "phone", "postcode", "wants", "service", "way", "source", "at"].map((k) => [k, str(record[k])])),
+    needs_reply: record.needs_reply !== false, check: record.check === true, dry: record.dry === true,
+    auto: { status: auto.status === "replied" ? "replied" : "to_reply", at: str(auto.at) },
+    touches: (Array.isArray(record.touches) ? record.touches : []).filter(obj).map((t) => ({ ...t,
+      id: str(t.id), way: str(t.way), at: str(t.at), wants: str(t.wants),
+      ...Object.fromEntries(["name", "email", "phone"].filter((k) => k in t).map((k) => [k, str(t[k])])) })) };
+  const state = {};
+  if (marks.lost) state.lost = { by: str(marks.lost.by), at: str(marks.lost.at), reason: str(marks.lost.reason) };
+  if (marks.not_lead) state.not_lead = { by: str(marks.not_lead.by), at: str(marks.not_lead.at) };
+  return { ...lead, id, group: leadGroup(lead, state), state };
+}
 
 async function readLeads(env) {
   const leads = (await allLeads(env)).map((l) => pageLead(l.lead, l.id, l.state)).filter((l) => l.group !== "hidden");
@@ -1977,13 +1991,18 @@ async function internalLead(request, env, nothing) {
 // The Add lead button: {name, phone, service, word_of_mouth}.
 async function addLead(request, env) {
   if (mediaType(request) !== "application/json") throw new HttpError(415, "Send the lead as JSON.");
-  const lead = fromStaff(await readBody(request), new Date().toISOString());
-  if (!lead) throw new HttpError(400, "Add their name and phone number.");
+  const body = await readBody(request);
+  const lead = fromStaff(body, new Date().toISOString());
+  if (!lead) {
+    const typed = str(body.name).trim() && str(body.phone).trim();
+    throw new HttpError(400, typed ? "That phone number does not look right." : "Add their name and phone number.");
+  }
   const saved = await saveContact(env, lead);
   return json({ lead: saved }, 201);
 }
 
 // Lost, Not a lead and their undo: {action: "lost", reason} | {action: "not_lead"} | {action: "restore"}.
+// A lead already marked keeps its mark: it has to be restored before it can be marked again.
 async function changeLead(request, env, me, id) {
   if (!LEAD_ID.test(id)) throw new HttpError(404, NO_LEAD);
   if (mediaType(request) !== "application/json") throw new HttpError(415, "Send the change as JSON.");
@@ -1999,11 +2018,11 @@ async function changeLead(request, env, me, id) {
     const item = (await itemsWhere(env, "TaskId", LEAD + id))[0];
     const now = item && parseLead(item);
     if (!now) throw new HttpError(404, NO_LEAD);
-    // someone else marked it since we first read it: keep theirs
-    if (first !== undefined && JSON.stringify(now.state) !== first && (now.state.lost || now.state.not_lead)) {
+    first ??= JSON.stringify(now.state);
+    // marked already (perhaps by someone else, since this page was loaded), or marked while we were restoring it
+    if ((now.state.lost || now.state.not_lead) && (action !== "restore" || JSON.stringify(now.state) !== first)) {
       throw new HttpError(409, LEAD_CHANGED);
     }
-    first ??= JSON.stringify(now.state);
     const headers = item.eTag ? { "If-Match": item.eTag } : {};
     const r = await graph(env, "PATCH", `${itemsUrl(env)}/${encodeURIComponent(item.id)}/fields`,
       { body: { Notes: action === "restore" ? "" : JSON.stringify(state) }, headers });

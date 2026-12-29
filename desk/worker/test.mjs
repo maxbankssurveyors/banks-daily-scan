@@ -1764,6 +1764,85 @@ delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
   check("an unreadable lead is left out and logged", (await leads()).length === 2 && logs.some((x) => x.includes("b".repeat(24))));
   world.items.delete(bad);
   check("no lead's name, phone or email is in the logs", !logs.some((x) => /(Ann|Bob|Dee|Eve|Fay|Hal) (Example|Sample)|7700 ?900|@example\.test/i.test(x)));
+  // a mark is kept until it is restored: a press from a page loaded earlier cannot replace it
+  wipe();
+  const ivy = (await call("/api/leads", { method: "POST", body: { name: "Ivy Sample", phone: "07700 900466" } })).json.lead.id;
+  await press(ivy, { action: "not_lead" }, { session: ANN });
+  r = await press(ivy, { action: "lost", reason: "price" });
+  check("lost on a lead marked not a lead: 409, the first mark kept", r.status === 409 && r.json?.error === "Someone else just changed this lead."
+    && Object.keys(JSON.parse(leadItems()[0].fields.Notes)).join() === "not_lead");
+  check("not a lead twice: 409", (await press(ivy, { action: "not_lead" })).status === 409);
+  r = await press(ivy, { action: "restore" });
+  check("restore clears not a lead", r.status === 200 && r.json.lead.group === "to_reply");
+  await press(ivy, { action: "lost", reason: "price" });
+  r = await press(ivy, { action: "not_lead" });
+  check("not a lead on a lost lead: 409, the first mark kept", r.status === 409 && JSON.parse(leadItems()[0].fields.Notes).lost.reason === "price");
+  check("lost twice: 409", (await press(ivy, { action: "lost", reason: "no_reply" })).status === 409);
+  r = await press(ivy, { action: "restore" });
+  check("restore clears lost", r.status === 200 && !leadItems()[0].fields.Notes);
+
+  // a long history never stops a lead saving
+  wipe();
+  const words = (i) => `message ${i}\n${'"x\\'.repeat(400)}`;
+  let allOk = true;
+  for (let i = 0; i < 200; i++) {
+    r = await send({ form: "Call-back request", name: "Jo Sample", phone: "07700 900467", message: words(i) });
+    allOk &&= r.status === 200;
+  }
+  const big = leadItems()[0].fields.Task, jo = JSON.parse(big);
+  check("200 long contacts from one person: all saved, the record under 60,000 characters", allOk && leadItems().length === 1 && big.length < 60000);
+  check("every contact's id, way and time kept; the first and the newest keep their words", jo.touches.length === 200
+    && new Set(jo.touches.map((t) => t.id)).size === 200 && jo.touches.every((t) => t.way === "website" && t.at)
+    && jo.touches[0].wants.startsWith("message 0") && jo.touches[199].wants.startsWith("message 199") && jo.touches[1].wants === "");
+  await send({ form: "Call-back request", name: "Jo Sample", phone: "07700 900467", message: words(1) });
+  check("a contact whose words were blanked is still seen", JSON.parse(leadItems()[0].fields.Task).touches.length === 200);
+  const many = { ...a, touches: Array.from({ length: 900 }, (_, i) => ({ id: `t${i}`, way: "website", at, wants: "" })) };
+  const cut = mergeLead(many, { ...a, wants: "new", touches: [{ id: "new", way: "website", at, wants: "new" }] });
+  check("still too big: the oldest after the first are dropped", JSON.stringify(cut).length < 60000 && cut.touches[0].id === "t0"
+    && cut.touches[1].id !== "t1" && cut.touches.at(-1).id === "new");
+
+  const ctl = await fromForm({ form: "Call-back request", name: "Kit\u0000 \u0007Sample\u009f", phone: "07700\t900468", service: "Plan\u001bning",
+    message: "one\r\ntwo\u0001\nthree\tfour" }, at);
+  check("control characters are stripped, newlines kept", ctl.name === "Kit Sample" && ctl.phone === "07700 900468" && ctl.service === "Planning"
+    && ctl.wants === "one\ntwo\nthree four" && ctl.touches[0].wants === ctl.wants);
+  check("Add lead strips them too", fromStaff({ name: "Kit\u0000 Sample", phone: "07700 900468\u0000" }, at).name === "Kit Sample");
+
+  // a shared office number: who actually wrote is kept on the contact
+  wipe();
+  await send({ form: "Call-back request", name: "Lee Sample", email: "lee@example.test", phone: "01632 960555", message: "first" });
+  await send({ form: "Call-back request", name: "Max Sample", email: "max@example.test", phone: "+44 1632 960555", message: "second" });
+  await send({ form: "Call-back request", name: "lee sample", phone: "01632 960555", message: "third" });
+  l = await leads();
+  const [t1, t2, t3] = l[0].touches;
+  check("shared number: one lead, the other person's name and email on their contact", l.length === 1 && l[0].name === "Lee Sample"
+    && l[0].email === "lee@example.test" && t2.name === "Max Sample" && t2.email === "max@example.test" && !("phone" in t2));
+  check("nothing is repeated where it matches the lead's", [t1, t3].every((t) => !("name" in t) && !("email" in t) && !("phone" in t)));
+
+  check("+44 (0) numbers", normPhone("+44 (0)7700 900461") === "07700900461" && normPhone("0044 (0) 7700 900461") === "07700900461"
+    && normPhone("0044 7700 900461") === "07700900461" && normPhone("+44 (0)1632 960555") === "01632960555" && normPhone("+44 0") === "");
+
+  r = await call("/api/leads", { method: "POST", body: { name: "Nan Sample", phone: "12345" } });
+  check("Add lead with an unusable phone says so", r.status === 400 && r.json?.error === "That phone number does not look right.");
+  r = await call("/api/leads", { method: "POST", body: { name: "Nan Sample", phone: "  " } });
+  check("Add lead with no phone asks for one", r.status === 400 && r.json?.error === "Add their name and phone number.");
+
+  // one odd item does not stop the page, or the next contact
+  wipe();
+  addItem({ TaskId: `_lead|${"c".repeat(24)}`, BoardDate: "_leads", Title: "odd", Notes: JSON.stringify({ lost: true }),
+    Task: JSON.stringify({ name: { toString: 1 }, email: 5, phone: null, wants: ["x"], at: 7, needs_reply: "no", check: "yes", auto: "x",
+      touches: [null, "x", { id: 4, wants: {} }] }) });
+  addItem({ TaskId: `_lead|${"d".repeat(24)}`, BoardDate: "_leads", Title: "odd", Task: JSON.stringify({ touches: "none" }) });
+  r = await send({ form: "Call-back request", name: "Ora Sample", phone: "07700 900469" });
+  const odd = await call("/api/leads");
+  const strings = (o, keys) => keys.every((k) => typeof o[k] === "string");
+  check("odd items: the page still loads and every field has its type", r.status === 200 && odd.status === 200 && odd.json.leads.length === 3
+    && odd.json.leads.every((x) => strings(x, ["name", "email", "phone", "postcode", "wants", "service", "way", "source", "at", "id", "group"])
+      && ["needs_reply", "check", "dry"].every((k) => typeof x[k] === "boolean") && strings(x.auto, ["status", "at"])
+      && Array.isArray(x.touches) && x.touches.every((t) => strings(t, ["id", "way", "at", "wants"]))));
+  const oddLost = odd.json.leads.find((x) => x.id === "c".repeat(24));
+  check("odd mark: still lost, its fields text", oddLost.group === "lost" && strings(oddLost.state.lost, ["by", "at", "reason"]));
+  r = await send({ form: "Call-back request", name: "Pip Sample", email: "5", postcode: "BB7 1AA" });
+  check("odd items do not stop a contact that matches one", r.status === 200);
   wipe();
   delete env.LEAD_KEY;
 }
