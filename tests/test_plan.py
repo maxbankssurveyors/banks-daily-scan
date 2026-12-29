@@ -70,10 +70,10 @@ parked = T.build_tasks(wb, T0, [], states={"C900-1": {"step_done": {"task": by["
 tid = by["C900-1"][0]["id"]
 back = T.build_tasks(wb, D(2027, 1, 5), [], states={"C900-1": {"step_done": {"task": tid, "chase": "2027-01-05"}}})[0]
 check("a step done on the board stays off until its chase date, then is back", tid not in {t["id"] for t in parked} and tid in {t["id"] for t in back})
-cards, rows = T.job_cards(wb, people={}, xero={"C902-1": [{"number": "1", "date": "", "total": 5.0, "due": 0.0, "status": "PAID"}]}, today=T0, plans=T.job_plans(tasks, T0, {tid: "Luke"}))
+cards, rows = T.job_cards(wb, people={}, xero={"C902-1": [{"number": "1", "date": "", "total": 5.0, "due": 0.0, "status": "PAID"}]}, today=T0, plans=T.job_plans(tasks, T0, {tid}))
 row = {r["Job ref"]: r for r in rows}
 check("All jobs: the Deadline box is filled from the key date, with its kind", row["C900-1"]["Deadline"] == "2026-12-31" and row["C900-1"]["Deadline kind"] == "fixed" and row["C906-1"]["Deadline kind"] == "theirs")
-check("All jobs: the plan, who has it, and what Xero shows paid", row["C900-1"]["Plan"]["for"] == "Luke" and row["C900-1"]["Plan"]["hours"] == 1.5 and row["C902-1"]["Xero paid"] and "Xero paid" not in row["C900-1"])
+check("All jobs: the plan, with nobody's name on it, and what Xero shows paid", "for" not in row["C900-1"]["Plan"] and row["C900-1"]["Plan"]["hours"] == 1.5 and row["C902-1"]["Xero paid"] and "Xero paid" not in row["C900-1"])
 
 # only the step the date belongs to carries it (29 Dec 2026: "Set the service" and "Raise the fee account" were jumping the queue)
 wd = openpyxl.Workbook(); wd.remove(wd.active)
@@ -152,7 +152,7 @@ check("a claimed task gets its claimer's time first", [t["id"] for t, _ in sh] =
 two_steps = [{"job": "C1-1", "id": "reply", "task": "Reply", "kind": "respond", "effort": 0.25}, {"job": "C1-1", "id": "draw", "task": "Draw", "kind": "build", "effort": 1.0}]
 jp = lambda **kw: T.job_plans(two_steps, T0, **kw)["C1-1"]["task"]
 check("a claimed step stays the job's step when a reply comes in", jp() == "reply" and jp(claimed={"draw"}) == "draw"
-      and jp(claimed={"draw"}, planned={"reply": "Luke"}) == "draw")
+      and jp(claimed={"draw"}, up={"reply"}) == "draw" and jp(up={"draw"}) == "draw")
 
 # newsletters and our own summaries never attach to a job; councils' no-reply mail still does
 ctx = {"jobs": {"C1-1": {"client": "C1", "service": "", "status": "Active"}}, "clients": {"C1": {}}, "aliases": [], "ref_index": {}, "contact_job": {},

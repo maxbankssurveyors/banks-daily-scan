@@ -107,6 +107,11 @@ def order_key(t, today):
     return (n, -float(t.get("value") or 0), h, str(t["id"]))
 
 
+def first_key(t, today):
+    """order_key for a task as the pipeline makes it (effort, kind)."""
+    return order_key(dict(t, hours=t["effort"], replying=t["kind"] == "respond"), today)
+
+
 class Day:
     """One person's day: what is on it and the time left."""
 
@@ -137,7 +142,8 @@ def fill(items, hours, today):
 
 # ---------------------------------------------------------------- the whole team (the morning board)
 def share_out(tasks, team, today, max_cards=60):
-    """-> [(task, person)] in priority order. A claimed task is its claimer's, whatever time they have (in or not), and
+    """How much goes on the board. -> [(task, whose time it was counted against)] in priority order; that name is only for the
+    sums and is never shown or saved, as people claim their own work (shared/board_list.plan_team). A claimed task is its claimer's, whatever time they have (in or not), and
     gets their time first; admin work goes to the admin staff first,
     then a surveyor; surveying work to the job's owner, or with no owner in the firm to the surveyor with most time left.
     When the owner is off, only a fixed deadline moves to whoever has the most time ("covering")."""

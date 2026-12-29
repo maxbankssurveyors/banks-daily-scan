@@ -602,8 +602,8 @@ function workCtx() {
       if (body.action === "reopen") for (const x of state.board.tasks.filter((x) => x.job_ref === ref && x.done?.what === CLOSED)) await act(x, "undone");
       ctxJobs.delete(ref); redraw();
       const has = claimer(jobsNow().find((j) => j["Job ref"] === ref) || {});
-      toast({ stage: "Stage saved", deadline: "Deadline saved", owner: body.name ? `Given to ${body.name}` : "Owner removed", hours: "Time saved", step_done: `Done. It comes back on ${shortDay(body.chase || day0())}`,
-        complete: "Completed", reopen: "Reopened", help: "Flagged for help", claim: `Claimed: ${ref} is in your day`, unclaim: has ? `Back with ${has}` : "Unclaimed", step_undo: "Put back" }[body.action] || "Saved",
+      toast({ stage: "Stage saved", deadline: "Deadline saved", owner: body.name ? `Owner: ${body.name}` : "Owner removed", hours: "Time saved", step_done: `Done. It comes back on ${shortDay(body.chase || day0())}`,
+        complete: "Completed", reopen: "Reopened", help: "Flagged for help", claim: `Claimed: ${ref} is yours until it is completed`, unclaim: has ? `Back with ${has}` : "Unclaimed", step_undo: "Put back" }[body.action] || "Saved",
         { step_done: () => workCtx().change(ref, { action: "step_undo" }), complete: () => workCtx().change(ref, { action: "reopen" }),
           claim: async () => { if (await workCtx().change(ref, { ...body, action: "unclaim", back: true })) await undone?.(); },
           unclaim: () => workCtx().change(ref, { ...body, action: "claim", expect: has }) }[body.action]);

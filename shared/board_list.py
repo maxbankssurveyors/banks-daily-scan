@@ -26,12 +26,14 @@ Rules when the board is picked (the plan, section F1):
 - Pinned tasks go on first, in score order, while they fit in the team's hours (at least one always goes on).
 - Then tasks someone has claimed and not finished, in score order, while they fit in the hours left, so a claimed
   task stays on the page.
-- A claim made on a job ("claim" in its "_state|<ref>" item) counts for that step only, and beats the card's claim;
-  a released one (name "") does too. It is put on the card as well, on the new card when the step gets a new id.
+- Nobody is ever given work: people claim it (Maxwell, 29 Dec 2026). A claim made on a job ("claim" in its "_state|<ref>"
+  item) lasts until the job is completed. At the step it was made on it beats the card's claim, and so does a released one
+  (name ""); at a later step it goes on the job's first task, unless someone has claimed that card themselves.
+  It is put on the card as well, on the new card when the step gets a new id.
 - A card put off with Not today goes to the page with today's date, as it was and with no new brief: the page hides it
   and its job until the date.
-- The order and who does what come from shared/plan.py: fixed deadlines, promised dates, replies owed, then fee; each
-  person's day is filled by time. (A team with no roles in staff.csv falls back to shared/priority.pick_board.)
+- The order comes from shared/plan.py: fixed deadlines, promised dates, replies owed, then fee. The team's time only decides
+  how many cards go up; no name goes on one. (A team with no roles in staff.csv falls back to shared/priority.pick_board.)
 - One board a day: if today's board is already in the List, nothing is written (the 07:30 run keeps the
   claims made after 06:00).
 - No one in today (a weekend): nothing is written, so the last working day's board stays up.
@@ -259,24 +261,31 @@ def _same_step(a, b):
     return bool(a and b) and (a.startswith(b) or b.startswith(a))
 
 
-def job_claims(tasks, existing):
+def job_claims(tasks, existing, today):
     """Claims made on jobs -> {task id: (name, or "" when released; True when the step has a new id since)}.
-    A claim is for the step it was made on: the same id, or the job's next step with the same title."""
-    out = {}
+    First for the step it was made on: the same id, or the job's next step with the same title. When that step is behind it,
+    the job is still theirs: the claim goes on the job's first task, the one job_plans makes its step (desk/public/day.js heldBy)."""
+    out, later = {}, {}
     for t in tasks:
         c = (_json((existing or {}).get(f"{STATE_ITEM}{t['job']}", {}).get("Notes"), {}) or {}).get("claim")
         if not c: continue
         old = str(c.get("task") or "")
         moved = old != t["id"]
         if moved and not (old.endswith("|next-step") and t["id"].endswith("|next-step") and old not in {x["id"] for x in tasks}
-                          and _same_step(c.get("step"), t["task"])): continue
+                          and _same_step(c.get("step"), t["task"])):
+            if c.get("name"): later.setdefault(t["job"], (str(c["name"]), []))[1].append(t)
+            continue
         out[t["id"]] = (str(c.get("name") or ""), moved)
+    matched = {t["job"] for t in tasks if t["id"] in out}
+    for job, (name, ts) in later.items():
+        first = min(ts, key=lambda t: PLAN.first_key(t, today))
+        if job not in matched and not (existing.get(first["id"]) or {}).get("ClaimedBy"): out[first["id"]] = (name, False)
     return out
 
 
-def claimed_ids(tasks, existing):
+def claimed_ids(tasks, existing, today):
     """The steps someone has claimed on their job's page (register/tasks.job_plans keeps each as its job's step)."""
-    return {tid for tid, (name, _) in job_claims(tasks, existing).items() if name}
+    return {tid for tid, (name, _) in job_claims(tasks, existing, today).items() if name}
 
 
 def carry_over(tasks, existing, today):
@@ -288,7 +297,7 @@ def carry_over(tasks, existing, today):
     such task), or of the job's next step when only its kind changed. That state is moved: written to the new id, and the old row cleared with a note, so it carries nothing
     on the next run."""
     cands, pinned, claimed, changes = [], [], [], {}
-    claims, up = job_claims(tasks, existing), existing.get(META, {}).get("BoardDate")
+    claims, up = job_claims(tasks, existing, today), existing.get(META, {}).get("BoardDate")
     now_ids = {t["id"] for t in tasks}
     old = {}                                       # "job|kind" -> old-format rows with state, not yet moved
     for tid, f in existing.items():
@@ -358,10 +367,11 @@ def pick(tasks, existing, today, hours, max_cards=MAX_CARDS):
     return head + rest, changes
 
 
-# ---------------------------------------------------------------- who does each card, and in what order
+# ---------------------------------------------------------------- which cards go up, and in what order
 def plan_team(tasks, existing, today, team, max_cards=MAX_CARDS):
     """The day's board by priority and time (shared/plan.py; Luke, 28 Dec 2026). Pinned tasks go first.
-    Each card's `person` stays its role; `planned_for` is whose time it uses. -> (board, changes, hours used per person)."""
+    The team's time decides how much goes up. It is never written who a card was counted against: people claim their own.
+    -> (board, changes, hours used per person)."""
     cands, pinned, claimed, changes = carry_over(tasks, existing, today)
     pins, items = {t["id"] for t in pinned}, []
     for t in pinned + claimed + cands:
@@ -369,7 +379,7 @@ def plan_team(tasks, existing, today, team, max_cards=MAX_CARDS):
         items.append(dict(t, hours=t["effort"], role=t.get("person") or "", replying=t["kind"] == "respond",
                           picked=t["id"] in pins, claimer=by or None))
     out, used = PLAN.share_out(items, team, today, max_cards)
-    return [dict(t, planned_for=who) for t, who in out], changes, used
+    return [t for t, _ in out], changes, used
 
 
 # ---------------------------------------------------------------- what the page shows
@@ -384,7 +394,7 @@ def page_task(t, brief=None):
         "value": {"amount": round(v or 0), "estimated": bool(t.get("estimated")), "basis": t.get("fee_basis") or ""},
         "why": t["why"], "about_task": [], "you_need": [], "client": {"name": t.get("client") or ""},
         "job": t.get("service") or "", "words": [], "steps": [], "done_looks_like": "", "links": [],
-        "email": None, "ask": "Surveyor", "person": t.get("person") or "", "planned_for": t.get("planned_for") or "", "detail": t.get("detail") or "",
+        "email": None, "ask": "Surveyor", "person": t.get("person") or "", "detail": t.get("detail") or "",
     }
     if brief: out.update({k: v for k, v in brief.items() if k not in ("id", "kind", "job_ref", "score")})
     text = json.dumps(out, ensure_ascii=False, default=str)
@@ -415,12 +425,6 @@ def on_board(existing):
     day = (existing or {}).get(META, {}).get("BoardDate")
     if not day: return None
     return {tid for tid, f in existing.items() if tid != META and f.get("BoardDate") == day and not _put_off(f, _day(day))}
-
-
-def planned_on(existing):
-    """-> {task id: whose day it was put in} for the board the List shows now."""
-    out = {tid: (_json((existing or {})[tid].get("Task"), {}) or {}).get("planned_for") for tid in on_board(existing) or ()}
-    return {tid: who for tid, who in out.items() if who}
 
 
 def dedupe(tasks):

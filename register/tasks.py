@@ -688,19 +688,15 @@ def unpaid_invoices(invs):
     return sorted(out, key=lambda i: (i["date"], i["number"]))
 
 
-def job_plans(tasks, today, planned=None, claimed=()):
-    """{job ref: what the page needs to plan the day}: each job's first task in the priority order, how long it takes, how
-    long they have waited for our reply, and who the morning run gave it to (planned: {task id: name}).
-    A step someone claimed (claimed: task ids) stays the job's step, so the claim still shows."""
+def job_plans(tasks, today, up=(), claimed=()):
+    """{job ref: what the page needs to plan the day}: each job's first task in the priority order, how long it takes and how
+    long they have waited for our reply. A task that is on the board (up: task ids) goes before one that is not, as it has
+    its brief. A step someone claimed (claimed: task ids) stays the job's step, so the claim still shows."""
     out = {}
-    first = lambda t: PLAN.order_key(dict(t, hours=t["effort"], replying=t["kind"] == "respond"), today)
-    for t in sorted(tasks, key=lambda t: (t["id"] not in claimed, first(t))):
+    for t in sorted(tasks, key=lambda t: (t["id"] not in claimed, t["id"] not in up, PLAN.first_key(t, today))):
         p = {"task": t["id"], "step": t["task"], "kind": t["kind"], "hours": t["effort"], "role": t.get("person") or "",
              "value": round(t.get("value") or 0), "waited": int(t.get("waited") or 0) if t["kind"] == "respond" else 0}
-        who = (planned or {}).get(t["id"])
-        if who: p["for"] = who
-        had = out.get(t["job"])
-        if not had or (who and "for" not in had and had["task"] not in claimed): out[t["job"]] = p
+        out.setdefault(t["job"], p)
     return out
 
 
@@ -799,7 +795,7 @@ def publish_board(tasks, today, opened, force=False, wb=None, jobs_only=False):
     lst, cfg, token = opened
     if lst is None:
         print("Job board: no List set up yet (BOARD_SITE_ID, BOARD_LIST_ID); board not published"); return None
-    planned = {}
+    up = set()          # the cards on the board, by task id
     def extras():                               # Leads, All jobs, report packs: after the board, so they never delay it
         if not jobs_only:                           # the leads the scan found, for the Leads page (register/enquiries.py)
             try:
@@ -809,8 +805,8 @@ def publish_board(tasks, today, opened, force=False, wb=None, jobs_only=False):
                 print(f"Job board: leads not published ({type(e).__name__})")
         if wb is not None:                          # every job for "All jobs"; a problem here never stops the board
             try:
-                claimed = BL.claimed_ids(tasks, lst.last_read)
-                BL.publish_jobs(lst, *job_cards(wb, today=today, plans=job_plans(tasks, today, planned, claimed)))
+                claimed = BL.claimed_ids(tasks, lst.last_read, today)
+                BL.publish_jobs(lst, *job_cards(wb, today=today, plans=job_plans(tasks, today, up, claimed)))
             except Exception as e:                  # noqa: BLE001
                 print(f"Job board: all jobs not written ({type(e).__name__}: {str(e)[:200]})")
             try:                                    # the report packs for the Reports page (register/report_packs.py)
@@ -838,8 +834,8 @@ def publish_board(tasks, today, opened, force=False, wb=None, jobs_only=False):
         return BR.write_briefs(board, wb, cap=BL.MAX_CARDS, workers=6)
     board = BL.publish(lst, tasks, today, BL.team_today(today, CFG), force=force,
                        brief_fn=brief_fn if wb is not None else None)
-    planned.update({t["id"]: t["planned_for"] for t in board or [] if t.get("planned_for")})
-    if board is None: planned.update(BL.planned_on(lst.last_read))    # a weekend, or already up: who has what stays as it is
+    up.update(t["id"] for t in board or ())
+    if board is None: up.update(BL.on_board(lst.last_read) or ())     # a weekend, or already up
     extras()
     if board is not None: return board
     shown = BL.on_board(lst.last_read)

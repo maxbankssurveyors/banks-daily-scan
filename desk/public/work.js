@@ -2,7 +2,7 @@
 // Archive, and the buttons on a job's page. The sums are in day.js; what may be changed is in job-state.js.
 import { ask } from "./ask.js";
 import { icon } from "./icons.js";
-import { LANES, laneOf, whose, claimer, dayFor, toClaim, openJobs, jobItem, cardItem, todoItem, ranked, tier, parked, completed, archived, inArchive, finishedOn, owes, stepHours, lookAgain } from "./day.js";
+import { LANES, laneOf, claimer, dayFor, toClaim, openJobs, jobItem, cardItem, todoItem, ranked, tier, parked, completed, archived, inArchive, finishedOn, owes, stepHours, lookAgain } from "./day.js";
 import { timeText, EVERYONE } from "./job-state.js";
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const uk = (s) => (/^\d{4}-\d{2}-\d{2}/.test(String(s || "")) ? new Date(`${String(s).slice(0, 10)}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : String(s || ""));
@@ -55,8 +55,9 @@ export const myDay = (c) => shared(c).days[0];
 export const holder = (id, c) => shared(c).days.find((d) => d.day.some((t) => t.id === id))?.name || "";
 
 export function daySummary(c) {
-  const { day, used, room } = myDay(c), n = shared(c).claim.length, more = n ? ` ${n} more to claim underneath.` : "";
-  if (dayUI.all) return `${c.jobs.filter((r) => laneOf(r, c.today)).length} live jobs.${n ? ` ${n} to claim.` : ""}`;
+  const { day, used, room } = myDay(c), n = shared(c).claim.length, fixed = shared(c).claim.filter((t) => tier(t, c.today) === 1).length;
+  const more = n ? ` ${n} to claim underneath${fixed ? `, ${fixed} with a fixed deadline this week` : ""}.` : "";
+  if (dayUI.all) return `${c.jobs.filter((r) => laneOf(r, c.today)).length} live jobs.${n ? ` ${n} to claim${fixed ? `, ${fixed} with a fixed deadline this week` : ""}.` : ""}`;
   if (!day.length) return `Nothing on your list today.${more}`;
   return `${day.length} on your list${room ? `: ${timeText(used)} of work` : ""}.${more}`;
 }
@@ -80,9 +81,10 @@ function draw(root, c) {
   put("Need help", "", rest(jobs.filter((r) => r._st?.help && !completed(r) && !carded.has(r["Job ref"]))).map((r) => jobItem(r, c.today)), { key: "help" });
   if (all) put("Tasks later on", "", oneLine(c.todos.filter((t) => !seen.has(`todo|${t.id}`)), c), { key: "tasks", fold: true });
   else put("You handed out", "", oneLine(c.todos.filter((t) => t.who !== c.me && (t.by === c.me || t.history?.some((h) => h.by === c.me && /^Passed/.test(h.text)))), c), { key: "out" });
-  const own = all ? jobs : jobs.filter((r) => whose(r, c.team) === c.me);
   for (const [k, name, hint] of LANES) {
     if (["now", "ours"].includes(k)) continue;            // in someone's day or in To claim, above
+    // finished work nobody has claimed shows for everyone, so an invoice or a job to close is never missed
+    const own = jobs.filter((r) => all || claimer(r) === c.me || (k !== "waiting" && !claimer(r)));
     put(name, hint, ranked(rest(own).filter((r) => laneOf(r, c.today) === k && (k === "close" || !carded.has(r["Job ref"]))).map((r) => jobItem(r, c.today)), c.today), { key: `lane-${k}`, fold: true, cap: 25, always: all });
   }
   section(root, "Done today", "", done, c, { key: "done", fold: true });
@@ -110,16 +112,16 @@ function oneLine(todos, c) {
 function claimSection(root, items, c) {
   const s = el("section", "day-sec"), h = el("h2", null, "To claim"); h.append(el("span", "n", String(items.length)));
   s.append(h); root.append(s);
-  if (!items.length) { dayUI.q = ""; s.append(el("p", "day-hint", "Nothing to claim: all the work is in someone's day.")); return; }
+  if (!items.length) { dayUI.q = ""; s.append(el("p", "day-hint", "Nothing to claim: someone has everything that needs doing.")); return; }
   const box = el("label", "search day-search"), i = key(el("input"), "claim-q"), body = el("div");
   i.type = "search"; i.placeholder = "Search clients, jobs, tasks"; i.value = dayUI.q; i.autocomplete = "off";
   box.innerHTML = icon("search"); box.append(el("span", "sr", "Search the work to claim"), i);
-  s.append(el("p", "day-hint", "Work in nobody's day yet. Press Claim and it goes in yours."), box, body);
+  s.append(el("p", "day-hint", "Nobody has these yet. Claim what you want to do: a job stays yours until it is completed."), box, body);
   const list = () => {
     const words = dayUI.q.toLowerCase().split(/\s+/).filter(Boolean);
     const hits = items.filter((t) => { const hay = textOf(t, c).toLowerCase(); return words.every((w) => hay.includes(w)); });
-    // someone asking for help is never left behind "Show all"
-    const rows = dayUI.more.has("claim") ? hits : hits.filter((t, n) => n < 10 || helpOf(t, c));
+    // a fixed deadline this week, or someone asking for help, is never left behind "Show all"
+    const rows = dayUI.more.has("claim") ? hits : hits.filter((t, n) => n < 10 || tier(t, c.today) === 1 || helpOf(t, c));
     const ol = el("ol", "day-list"); ol.append(...rows.map((t) => row(t, c, 0, "claim")));
     body.replaceChildren(hits.length ? ol : el("p", "day-hint", `Nothing to claim matches "${dayUI.q.trim()}".`));
     if (rows.length < hits.length) body.append(showAll(hits.length, () => { dayUI.more.add("claim"); keepFocus(body, list); }));
@@ -132,8 +134,8 @@ const jobOf = (ref, c) => c.jobs.find((r) => r["Job ref"] === ref);
 const helpOf = (t, c) => (t.job || jobOf(t.card.job_ref, c))?._st?.help;
 const helpChip = (h) => chip(`${h.by} needs help: ${h.why}`, "is-late");
 const titleOf = (t) => t.todo?.title || t.card?.title || stepOf(t.job);
-// whose work it is, for a row that is in nobody's day: "" when it is nobody's
-const ownerOf = (t, c) => (t.job ? whose(t.job, c.team) : jobOf(t.card.job_ref, c)?.Surveyor || "");
+// the job's owner, to show only: it puts the work in nobody's day
+const ownerOf = (t, c) => (t.job || jobOf(t.card.job_ref, c))?.Surveyor || "";
 const textOf = (t, c) => { const r = t.job || {}, k = t.card || {}; return [titleOf(t), r["Job ref"], r.Client, r["Job in short"], r.Service, k.job_ref, k.client?.name, k.job, ownerOf(t, c)].filter(Boolean).join(" "); };
 
 function section(root, name, hint, items, c, { n, key: k, cap, empty, fold, always, mode } = {}) {
@@ -161,7 +163,7 @@ export async function claimItem(t, c, from = "") {
   t = onJob(t, c);
   const r = t.job, had = r ? claimer(r) : t.card.claimed_by || "";
   from ||= had;                  // claimed by someone who has no day here
-  if (from && from !== c.me && !(await ask({ title: `Take this over from ${from}?`, submit: "Take over", intro: `${titleOf(t)}. It moves from ${from}'s day to yours.`, fields: [] }))) return null;
+  if (from && from !== c.me && !(await ask({ title: `Take this over from ${from}?`, submit: "Take over", intro: `${titleOf(t)}. It moves from ${from}'s jobs to yours.`, fields: [] }))) return null;
   const off = c.putOff.find((x) => x.id === (r ? r.Plan?.task : t.card.id)), until = off?.snoozed_until;
   if (off && !(await c.card(off.id, "snooze", { until: c.today }))) return null;      // claimed, so it is wanted today after all
   const again = off && (() => c.card(off.id, "snooze", { until }));      // Undo puts it off again
@@ -172,7 +174,7 @@ const stepRef = (r) => ({ task: r.Plan?.task || "", step: r.Plan?.step || "" });
 function once(b, on) { let busy = false; b.onclick = async () => { if (busy) return; busy = true; b.setAttribute("aria-busy", "true"); try { await on(); } finally { busy = false; b.removeAttribute("aria-busy"); } }; return b; }
 const claimBtn = (t, c, mode) => once(key(btn("Claim", "btn-primary", null, `Claim: ${titleOf(t)}`), `claim|${t.id}`), () => claimItem(t, c, mode === "claim" ? "" : holder(t.id, c)));
 const unclaimBtn = (t, c) => once(key(btn("Unclaim", "btn-quiet", null, `Unclaim: ${titleOf(t)}`), `unclaim|${t.id}`), () => unclaimItem(t, c));
-const ownerChip = (name, c) => chip(name === c.me ? "Your job" : `${name}'s job`);
+const ownerChip = (name, c) => chip(`Owner: ${name === c.me ? "you" : name}`);
 
 const chip = (text, cls) => el("span", `day-chip ${cls || ""}`, text);
 function dueChip(date, kind, today) {
@@ -189,24 +191,24 @@ function jobRow(t, c, n, mode) {
   title.href = c.brief(r.Plan?.task) ? `#task=${encodeURIComponent(r.Plan.task)}` : `#job=${encodeURIComponent(ref)}`; key(title, `open|${r.Plan?.task || ref}`);
   const facts = el("p", "day-facts"), a = el("a", null, ref); a.href = `#job=${encodeURIComponent(ref)}`;
   facts.append(a, ` ${[r.Client, r["Job in short"]].filter(Boolean).join(" · ")}`);
-  const chips = el("p", "day-chips"), who = whose(r, c.team);
+  const chips = el("p", "day-chips"), who = claimer(r);
   if (r._st?.help) chips.append(helpChip(r._st.help));
   if (r.Plan?.role) chips.append(chip(r.Plan.role));
   const d = dueChip(t.date, t.date_kind, c.today); if (d) chips.append(d);
   if (t.replying && t.waited) chips.append(chip(`They have waited ${t.waited} days`));
   if (owes(r)) chips.append(chip("£ unpaid invoice", "is-owed"));
-  if (mode === "claim") { if (who) chips.append(ownerChip(who, c)); }
-  else if (mode) { if (t.claimed && r.Surveyor && r.Surveyor !== who) chips.append(ownerChip(r.Surveyor, c)); }      // claimed from its owner
-  else if (dayUI.all || who !== c.me) chips.append(chip(who || "No owner"));
+  if (r.Surveyor && r.Surveyor !== who) chips.append(ownerChip(r.Surveyor, c));
+  if (!mode && (dayUI.all || who !== c.me)) chips.append(chip(who ? `With ${who === c.me ? "you" : who}` : "Not claimed"));
   main.append(title, facts, chips);
   const acts = el("div", "day-acts"), ours = ["now", "ours"].includes(l);
   if (ours && mode === "mine") {
     acts.append(key(timePick(t.hours, (v) => c.change(ref, { action: "hours", value: v, task: r.Plan?.task || "" }), ref), `time|${ref}`));
     acts.append(key(btn("Done", "btn-go", () => doneStep(r, c), `Done: ${stepOf(r)}, ${ref}`), `done|${ref}`));
-    if (t.claimed) acts.append(unclaimBtn(t, c)); else if (t.picked) acts.append(btn("Not today", "btn-quiet", () => c.change(ref, { action: "not_today" })));
+    acts.append(unclaimBtn(t, c));
   } else if (ours) acts.append(claimBtn(t, c, mode));
   else if (wait) acts.append(btn("Put back", "", () => c.change(ref, { action: "step_undo" })));
   else if (l === "close") acts.append(btn("Completed", "btn-done", () => completeJob(r, c)));
+  if (!mode && who === c.me) acts.append(unclaimBtn(t, c));       // theirs, but waiting or finished: it can still be let go
   li.append(main, acts); return li;
 }
 // a card that is no job's next step

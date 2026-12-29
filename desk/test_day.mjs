@@ -1,7 +1,7 @@
 // The page's day planning against the same cases as the morning run (tests/plan_cases.json), and the lanes.
 // Run from the repo folder: node desk/test_day.mjs
 import { readFileSync } from "node:fs";
-import { fill, laneOf, withState, archived, inArchive, finishedOn, whose, dayFor, jobItem, lookAgain, claimer, cardItem, toClaim, looseCards, openJobs } from "./public/day.js";
+import { fill, laneOf, withState, archived, inArchive, finishedOn, dayFor, jobItem, lookAgain, claimer, cardItem, toClaim, looseCards, openJobs } from "./public/day.js";
 import { phaseOf } from "./public/phase.js";
 import { changeJob, changeTodo, newTodos } from "./public/job-state.js";
 import { claimItem, unclaimItem } from "./public/work.js";
@@ -57,15 +57,13 @@ check("colours: unpaid never hides a near deadline or live work", phaseOf(row({ 
   && phaseOf(row({ "Owed £": 90 }), today) === "doing" && phaseOf(row({ "Job status": "Awaiting payment", "Owed £": 90 }), today) === "invoice"
   && phaseOf(row({ Deadline: "2026-12-30", "Deadline kind": "theirs" }), today) === "doing" && phaseOf(row({}, close("yes", true)), today) === "done");
 const team = [{ name: "Luke", hours: 3, role: "surveying" }, { name: "Jessica", hours: 7.5, role: "admin" }];
-check("whose: admin steps to the admin person, unless someone was named here", whose(row({ Surveyor: "Luke", Plan: { role: "Admin" } }), team) === "Jessica"
-  && whose(row({ Surveyor: "Jessica", Plan: { role: "Admin" } }, { owner: "Luke" }), team) === "Luke" && whose(row({ Plan: { role: "Surveyor", for: "Luke" } }), team) === "Luke");
-const d = dayFor("Luke", [row({ Surveyor: "Luke", Court: "us", Plan: { role: "Surveyor", hours: 1 } })], [{ id: "t", who: "Luke", due: today, title: "x" }, { id: "u", who: "Luke", due: "2027-02-01", title: "later" }], team, today);
+check("nobody is given a job: not its owner, not the admin person, not a name the morning run or the board put on it", ["Luke", "Jessica"].every((n) => !dayFor(n, [row({ Surveyor: "Luke", Court: "us", Plan: { role: "Admin", for: "Luke" } }, { owner: "Luke" }),
+  row({ Surveyor: "Luke", Deadline: "2026-12-30", "Deadline kind": "fixed" })], [], team, today).day.length));
+const d = dayFor("Luke", [Object.assign(row({ Court: "us", Plan: { task: "s", role: "Surveyor", hours: 1 } }), { _card_claim: "Luke" })], [{ id: "t", who: "Luke", due: today, title: "x" }, { id: "u", who: "Luke", due: "2027-02-01", title: "later" }], team, today);
 check("a day holds jobs and tasks due; a later task waits", d.day.length === 2 && Math.abs(d.used - 1.25) < 1e-9);
-check("whose: whoever the morning run gave it to, so a claimed or passed-on admin step is in their day", whose(row({ Plan: { role: "Admin", for: "Luke" } }), team) === "Luke");
 check("a task weeks late still goes on the day", dayFor("Luke", [], [{ id: "t", who: "Luke", due: "2026-11-01", title: "x" }], [{ name: "Luke", hours: 3, role: "surveying" }], today).day.length === 1 && fill([{ id: "t", todo: { }, hours: 0.25, value: 0, date: "2026-11-01", date_kind: "promise" }, { id: "fee", hours: 0.25, value: 900 }], 3, today).day[0].id === "t");
 check("look again: a week on, but before a fixed deadline", lookAgain(row({}), today) === "2027-01-04" && lookAgain(row({ Deadline: "2026-12-31", "Deadline kind": "fixed" }), today) === "2026-12-30" && lookAgain(row({ Deadline: "2027-01-04", "Deadline kind": "fixed" }), today) === "2027-01-01");
 check("someone with no job hours still sees their tasks", dayFor("Max", [], [{ id: "t", who: "Max", due: today, title: "x" }], team, today).day.length === 1);
-check("the named owner is off: whoever the morning run gave it to", whose(row({ Plan: { for: "Luke" } }, { owner: "Josh" }), team) === "Luke");
 // ---------------- one list: claims, cards that are no job's step, and tasks for everyone ----------------
 {
   const names = ["Luke", "Jessica", "Josh"], luke = { ...who, names }, josh = { ...luke, me: "Josh" }, ids = (l) => l.map((t) => t.id).join();
@@ -75,10 +73,15 @@ check("the named owner is off: whoever the morning run gave it to", whose(row({ 
   const says = (f) => { try { f(); return ""; } catch (e) { return `${e.status} ${e.message}`; } }, X = { Surveyor: "Josh", Plan: plan };
   const mine = change({}, claim(), X, luke);
   check("claim: saved for the signed-in person and this step, and in the job's history; the owner stays", mine.claim.name === "Luke" && mine.claim.task === "s1" && mine.claim.by === "Luke" && mine.log.at(-1).text === "Claimed" && !("owner" in mine));
-  check("claim: beats the owner and whoever the morning run gave it to", whose(job({ Surveyor: "Josh", Plan: { ...plan, for: "Josh" } }, { ...mine, owner: "Josh" }), team) === "Luke");
-  check("claim: only for the step it was made on", claimer(job({}, mine)) === "Luke" && claimer(job({ Plan: { ...plan, task: "s2" } }, mine)) === "");
+  check("claim: whoever owns the job, it is the claimer's", claimer(job({ Surveyor: "Josh" }, { ...mine, owner: "Josh" })) === "Luke");
+  const next = { Plan: { ...plan, task: "s2", step: "Send it" } };
+  check("claim: the job stays theirs when it moves to a new step, and is in their day, not To claim", claimer(job(next, mine)) === "Luke" && ids(dayFor("Luke", [job(next, mine)], [], team, today).day) === "C1-1" && !toClaim([job(next, mine)], [], [], team, names, today).length);
+  check("claim: at a new step it waits like any other job, unless it is claimed again for now", laneOf(job({ ...next, Court: "them" }, mine), today) === "waiting" && laneOf(job({ ...next, Hold: "2027-02-01" }, mine), today) === "waiting");
+  check("claim: at a new step it can be let go or taken over, and someone who claimed that step's card has it", change(mine, { ...unclaim, task: "s2", step: "Send it" }, { ...X, ...next }, luke).claim.name === ""
+    && change(mine, claim({ task: "s2", step: "Send it", expect: "Luke" }), { ...X, ...next }, josh).claim.name === "Josh" && says(() => change(mine, claim({ task: "s2", step: "Send it" }), { ...X, ...next }, josh)).startsWith("409 Luke") && claimer(job(next, mine, "Josh")) === "Josh");
   const noId = change({}, { action: "claim", task: "", step: "Ring" }, { Plan: { step: "Ring" } }, luke);
-  check("claim: with no task id, the step's words are what count", claimer(job({ Plan: { step: "Ring" } }, noId)) === "Luke" && claimer(job({ Plan: { step: "Write" } }, noId)) === "");
+  check("claim: with no task id, the step's words are what count", claimer(job({ Plan: { step: "Ring" } }, noId)) === "Luke" && claimer(job({ Plan: { step: "Write" } }, noId)) === "Luke"
+    && claimer(job({ Plan: { step: "Ring" } }, noId, "Josh")) === "Luke" && claimer(job({ Plan: { step: "Write" } }, noId, "Josh")) === "Josh");
   check("claim: one made on the board's card carries over; a released one beats it", claimer(job({}, {}, "Josh")) === "Josh" && claimer(job({}, change({}, unclaim, X, { ...josh, card: "Josh" }), "Josh")) === "");
   check("claim: someone else got there first: 409 with their name", says(() => change(mine, claim(), X, josh)) === "409 Luke claimed this a moment ago."
     && says(() => change({}, claim(), X, { ...luke, card: "Josh" })) === "409 Josh claimed this a moment ago.");
@@ -89,9 +92,12 @@ check("the named owner is off: whoever the morning run gave it to", whose(row({ 
   const let_go = change(mine, unclaim, X, luke);
   check("unclaim: kept with no name; only by whoever has it", let_go.claim.name === "" && let_go.log.at(-1).text === "Unclaimed" && says(() => change(mine, unclaim, X, josh)).startsWith("409 Luke") && says(() => change(let_go, unclaim, X, luke)).startsWith("409"));
   const fin = change(mine, step({ task: "s1", step: "Write it" }), X, luke);
-  check("Done, Completed and a new owner clear the claim, a card's too", [fin, change(mine, { action: "complete", sent: true, invoiced: "yes", paid: true }, X, luke), change(mine, { action: "owner", name: "Josh" }, X, luke), change({}, { action: "owner", name: "Luke" }, X, luke)]
-    .every((s) => claimer(job({}, s, "Jessica")) === ""));
-  check("Undo of Done brings the claim back, or leaves it unclaimed if it was", claimer(job({}, change(fin, { action: "step_undo" }, X, luke))) === "Luke"
+  check("Done keeps the job theirs, and it is back in their day on its date", fin.claim.name === "Luke" && laneOf(job({}, fin), today) === "waiting" && ids(dayFor("Luke", [job({}, fin)], [], team, "2027-01-05").day) === "C1-1");
+  check("Done by someone else leaves it with whoever claimed it, on the job or on the card; Done on a job nobody claimed gives it to no one", claimer(job({}, change(mine, step({ task: "s1", step: "Write it" }), X, josh))) === "Luke"
+    && claimer(job(next, change({}, step({ task: "s1", step: "Write it" }), X, { ...josh, card: "Luke" }))) === "Luke" && claimer(job({}, change({}, step({ task: "s1", step: "Write it" }), X, { ...josh, card: "" }), "Josh")) === "");
+  check("changing the owner moves the job to nobody's list, and leaves it with whoever claimed it", claimer(job({}, change(mine, { action: "owner", name: "Josh" }, X, luke))) === "Luke" && claimer(job({}, change({}, { action: "owner", name: "Josh" }, X, luke))) === "");
+  check("Completed ends the claim, a card's too", claimer(job({}, change(mine, { action: "complete", sent: true, invoiced: "yes", paid: true }, X, luke), "Jessica")) === "");
+  check("Undo of Done leaves the claim as it was", claimer(job({}, change(fin, { action: "step_undo" }, X, luke))) === "Luke"
     && claimer(job({}, change(change({}, step({ task: "s1", step: "Write it" }), X, { ...luke, card: "Josh" }), { action: "step_undo" }, X, { ...luke, card: "Josh" }), "Josh")) === "Josh"
     && claimer(job({}, change(change({}, step({ task: "s1", step: "Write it" }), X, { ...luke, card: "" }), { action: "step_undo" }, X, { ...luke, card: "Luke" }), "Luke")) === "");
   check("ticking off an older step, from a page not refreshed, leaves the claim on the new one", claimer(job({}, change(mine, step({ task: "old", step: "Ring" }), X, luke))) === "Luke");
@@ -104,10 +110,10 @@ check("the named owner is off: whoever the morning run gave it to", whose(row({ 
   const card = (id, x) => ({ id, title: id, job_ref: "C950-1", effort_h: 0.25, value: null, due: null, kind: "bill", done: null, snoozed_until: null, claimed_by: null, ...x });
   const cards = [card("k1", { claimed_by: "Luke" }), card("k2", { value: { amount: 750 } }), card("k3", { claimed_by: "Left" })];
   const l = dayFor("Luke", jobs, [], busy, today, cards);
-  check("a claimed job and a claimed card are in the day however full it is, in their usual place", ids(l.day) === "C950-1,C950-3,card|k1" && ids(l.left) === "C950-2" && jobItem(jobs[2], today).claimed === true && jobItem(jobs[0], today).claimed === false);
+  check("a claimed job and a claimed card are in the day however full it is, in their usual place", ids(l.day) === "C950-3,card|k1" && !l.left.length && l.used === 0.75 && ids(dayFor("Luke", [1, 2, 3, 4].map((n) => job({ "Job ref": `C95-${n}` }, mine)), [], busy, today).day) === "C95-1,C95-2,C95-3,C95-4" && jobItem(jobs[2], today).claimed === true && jobItem(jobs[0], today).claimed === false);
   check("claimed work shows for someone who is off today", ids(dayFor("Max", [job({}, {}, "Max")], [], busy, today, [card("k", { claimed_by: "Max" })]).day) === "C1-1,card|k");
-  check("to claim: what did not fit, nobody's jobs and unclaimed cards, in order; not what is waiting", ids(toClaim(jobs, cards, [], busy, ["Luke", "Josh"], today)) === "C950-2,card|k2,C950-4,card|k3");
-  check("to claim: a task due today takes its owner's time, but is never offered", ids(toClaim([job({ Surveyor: "Luke", Plan: { ...plan, hours: 0.75 } })], [], [{ id: "t", who: "Luke", due: today, title: "x" }], busy, ["Luke"], today)) === "C1-1");
+  check("to claim: everything nobody has claimed, whoever owns it, in order; not what is waiting", ids(toClaim(jobs, cards, [], busy, ["Luke", "Josh"], today)) === "C950-1,C950-2,card|k2,C950-4,card|k3");
+  check("to claim: a task someone was given is never offered", ids(toClaim([job({ Surveyor: "Luke", Plan: { ...plan, hours: 0.75 } })], [], [{ id: "t", who: "Luke", due: today, title: "x" }], busy, ["Luke"], today)) === "C1-1");
   check("to claim: a claim by someone off today is not offered again", !toClaim([job({}, {}, "Max")], [card("k", { claimed_by: "Max" })], [], busy, ["Luke", "Max"], today).length);
   const it = cardItem(card("k", { kind: "reply", effort_h: 2, value: { amount: 40 }, due: "2026-12-30", fixed: true, claimed_by: "Luke" }));
   check("a card's place in the order comes from its own date, value and time", it.id === "card|k" && it.card.id === "k" && it.hours === 2 && it.value === 40 && it.date === "2026-12-30" && it.date_kind === "fixed" && it.claimed && it.replying && it.waited === 0);
