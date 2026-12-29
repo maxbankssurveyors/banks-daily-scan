@@ -18,6 +18,10 @@
 //   POST /api/jobs/{ref}/notes   add a note to a job's context file {text}
 //   POST /api/jobs/{ref}/priority  {}: make the job today's priority: pins its best task on today's board, or
 //                          writes a "<ref>|priority|staff" task for today -> {task_id, created}
+//   POST /api/jobs/{ref}/state     {action, ...}: stage, deadline, owner, hours, today, step_done, help, complete, reopen...
+//                          (desk/public/job-state.js) -> {state}. Kept in the "_state|{ref}" item, which only this Worker writes
+//   GET  /api/todos        tasks people added: {todos, mine_private}; private ones come from D1, the signed-in person's only
+//   POST /api/todos        add one {title, who, due, job, private}; POST /api/todos/{id} {action}: done, undone, due, pass
 //   POST /api/tasks/{id}   {action, ...}: claim, unclaim, note, done, undone, snooze, pin, unpin, restore
 //   GET  /api/agreements   e-signing (desk/sign/README.md): ?job={ref} one job's, ?status=all every one
 //                          (BanksSign), else those out or declined
@@ -38,7 +42,9 @@
 //
 // Everything but sign-in and /internal needs a signed session cookie, and the person must still be on the STAFF list.
 // Who you are comes from the session, never from the request. The Worker never writes the Task column
-// (the morning run owns it), except on the staff-made "<ref>|priority|staff" items. No dependencies, so the same file runs in Node for desk/worker/test.mjs.
+// (the morning run owns it), except on the staff-made "<ref>|priority|staff" items. No packages, so the same file runs in Node for desk/worker/test.mjs.
+
+import { changeJob, newTodo, changeTodo, ChangeError } from "../../public/job-state.js";
 
 const G = "https://graph.microsoft.com/v1.0";
 const MS = "https://login.microsoftonline.com";
@@ -77,7 +83,7 @@ export default {
     let res;
     try { res = await handle(request, env); }
     catch (err) {
-      if (err instanceof HttpError) res = json({ error: err.message }, err.status);
+      if (err instanceof HttpError || err instanceof ChangeError) res = json({ error: err.message }, err.status);
       else {
         console.error("desk worker:", err?.stack || err);
         res = json({ error: "Something went wrong on the board. Try again in a minute." }, 500);
@@ -127,6 +133,16 @@ async function handle(request, env) {
   if (path.startsWith("/api/jobs/") && path.endsWith("/notes")) {
     if (request.method !== "POST") throw new HttpError(405, "Use POST to add a note.");
     return addJobNote(request, env, me, path.slice("/api/jobs/".length, -"/notes".length));
+  }
+  if (path.startsWith("/api/jobs/") && path.endsWith("/state")) {
+    if (request.method !== "POST") throw new HttpError(405, "Use POST to change a job.");
+    return changeJobState(request, env, me, path.slice("/api/jobs/".length, -"/state".length));
+  }
+  if (path === "/api/todos" || path.startsWith("/api/todos/")) {
+    const id = path.slice("/api/todos/".length);
+    if (request.method === "GET" && !id) return readTodos(env, session.email);
+    if (request.method === "POST") return id ? editTodo(request, env, me, session.email, id) : addTodo(request, env, me, session.email);
+    throw new HttpError(405, "Use GET to read tasks, or POST to change one.");
   }
   if (path === "/api/jobs" || path.startsWith("/api/jobs/")) {
     if (request.method !== "GET") throw new HttpError(405, "Use GET to read jobs.");
@@ -541,7 +557,7 @@ async function readBoard(env, me) {
   if (typeof date !== "string" || !date) throw new HttpError(503, "The board is being built. Try again in a minute.");
   const meta = obj(parseJson(head.fields?.Task, {})) || {};
   const team = (Array.isArray(meta.team) ? meta.team : []).filter((p) => obj(p) && typeof p.name === "string" && p.name)
-    .map((p) => ({ name: p.name, hours: num(p.hours) }));
+    .map((p) => ({ name: p.name, hours: num(p.hours), role: str(p.role) }));
   const tasks = [];
   for (const it of await itemsWhere(env, "BoardDate", date)) {
     const f = it.fields || {};
@@ -558,7 +574,7 @@ async function readBoard(env, me) {
     tasks.push({ ...pageTask(t), id: f.TaskId, rank: f.Rank == null || Number.isNaN(rank) ? null : rank, ...s, notes, done });
   }
   tasks.sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity));
-  return json({ date, built_at: meta.built_at ?? null, team, me, tasks });
+  return json({ date, built_at: meta.built_at ?? null, team, people: [...staffNames(env)], me, tasks });
 }
 
 // ---------------------------------------------------------------- GET /api/jobs, /api/jobs/{ref}
@@ -571,7 +587,14 @@ async function readJobs(env) {
   if (!parts.length) throw new HttpError(503, "The jobs list has not been built yet. It is written each morning.");
   const jobs = [];
   for (const f of parts) for (const r of (Array.isArray(parseJson(f.Task, [])) ? parseJson(f.Task, []) : [])) if (obj(r)) jobs.push(r);
-  return json({ jobs });
+  const states = {};
+  for (const it of await itemsWhere(env, "BoardDate", "_state")) {
+    const st = obj(parseJson(it.fields?.Notes, null)), id = String(it.fields?.TaskId || "");
+    if (!st || !id.startsWith("_state|")) continue;
+    const { log, ...rest } = st;              // the history is only sent with the job's own page
+    states[id.slice("_state|".length)] = rest;
+  }
+  return json({ jobs, states });
 }
 
 async function readJob(env, ref) {
@@ -579,7 +602,90 @@ async function readJob(env, ref) {
   const it = (await itemsWhere(env, "TaskId", `_job|${ref}`))[0];
   const card = it && obj(parseJson(it.fields?.Task, null));
   if (!card) throw new HttpError(404, "There is no job with that reference.");
-  return json({ job: card, notes: jobNotes(it.fields?.Notes) });
+  const st = (await itemsWhere(env, "TaskId", `_state|${ref}`))[0];
+  return json({ job: card, notes: jobNotes(it.fields?.Notes), state: obj(parseJson(st?.fields?.Notes, null)) || {} });
+}
+
+// ---------------------------------------------------------------- POST /api/jobs/{ref}/state, /api/todos
+// Items only this Worker writes: "_state|<ref>" (BoardDate "_state") and "_todo|<id>" (BoardDate "_todo", or
+// "_tododone" once done, so the open list stays short). The JSON is in Notes. The morning run reads them, never writes them.
+const context = (env, me) => ({ me, now: new Date().toISOString(), names: [...staffNames(env)] });
+
+async function jsonBody(request) {
+  if ((request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase() !== "application/json") throw new HttpError(415, "Send the change as JSON.");
+  return readBody(request);
+}
+
+// Reads the item with its eTag, saves edit(what it holds) -> {data, day, title}, and tries again if someone else saved first.
+// make: create the item when there is none; without it, a missing item is a 404.
+async function saveOwn(env, id, edit, make) {
+  for (let i = 0; i < TRIES; i++) {
+    const item = (await itemsWhere(env, "TaskId", id))[0];
+    if (!item && !make) throw new HttpError(404, "That task is no longer there.");
+    const held = item ? obj(parseJson(item.fields?.Notes, null)) : {};
+    if (!held) throw new HttpError(500, "What was saved before could not be read, so nothing was changed. Ask Maxwell.");
+    const { data, day, title } = edit(held);
+    const fields = { Title: title.slice(0, 255), BoardDate: day, Notes: JSON.stringify(data) };
+    const r = item
+      ? await graph(env, "PATCH", `${itemsUrl(env)}/${encodeURIComponent(item.id)}/fields`, { body: fields, headers: item.eTag ? { "If-Match": item.eTag } : {} })
+      : await graph(env, "POST", itemsUrl(env), { body: { fields: { TaskId: id, ...fields } } });
+    if (r.status === (item ? 412 : 409)) continue;
+    if (!r.ok) throw await graphFailed(r, item ? "update" : "create");
+    return data;
+  }
+  throw new HttpError(409, "Someone else was changing this at the same moment. Try again.");
+}
+
+async function changeJobState(request, env, me, rawRef) {
+  let ref;
+  try { ref = decodeURIComponent(rawRef); } catch { throw new HttpError(400, "That job address is not valid."); }
+  if (!/^C\d{1,5}-\d{1,4}$/.test(ref) || !(await itemsWhere(env, "TaskId", `_job|${ref}`)).length) throw new HttpError(404, "There is no job with that reference.");
+  const body = await jsonBody(request), ctx = context(env, me);
+  return json({ ref, state: await saveOwn(env, `_state|${ref}`, (st) => ({ data: changeJob(st, body, ctx), day: "_state", title: `Changes to ${ref}` }), true) });
+}
+
+const PRIVATE = "p-";      // private tasks: in D1, only ever read and changed with the owner's own sign-in email
+const NO_PRIVATE = "The private list is not set up yet. Ask Maxwell.";
+async function privateRows(env, email) {
+  if (!env.DB) return null;
+  try {
+    return (await env.DB.prepare("SELECT id, data FROM private_tasks WHERE owner = ? AND open = 1").bind(email).all()).results
+      .map((r) => ({ ...obj(parseJson(r.data, {})), id: r.id, private: true }));
+  } catch (err) { console.error("desk worker: private tasks could not be read:", err?.message); return null; }
+}
+
+async function readTodos(env, email) {
+  const todos = (await itemsWhere(env, "BoardDate", "_todo")).filter((it) => String(it.fields?.TaskId || "").startsWith("_todo|"))
+    .map((it) => ({ ...obj(parseJson(it.fields.Notes, null)), id: it.fields.TaskId.slice("_todo|".length) })).filter((t) => t.title);
+  return json({ todos, mine_private: await privateRows(env, email) });   // null: the private list is not set up
+}
+
+async function addTodo(request, env, me, email) {
+  const body = await jsonBody(request), t = newTodo(body, context(env, me)), id = crypto.randomUUID();
+  if (body.private === true) {
+    if (!(await privateRows(env, email))) throw new HttpError(503, NO_PRIVATE);
+    await env.DB.prepare("INSERT INTO private_tasks (id, owner, open, data) VALUES (?, ?, 1, ?)").bind(PRIVATE + id, email, JSON.stringify(t)).run();
+    return json({ todo: { ...t, id: PRIVATE + id, private: true } }, 201);
+  }
+  await saveOwn(env, `_todo|${id}`, () => ({ data: t, day: "_todo", title: t.title }), true);
+  return json({ todo: { ...t, id } }, 201);
+}
+
+async function editTodo(request, env, me, email, id) {
+  const secret = id.startsWith(PRIVATE);
+  if (!UUID.test(secret ? id.slice(PRIVATE.length) : id)) throw new HttpError(404, "That task is no longer there.");
+  const body = await jsonBody(request), ctx = context(env, me);
+  if (secret) {
+    if (!env.DB) throw new HttpError(503, NO_PRIVATE);
+    if (body.action === "pass") throw new HttpError(400, "A private task can't be passed on. Add it again without the Private tick.");
+    const row = await env.DB.prepare("SELECT data FROM private_tasks WHERE id = ? AND owner = ?").bind(id, email).first();
+    if (!row) throw new HttpError(404, "That task is no longer there.");      // the same answer whether it is someone else's or nobody's
+    const t = changeTodo(obj(parseJson(row.data, {})), body, ctx);
+    await env.DB.prepare("UPDATE private_tasks SET data = ?, open = ? WHERE id = ? AND owner = ?").bind(JSON.stringify(t), t.done ? 0 : 1, id, email).run();
+    return json({ todo: { ...t, id, private: true } });
+  }
+  const t = await saveOwn(env, `_todo|${id}`, (was) => { const n = changeTodo(was, body, ctx); return { data: n, day: n.done ? "_tododone" : "_todo", title: n.title }; });
+  return json({ todo: { ...t, id } });
 }
 
 // ---------------------------------------------------------------- POST /api/jobs/{ref}/notes

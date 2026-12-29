@@ -208,27 +208,32 @@ sat = dt.date(2027, 1, 16); n_sat = len(fake_r.calls)
 check("no board on a Saturday, even forced and with hours", BL.publish(lst_r, tasks, sat, [{"name": "Ann", "hours": 7.5}], force=True, log=lambda s: None) is None
       and all(c[0] == "GET" for c in fake_r.calls[n_sat:]))
 
-# who does each card, never past their hours (Maxwell, 7 Dec 2026)
-_team = [{"name": "Jessica", "hours": 1.0, "role": "admin"}, {"name": "Luke", "hours": 0.5, "role": "surveying"},
+# who does each card, by priority and time (shared/plan.py; Luke, 28 Dec 2026)
+_team = [{"name": "Jessica", "hours": 1.0, "role": "admin"}, {"name": "Luke", "hours": 3.0, "role": "surveying"},
          {"name": "Josh", "hours": 1.0, "role": "surveying"}]
-_mk = lambda i, kind, eff, **kw: dict({"id": f"A{i}", "kind": kind, "effort": eff, "score": 100 - i, "cod": 1, "person": ""}, **kw)
-_board = [_mk(1, "admin", 0.5), _mk(2, "chase", 0.5), _mk(3, "bill", 0.5), _mk(4, "respond", 0.25, person="Luke"),
-          _mk(5, "build", 4.0), _mk(6, "review", 0.5)]
-_out, _left = BL.assign(_board, _team)
-_who = {t["id"]: t["person"] for t in _out}
-check("admin uses the admin hours until they run out, then a surveyor's (a role on each card, never a name)",
-      _who.get("A1") == "Admin" and _who.get("A2") == "Admin" and _who.get("A3") == "Surveyor" and abs(_left["Jessica"]) < 1e-9)
-check("a card naming Luke is for the Surveyor, not Luke", _who.get("A4") == "Surveyor")
-check("no card names a person", set(_who.values()) <= {"Admin", "Surveyor"})
-check("a card bigger than anyone's hours left comes off", "A5" not in _who)
-check("no one is given more than their hours", all(_left[m["name"]] >= -1e-9 for m in _team)
-      and abs(sum(m["hours"] - _left[m["name"]] for m in _team) - sum(float(t["effort"]) for t in _out)) < 1e-9)
-_cl, _cleft = BL.assign([_mk(9, "admin", 0.25, claimed_by="Josh")], _team)
-check("a claimed card uses its claimer's hours; its person is the claimer's role", _cl[0]["person"] == "Surveyor"
-      and abs(_cleft["Josh"] - 0.75) < 1e-9 and _cl[0]["claimed_by"] == "Josh")
-_more = [_mk(20 + i, "chase", 0.25) for i in range(10)]
-_full, _ = BL.assign([], _team, _more)
-check("free hours fill from the next tasks", abs(sum(float(t["effort"]) for t in _full) - 2.5) < 1e-9)
+_mk = lambda i, kind, eff, **kw: dict({"id": f"A{i}", "job": f"C{i}-1", "kind": kind, "effort": eff, "score": 100 - i, "value": 1000 - i,
+                                       "person": "Admin" if kind in ("admin", "chase", "bill", "check") else "Surveyor"}, **kw)
+_day = dt.date(2027, 1, 11)
+_b, _, _used = BL.plan_team([_mk(1, "admin", 0.5), _mk(2, "chase", 0.25), _mk(3, "bill", 0.5), _mk(4, "respond", 0.25, owner="Josh", waited=4),
+                             _mk(5, "review", 0.5, owner="Luke"), _mk(6, "review", 0.25, owner="Someone Away")], {}, _day, _team)
+_who = {t["id"]: t["planned_for"] for t in _b}
+check("plan: a reply comes before fee work", _b[0]["id"] == "A4")
+check("plan: admin work is Jessica's until her time runs out, then a surveyor's", _who["A1"] == "Jessica" and _who["A2"] == "Jessica" and _who["A3"] in ("Luke", "Josh"))
+check("plan: a job's owner gets its surveying work; the owner is away: it waits", _who["A4"] == "Josh" and _who["A5"] == "Luke" and "A6" not in _who)
+check("plan: the label stays the role, whoever's time it uses", {t["id"]: t["person"] for t in _b}["A3"] == "Admin")
+_fx = _mk(7, "build", 2.0, owner="Someone Away", date=dt.date(2027, 1, 13), date_kind="fixed", value=1)
+_b, _, _ = BL.plan_team([_mk(1, "review", 0.25), _fx], {}, _day, _team)
+check("plan: a fixed deadline is first whatever its fee, and is covered when the owner is away", _b[0]["id"] == "A7" and _b[0]["planned_for"] in ("Luke", "Josh"))
+_b, _, _ = BL.plan_team([_mk(9, "admin", 0.25), _mk(8, "admin", 0.25)], {"A9": {"ClaimedBy": "Josh"}}, _day, _team)
+check("plan: a claimed card uses its claimer's time", {t["id"]: t["planned_for"] for t in _b}["A9"] == "Josh")
+_b, _, _used = BL.plan_team([_mk(20 + i, "chase", 0.25) for i in range(40)], {}, _day, _team)
+check("plan: no one is given more than 85% of their day", all(_used[m["name"]] <= m["hours"] * 0.85 + 1e-6 for m in _team) and _used["Luke"] > 2)
+fs = FakeList(); fs.items = {"1": {"TaskId": "_state|C901-1", "Notes": json.dumps({"stage": {"value": "Submitted"}, "log": [
+    {"by": "Ann", "at": "2027-01-11T09:00:00Z", "text": "Stage set to Submitted"}]})}, "2": {"TaskId": "_state|C902-1", "Notes": "not json"},
+    "3": {"TaskId": "_todo|x", "Notes": json.dumps({"title": "Order a sales board", "job": "C901-1", "done": {"by": "Bo", "at": "2027-01-12T09:00:00Z"}})}}
+ls = BL.JobBoardList(lambda: "tok", "S", "L", fs)
+check("states: what staff changed is read back; an unreadable one is left out", list(ls.job_states()) == ["C901-1"])
+check("states: changes and finished tasks reach the job card as notes", [n["text"] for n in ls.job_notes()["C901-1"]] == ["Stage set to Submitted", "Done: Order a sales board"])
 
 # notes staff added on a job's page: read from the job items only (the fake ignores the filter, so others are skipped here)
 fn = FakeList(); ln = BL.JobBoardList(lambda: "tok", "S", "L", fn)

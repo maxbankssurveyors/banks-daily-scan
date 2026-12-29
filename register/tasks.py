@@ -37,6 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from shared import priority as P          # noqa: E402
 from register import fees as FEES         # noqa: E402
+from shared import plan as PLAN           # noqa: E402  key dates, priority order
 from register import rules as RR          # noqa: E402  old step names -> today's (current_name)
 from shared.next_step import (            # noqa: E402,F401  the one resolver; re-exported so callers and tests keep working
     TITLE_MAX, DUE_BY, date_words, card_action, DRAFT_TASK, no_draft, CARD_KINDS, card_kind, NEXT_KINDS, next_kind,
@@ -190,13 +191,14 @@ def staff_roles(cfg_dir=CFG):
     return out
 
 def who_does(kind, suggested=None, roles=None):
-    """The role that picks the task up: "Admin" for bills, admin, chases and checks, else "Surveyor". Never a
-    person's name: a name the card suggests is ignored, and so are `suggested` and `roles` (kept for callers)."""
+    """The role that picks the task up: the role the card gives ("surveyor: ..."), else "Admin" for bills, admin, chases
+    and checks and "Surveyor" for the rest. Never a person's name: a name the card suggests is ignored."""
+    if suggested in ("Admin", "Surveyor"): return suggested
     return "Admin" if kind in ADMIN_KINDS else "Surveyor"
 
 
 # ---------------------------------------------------------------- who: the person or body on the other side
-NOT_A_PERSON = re.compile(r"@|via monday|no-?reply|automated|notification|mailer|^(us|them|not known|unknown|none)$", re.I)
+NOT_A_PERSON = re.compile(r"@|^tel:|\d{5}|via monday|no-?reply|automated|notification|mailer|^(us|them|not known|unknown|none)$", re.I)
 
 def _role(role):
     """'council (Ribble Valley)' -> ('council', 'Ribble Valley'); 'client?' -> ('client', '')."""
@@ -283,10 +285,14 @@ def cadence_for(party, cad):
         if k and k in cad: return cad[k]
     return 14.0
 
-def due_from(job, service, today, policy):
-    """-> (due date, loss, label, stale?) from Deadline, else the dated part of Internal deadline."""
-    d = day(job.get("Deadline"))
-    if d: label, loss = "the agreed deadline", policy["loss_client_date"]
+def due_from(job, service, today, policy, found=None):
+    """-> (due date, loss, label, stale?) from the job's date (`found`, shared/plan.job_date), else its Deadline, else the
+    dated part of Internal deadline. Someone else's target ("theirs") is not a date for us to meet."""
+    if found and found["kind"] == "theirs": return None
+    d = found["date"] if found else day(job.get("Deadline"))
+    if found and found["kind"] == "fixed": label, loss = "the fixed deadline", policy["loss_statutory"]
+    elif found and found["kind"] == "ours": label, loss = "our target date", policy["loss_internal"]
+    elif d: label, loss = "the agreed deadline", policy["loss_client_date"]
     else:
         txt = str(job.get("Internal deadline") or "")
         if not txt or "backlog if no progress" in txt.lower(): return None
@@ -304,9 +310,22 @@ def due_from(job, service, today, policy):
 # ---------------------------------------------------------------- building tasks
 def _d(d): return f"{d.day} {d:%b %Y}" if d else "an unknown date"
 
-def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
+def card_date(job, card, today, state=None):
+    """The one date for a job (shared/plan.job_date): staff's own on the board, the Deadline column, or the card's key date."""
+    note = (card or {}).get("Deadline note")
+    return PLAN.job_date(day((card or {}).get("Deadline")) or day(job.get("Deadline")), note, today, (state or {}).get("deadline"))
+
+def open_status(job, found, today):
+    """True when the job can give tasks: Active, or in any other state but with a fixed deadline in the next 7 days
+    (a job waiting for its invoice to be paid can still have a legal date)."""
+    if str(job.get("Job status") or "").strip() == "Active": return True
+    return bool(found and found["kind"] == "fixed" and 0 <= (found["date"] - today).days <= PLAN.SOON)
+
+def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG, states=None):
     """-> (tasks, fee estimates {job: (£, basis)}). Each task has id, job, client, task, kind, due, score,
-    cod, effort, why, source, person (the role: "Surveyor" or "Admin", never a name) and, when the title is cut, detail."""
+    cod, effort, why, source, person (the role: "Surveyor" or "Admin", never a name) and, when the title is cut, detail.
+    states: {job ref: what staff changed on the board} (board_list.job_states); a job completed there gives no tasks."""
+    states = states or {}
     pol = policy or P.policy_from_rules(rule_policy_rows(wb))
     jobs, inv, tl, facts = rows(wb, "Jobs"), rows(wb, "Invoices"), rows(wb, "Timeline"), rows(wb, "Facts")
     starts = job_starts(tl)
@@ -319,15 +338,19 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
     cards = {ref(c.get("Job ref")): c for c in rows(wb, "Job cards")}
 
     for j in jobs:
-        if str(j.get("Job status") or "").strip() != "Active": continue
         jr = ref(j.get("Job ref"))
         if not jr: continue
+        st = states.get(jr) or {}
+        found = card_date(j, cards.get(jr), today, st)
+        if st.get("completed") or not open_status(j, found, today): continue
         service = str(j.get("Service (standard)") or "").strip()
         typed = FEES.money(j.get("Fee / value £"))
         fee = typed if typed else (est.get(j.get("Job ref")) or (None,))[0] or 0.0
         unbilled = max(fee - billed.get(jr, 0.0), 0.0)
         base = {"job": jr, "client_ref": jr.split("-")[0], "client": j.get("Client (folder)") or "",
-                "service": service, "estimated": not typed, "fee": fee}
+                "service": service, "estimated": not typed, "fee": fee,
+                "owner": st.get("owner") or str(j.get("Owner") or "").strip().split(" ")[0],
+                "date": found["date"] if found else None, "date_kind": found["kind"] if found else None}
         waited = num(j.get("Days since activity")) or 0.0
         who, party = court(j.get("Waiting on / whose court"))
         card = cards.get(jr)
@@ -352,7 +375,9 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
             t["person"] = who_does(kind, t.get("person"), roles)
             role = RR.ROLE_OF.get((service, text)) if source == "next" else None   # the Rules chain says whose step it is
             if role in RR.STAFF_ROLES: t["person"] = role.capitalize()
-            t["effort"] = float(t.get("effort") or pol["effort"].get(kind, 0.25))
+            parked = st.get("step_done") or {}          # done on the board, now waiting: back on its chase date
+            if parked.get("task") == t["id"] and today.isoformat() < str(parked.get("chase") or ""): return t
+            t["effort"] = float((st.get("hours") if kind not in ("chase", "check") else None) or t.get("effort") or pol["effort"].get(kind, 0.25))
             out.append(t)
             return t
 
@@ -382,7 +407,7 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG):
                 party=m.group(1) if m else "other", reason="The Chaser's emails had no reply")
 
         # 2. the next task, with any due date: the job's deadline first, else the card's "(by ...)" date
-        dl = due_from(j, service, today, pol)
+        dl = due_from(j, service, today, pol, found)
         due_kw = {}
         if dl and not dl[3]: due_kw = dict(due=dl[0], loss=dl[1], due_label=dl[2])
         elif cdue: due_kw = dict(due=cdue, loss=pol.get("loss_card_target", pol["loss_internal"]), due_label="our target date")
@@ -626,7 +651,21 @@ def unpaid_invoices(invs):
     return sorted(out, key=lambda i: (i["date"], i["number"]))
 
 
-def job_cards(wb, people=None, xero=None, today=None):
+def job_plans(tasks, today, planned=None):
+    """{job ref: what the page needs to plan the day}: each job's first task in the priority order, how long it takes, how
+    long they have waited for our reply, and who the morning run gave it to (planned: {task id: name})."""
+    out = {}
+    first = lambda t: PLAN.order_key(dict(t, hours=t["effort"], replying=t["kind"] == "respond"), today)
+    for t in sorted(tasks, key=first):
+        p = {"task": t["id"], "step": t["task"], "kind": t["kind"], "hours": t["effort"], "role": t.get("person") or "",
+             "value": round(t.get("value") or 0), "waited": int(t.get("waited") or 0) if t["kind"] == "respond" else 0}
+        who = (planned or {}).get(t["id"])
+        if who: p["for"] = who
+        if t["job"] not in out or (who and "for" not in out[t["job"]]): out[t["job"]] = p
+    return out
+
+
+def job_cards(wb, people=None, xero=None, today=None, plans=None):
     """The master -> ({ref: card}, [short rows]) for every job on the Jobs tab: the Job cards row (as on the job's
     PDF), with the job's status, stage, owner and fee from Jobs, the client's contact details from Clients, the
     people seen on the job's emails (people_by_job) and the job's unpaid Xero invoices (xero: {job ref: invoices},
@@ -655,13 +694,18 @@ def job_cards(wb, people=None, xero=None, today=None):
             "Surveyor": _txt(j.get("Owner")).split(" ")[0],
             "Job status": _txt(j.get("Job status")),
             "Fee £": fee if isinstance(fee, (int, float)) else None,
-            "Deadline": _txt(c.get("Deadline")) or _txt(j.get("Deadline")),
             "Last activity": card.get("Last activity") or _txt(j.get("Last file date (needs daily run)")) or _txt(j.get("Last updated (monday)")),
             "Waiting on": card.get("Waiting on") or _txt(j.get("Waiting on / whose court")),
             "client_contact": {k: _txt(cl.get(k)) for k in ("Phone", "Email", "Address") if _txt(cl.get(k))},
             "folder": _txt(cl.get("SharePoint folder")),
             "pdf": _txt(c.get("Card PDF")),
         })
+        found = card_date(j, c, today)              # the Deadline box: the Deadline column, or the card's key date
+        if found: card.update({"Deadline": found["date"].isoformat(), "Deadline kind": found["kind"], "Deadline what": found["what"]})
+        side = court(j.get("Waiting on / whose court"))[0]
+        if side: card["Court"] = side
+        if (plans or {}).get(jr): card["Plan"] = plans[jr]
+        if xero.get(jr) and not unpaid_invoices(xero[jr]): card["Xero paid"] = True     # proven, as in shared/paid.py
         try:                                        # the one next step, as on the board (the desk reads this, not "Next action")
             step = resolve(j, cards_tab.get(jr), chain, today)
             if step["text"]: card["Next step"] = step["text"]
@@ -675,17 +719,18 @@ def job_cards(wb, people=None, xero=None, today=None):
             card.update({"Unpaid invoices": unpaid, "Owed £": round(sum(i["due"] or 0 for i in unpaid), 2)})
         cards[jr] = card
         row = {k: card.get(k) for k in ("Job ref", "Client", "Job in short", "Service", "Stage", "Surveyor", "Job status",
-                                        "Fee £", "Deadline", "Last activity", "Waiting on", "Updated", "Latest update")}
+                                        "Fee £", "Deadline", "Last activity", "Waiting on", "Updated", "Latest update",
+                                        "Deadline kind", "Deadline what", "Court", "Plan", "Xero paid")}
+        row = {k: v for k, v in row.items() if v is not None or k in ("Fee £", "Deadline")}
+        if card["client_contact"].get("Address"): row["Address"] = card["client_contact"]["Address"][:120]
         if unpaid: row.update({"Unpaid invoices": unpaid, "Owed £": card["Owed £"]})
         row["find"] = " ".join(card.get(k, "") for k in ("In plain English", "Where it's at", "Who's who", "Reference numbers"))[:300]
         short.append(row)
     return cards, short
 
 
-def publish_board(tasks, today, settings_path, force=False, wb=None, jobs_only=False):
-    """Write today's board to the 'Job board' List. -> the tasks on the page: today's new board, or, when nothing
-    was written (today's is already up, or no one is in today), the board the List shows now. None if there is no
-    List or it has never had a board."""
+def open_list(settings_path):
+    """-> (the "Job board" List, settings, token function), or (None, settings, None) when no List is set up."""
     import msal
     from shared import board_list as BL
     cfg = {}
@@ -697,16 +742,26 @@ def publish_board(tasks, today, settings_path, force=False, wb=None, jobs_only=F
         for line in board_ids.read_text(encoding="utf-8").splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
                 k, v = line.split("=", 1); cfg.setdefault(k.strip(), v.strip())
-    if not (cfg.get("BOARD_SITE_ID") and cfg.get("BOARD_LIST_ID")):
-        print("Job board: no List set up yet (BOARD_SITE_ID, BOARD_LIST_ID); board not published"); return None
+    if not (cfg.get("BOARD_SITE_ID") and cfg.get("BOARD_LIST_ID")): return None, cfg, None
     app = msal.ConfidentialClientApplication(cfg["CLIENT_ID"], authority=f"https://login.microsoftonline.com/{cfg['TENANT_ID']}",
                                              client_credential=cfg["CLIENT_SECRET"])
     token = lambda: app.acquire_token_for_client(scopes=["https://graph.microsoft.com/.default"])["access_token"]  # msal caches it
-    lst = BL.JobBoardList(token, cfg["BOARD_SITE_ID"], cfg["BOARD_LIST_ID"])
+    return BL.JobBoardList(token, cfg["BOARD_SITE_ID"], cfg["BOARD_LIST_ID"]), cfg, token
+
+
+def publish_board(tasks, today, opened, force=False, wb=None, jobs_only=False):
+    """Write today's board to the 'Job board' List. -> the tasks on the page: today's new board, or, when nothing
+    was written (today's is already up, or no one is in today), the board the List shows now. None if there is no
+    List or it has never had a board."""
+    from shared import board_list as BL
+    lst, cfg, token = opened
+    if lst is None:
+        print("Job board: no List set up yet (BOARD_SITE_ID, BOARD_LIST_ID); board not published"); return None
+    planned = {}
     def extras():                               # All jobs and report packs: after the board, so research never delays it
         if wb is not None:                          # every job for "All jobs"; a problem here never stops the board
             try:
-                BL.publish_jobs(lst, *job_cards(wb, today=today))
+                BL.publish_jobs(lst, *job_cards(wb, today=today, plans=job_plans(tasks, today, planned)))
             except Exception as e:                  # noqa: BLE001
                 print(f"Job board: all jobs not written ({type(e).__name__}: {str(e)[:200]})")
             try:                                    # the report packs for the Reports page (register/report_packs.py)
@@ -732,8 +787,9 @@ def publish_board(tasks, today, settings_path, force=False, wb=None, jobs_only=F
     def brief_fn(board):                        # the brief behind each card; only called for a board being written
         from register import briefs as BR       # here, so a problem loading it only costs the briefs, never the board
         return BR.write_briefs(board, wb, cap=BL.MAX_CARDS, workers=6)
-    board =BL.publish(lst, tasks, today, BL.team_today(today, CFG), force=force,
+    board = BL.publish(lst, tasks, today, BL.team_today(today, CFG), force=force,
                        brief_fn=brief_fn if wb is not None else None)
+    planned.update({t["id"]: t["planned_for"] for t in board or [] if t.get("planned_for")})
     extras()
     if board is not None: return board
     shown = BL.on_board(lst.last_read)
@@ -761,13 +817,15 @@ def main(argv=None):
     # --publish (the daily run): the board goes to the SharePoint List and the copy is deleted straight after, so the
     # master is opened read only and no copy is saved. Without --publish the copy gets the All tasks tab and fee columns.
     wb = openpyxl.load_workbook(a.master, read_only=a.publish and not a.write_master)   # writing columns needs it editable
-    if a.jobs_only:                              # only the All jobs list: no tasks, no Xero (its token rotates)
-        publish_board([], today, a.settings, wb=wb, jobs_only=True); return
-    tasks, est = build_tasks(wb, today, xero_rows(a.xero, a.settings))
+    opened, states = open_list(a.settings) if a.publish else (None, {}, None), {}
+    if opened[0]: states = opened[0].job_states()   # what staff changed on the board; if it can't be read, nothing is published
+    if a.jobs_only:                              # only the All jobs list: Xero is not read live (its token rotates)
+        publish_board(build_tasks(wb, today, read_xero(XERO_COPY), states=states)[0], today, opened, wb=wb, jobs_only=True); return
+    tasks, est = build_tasks(wb, today, xero_rows(a.xero, a.settings), states=states)
     for t in tasks:
         if t.get("estimated") and t["job"] in est: t["fee_basis"] = est[t["job"]][1]
     hours = team_hours(today)
-    board = publish_board(tasks, today, a.settings, a.force, wb=wb) if a.publish else None
+    board = publish_board(tasks, today, opened, a.force, wb=wb) if a.publish else None
     if board is None: board = P.pick_board(tasks, hours)
     if a.write_master:                           # the daily run's grey columns; a problem here never stops the board
         try:

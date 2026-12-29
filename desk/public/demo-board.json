@@ -5,15 +5,18 @@
  "team": [
   {
    "name": "Luke",
-   "hours": 7.5
+   "hours": 7.5,
+   "role": "surveying"
   },
   {
    "name": "Maxwell",
-   "hours": 7.5
+   "hours": 7.5,
+   "role": "admin"
   },
   {
    "name": "Sam",
-   "hours": 6
+   "hours": 6,
+   "role": "surveying"
   }
  ],
  "tasks": [
@@ -1853,7 +1856,18 @@
     }
    ],
    "Updated": "2026-12-07",
-   "Latest update": "Email in from the client: Re: barn photos and the July 2023 use"
+   "Latest update": "Email in from the client: Re: barn photos and the July 2023 use",
+   "Deadline kind": "fixed",
+   "Court": "us",
+   "Plan": {
+    "task": "C150-4|build|statement",
+    "step": "Write the planning statement",
+    "kind": "build",
+    "hours": 4,
+    "role": "Surveyor",
+    "value": 1300,
+    "waited": 0
+   }
   },
   {
    "Job ref": "C901-2",
@@ -1892,7 +1906,18 @@
     }
    ],
    "Updated": "2026-12-06",
-   "Latest update": "Email out: Draft particulars for your comments (stage: Write the particulars)"
+   "Latest update": "Email out: Draft particulars for your comments (stage: Write the particulars)",
+   "Deadline kind": "promise",
+   "Court": "us",
+   "Plan": {
+    "task": "C901-2|respond|email",
+    "step": "Reply to the client about the barn",
+    "kind": "respond",
+    "hours": 0.5,
+    "role": "Surveyor",
+    "value": 1350,
+    "waited": 6
+   }
   },
   {
    "Job ref": "C774-5",
@@ -1927,7 +1952,18 @@
     }
    ],
    "Updated": "2026-12-05",
-   "Latest update": "Invoice: INV-0412 sent"
+   "Latest update": "Invoice: INV-0412 sent",
+   "Deadline kind": "promise",
+   "Court": "us",
+   "Plan": {
+    "task": "C774-5|admin|fee",
+    "step": "Raise the fee account",
+    "kind": "bill",
+    "hours": 0.25,
+    "role": "Admin",
+    "value": 400,
+    "waited": 0
+   }
   },
   {
    "Job ref": "C612-1",
@@ -1962,7 +1998,9 @@
     }
    ],
    "Updated": "2026-12-01",
-   "Latest update": "File: Agreement offer letter.pdf"
+   "Latest update": "File: Agreement offer letter.pdf",
+   "Deadline kind": "theirs",
+   "Court": "them"
   },
   {
    "Job ref": "C433-7",
@@ -1973,7 +2011,7 @@
    "Stage": "Check draft",
    "Surveyor": "Luke",
    "Fee £": 400,
-   "Deadline": "2026-12-16",
+   "Deadline": "2026-12-11",
    "Last activity": "2026-12-05",
    "Steps": "done: Inspection\ndone: Draft report\nnow: Surveyor check\nnext: Issue",
    "Next steps (Context File)": "Check the draft valuation ¦ The executors need it for the probate form. ¦ Wed 16 Dec ¦ Read the draft · Fill in the value · Sign ¦ done when the report is signed",
@@ -1983,7 +2021,18 @@
    "client_contact": {
     "Email": "lindqvist@example.com"
    },
-   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients"
+   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients",
+   "Deadline kind": "fixed",
+   "Court": "us",
+   "Plan": {
+    "task": "C433-7|review|draft",
+    "step": "Tell the council its description is wrong",
+    "kind": "respond",
+    "hours": 0.25,
+    "role": "Surveyor",
+    "value": 400,
+    "waited": 6
+   }
   },
   {
    "Job ref": "C288-3",
@@ -2010,7 +2059,17 @@
    "Watch out": "No contact for 6 weeks: check the job is still live.",
    "Card updated": "2026-12-07",
    "Confidence": "low",
-   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients"
+   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients",
+   "Court": "us",
+   "Plan": {
+    "task": "C288-3|check|stale",
+    "step": "Check the invoice covers this fee",
+    "kind": "check",
+    "hours": 0.1,
+    "role": "Admin",
+    "value": 0,
+    "waited": 0
+   }
   },
   {
    "Job ref": "C377-2",
@@ -2030,7 +2089,17 @@
    "client_contact": {
     "Email": "fenwold@example.com"
    },
-   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients"
+   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients",
+   "Court": "us",
+   "Plan": {
+    "task": "C377-2|admin|service",
+    "step": "Set the service for this job",
+    "kind": "check",
+    "hours": 0.1,
+    "role": "Admin",
+    "value": 250,
+    "waited": 0
+   }
   },
   {
    "Job ref": "C77-1",
@@ -2056,7 +2125,18 @@
    "In plain English": "A new farm shed under the farm's own building rights (Part 6).",
    "Card updated": "2026-12-08",
    "Confidence": "high",
-   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients"
+   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients",
+   "Deadline kind": "promise",
+   "Court": "us",
+   "Plan": {
+    "task": "C77-1|build|part6",
+    "step": "Draft the prior approval report",
+    "kind": "build",
+    "hours": 3,
+    "role": "Surveyor",
+    "value": 650,
+    "waited": 0
+   }
   },
   {
    "Job ref": "C433-2",
@@ -2102,7 +2182,17 @@
    "In plain English": "Claiming the FETF grant money for a new slurry pump.",
    "Card updated": "2026-12-01",
    "Confidence": "high",
-   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients"
+   "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients",
+   "Court": "us",
+   "Plan": {
+    "task": "C512-3|bill|claim",
+    "step": "Raise the fee account",
+    "kind": "bill",
+    "hours": 0.25,
+    "role": "Admin",
+    "value": 150,
+    "waited": 0
+   }
   },
   {
    "Job ref": "C201-1",

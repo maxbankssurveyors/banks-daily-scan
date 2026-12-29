@@ -26,7 +26,8 @@ Rules when the board is picked (the plan, section F1):
 - Pinned tasks go on first, in score order, while they fit in the team's hours (at least one always goes on).
 - Then tasks someone has claimed and not finished, in score order, while they fit in the hours left, so a claimed
   task stays on the page.
-- Then the usual two-lane pick (shared/priority.pick_board) fills the rest of the hours.
+- The order and who does what come from shared/plan.py: fixed deadlines, promised dates, replies owed, then fee; each
+  person's day is filled by time. (A team with no roles in staff.csv falls back to shared/priority.pick_board.)
 - One board a day: if today's board is already in the List, nothing is written (the 07:30 run keeps the
   claims made after 06:00).
 - No one in today (a weekend): nothing is written, so the last working day's board stays up.
@@ -42,10 +43,13 @@ import re
 import time
 from pathlib import Path
 
+from shared import plan as PLAN
 from shared import priority as P
 
 G = "https://graph.microsoft.com/v1.0"
 META = "_board"
+STATE_ITEM = "_state|"            # one per job staff have changed: written by the desk Worker only
+TODO_ITEM = "_todo|"              # a task someone added on the page (never a private one: those are not in the List)
 DONE_DAYS = 7
 MAX_CARDS = 60   # 40 could not fill Jessica's 7.5 h of 6-15 minute admin tasks (Maxwell, 7 Dec 2026: split the hours fairly)
 TASK_JSON_MAX = 60000           # a SharePoint multi-line text column holds up to 63,999 characters
@@ -125,6 +129,16 @@ class JobBoardList:
         self.last_read = out
         return out
 
+    def job_states(self):
+        """-> {job ref: what staff changed on the job's page}: stage, deadline, owner, hours, completed... (the Worker keeps
+        it in the "_state|<ref>" item's Notes; desk/public/job-state.js says what each field is)."""
+        out = {}
+        for tid, f in self.read().items():
+            if tid.startswith(STATE_ITEM):
+                st = _json(f.get("Notes"), None)
+                if isinstance(st, dict): out[tid[len(STATE_ITEM):]] = st
+        return out
+
     def job_notes(self):
         """-> {job ref: [{by, at, text}]}, oldest first: what staff wrote about each job on the board.
         - notes added on the job's own page (the Worker keeps them in the "_job|<ref>" item's Notes as {notes: [...]})
@@ -174,6 +188,14 @@ def _notes_of(f):
     if tid.startswith("_job|"):
         notes = (_json(raw, {}) or {}).get("notes") if isinstance(_json(raw, {}), dict) else []
         return [(tid[len("_job|"):], n) for n in notes or [] if real(n)]
+    if tid.startswith(STATE_ITEM):               # stage, deadline, owner... changes, in words
+        st = _json(raw, {})
+        return [(tid[len(STATE_ITEM):], n) for n in (st.get("log") or [] if isinstance(st, dict) else []) if real(n)]
+    if tid.startswith(TODO_ITEM):
+        td = _json(raw, {})
+        done = td.get("done") if isinstance(td, dict) else None
+        if not (isinstance(done, dict) and td.get("job")): return []
+        return [(td["job"], {"by": done.get("by") or "staff", "at": done.get("at") or "", "text": f"Done: {td.get('title') or 'a task'}"})]
     m = _TASK_JOB.match(tid)
     if not m: return []
     task = str(f.get("Title") or "").strip()
@@ -280,41 +302,18 @@ def pick(tasks, existing, today, hours, max_cards=MAX_CARDS):
     return head + rest, changes
 
 
-# ---------------------------------------------------------------- who does each card (Maxwell, 7 Dec 2026)
-# "Luke or Josh can do the surveying work, Jessica is the admin work." "Split the hours fairly: Jessica only has
-# 7.5 hours in a day, don't give anyone more than that; spilled-over admin work can go to Josh or Luke."
-# A card names a role, never a person (Maxwell, 18 Dec 2026): the hours are shared out person by person, but the
-# card's person is the role of whoever's hours it uses, "Admin" or "Surveyor".
-ADMIN_KINDS = {"bill", "admin", "chase", "check"}
-ROLE_LABEL = {"admin": "Admin", "surveying": "Surveyor"}
-
-def assign(board, team, more=(), max_cards=MAX_CARDS):
-    """Shares today's team's hours over the cards, in rank order, never past anyone's hours today.
-    Admin work uses the admin staff's hours first, then whichever surveyor has the most hours left; surveying work
-    uses the surveyor with the most hours left. A claimed card uses its claimer's hours. Each card's person is the
-    role of whoever's hours it used ("Admin" or "Surveyor"), never a name. A card that fits no one comes off; then
-    `more` (the next tasks by score) fill any hours still free. -> (board, hours left per person)."""
-    left = {m["name"]: float(m["hours"]) for m in team}
-    role = {m["name"]: str(m.get("role") or "").strip().lower() for m in team}
-    admins = [n for n in left if role[n] == "admin"]
-    surveyors = [n for n in left if role[n] == "surveying"]
-    def give(t):
-        e = float(t["effort"])
-        claimer = str(t.get("claimed_by") or "").strip().split(" ")[0]
-        if claimer in left:
-            left[claimer] -= e; return claimer
-        by_left = lambda names: sorted(names, key=lambda n: -left[n])
-        if t["kind"] in ADMIN_KINDS: order = by_left(admins) + by_left(surveyors)
-        else: order = by_left(surveyors)
-        who = next((n for n in order if left[n] + 1e-6 >= e), None)
-        if who: left[who] -= e
-        return who
-    out = []
-    for t in list(board) + [m for m in more if m["id"] not in {b["id"] for b in board}]:
-        if len(out) >= max_cards or max(left.values(), default=0) < 0.05: break
-        who = give(t)
-        if who: out.append(dict(t, person=ROLE_LABEL.get(role[who]) or ("Admin" if t["kind"] in ADMIN_KINDS else "Surveyor")))
-    return out, left
+# ---------------------------------------------------------------- who does each card, and in what order
+def plan_team(tasks, existing, today, team, max_cards=MAX_CARDS):
+    """The day's board by priority and time (shared/plan.py; Luke, 28 Dec 2026). Pinned tasks go first.
+    Each card's `person` stays its role; `planned_for` is whose time it uses. -> (board, changes, hours used per person)."""
+    cands, pinned, claimed, changes = carry_over(tasks, existing, today)
+    pins, items = {t["id"] for t in pinned}, []
+    for t in pinned + claimed + cands:
+        by = str(state_of(existing.get(t["id"], {}))["claimed_by"] or "").split(" ")[0]
+        items.append(dict(t, hours=t["effort"], role=t.get("person") or "", replying=t["kind"] == "respond",
+                          picked=t["id"] in pins, claimer=by or None))
+    out, used = PLAN.share_out(items, team, today, max_cards)
+    return [dict(t, planned_for=who) for t, who in out], changes, used
 
 
 # ---------------------------------------------------------------- what the page shows
@@ -325,11 +324,11 @@ def page_task(t, brief=None):
     out = {
         "id": t["id"], "kind": PAGE_KIND.get(t["kind"], t["kind"]), "title": t["task"], "job_ref": t["job"],
         "score": round(t["score"]), "effort_h": float(t["effort"]),
-        "due": t["due"].isoformat() if isinstance(t.get("due"), dt.date) else t.get("due"),
+        "fixed": t.get("date_kind") == "fixed", "due": t["due"].isoformat() if isinstance(t.get("due"), dt.date) else t.get("due"),
         "value": {"amount": round(v or 0), "estimated": bool(t.get("estimated")), "basis": t.get("fee_basis") or ""},
         "why": t["why"], "about_task": [], "you_need": [], "client": {"name": t.get("client") or ""},
         "job": t.get("service") or "", "words": [], "steps": [], "done_looks_like": "", "links": [],
-        "email": None, "ask": "Surveyor", "person": t.get("person") or "", "detail": t.get("detail") or "",
+        "email": None, "ask": "Surveyor", "person": t.get("person") or "", "planned_for": t.get("planned_for") or "", "detail": t.get("detail") or "",
     }
     if brief: out.update({k: v for k, v in brief.items() if k not in ("id", "kind", "job_ref", "score")})
     text = json.dumps(out, ensure_ascii=False, default=str)
@@ -377,14 +376,11 @@ def publish(lst, tasks, today, team, briefs=None, force=False, log=print, brief_
         log(f"Job board: weekend ({today}); no board built, Friday's stays up"); return None
     if hours <= 0:
         log(f"Job board: no one in today ({today}); keeping the last board"); return None
-    board, changes = pick(tasks, existing, today, hours)
-    if any(m.get("role") for m in team):          # one person per card, no one past their hours
-        states = {t["id"]: state_of(existing.get(t["id"], {})) for t in tasks}
-        mark = lambda t: dict(t, claimed_by=states[t["id"]]["claimed_by"]) if states[t["id"]]["claimed_by"] else t
-        cands = carry_over(tasks, existing, today)[0]
-        more = sorted(cands, key=lambda t: -t.get("cod", 0))   # bigger tasks first, so the hours fill before the card cap
-        board, spare = assign([mark(t) for t in board], team, more)
-        log("Job board: hours given " + ", ".join(f"{m['name']} {m['hours'] - spare[m['name']]:.1f} of {m['hours']:g}" for m in team))
+    if any(m.get("role") for m in team):
+        board, changes, used = plan_team(tasks, existing, today, team)
+        log("Job board: hours given " + ", ".join(f"{m['name']} {used[m['name']]:.1f} of {m['hours']:g}" for m in team))
+    else:                                        # a team with no roles: one pool of hours
+        board, changes = pick(tasks, existing, today, hours)
     if brief_fn:
         try:
             briefs = brief_fn(board) or {}

@@ -1,0 +1,136 @@
+"""plan.py - which job comes first, and what fits in each person's day (Luke, 28 Dec 2026).
+
+Order: 1 a fixed deadline within 7 days (legal, council, appeal, grant), soonest first, whatever the fee;
+2 a date we promised a client, within 7 days or up to 14 days late; 3 someone waiting on our reply, longest first;
+4 everything else by fee value. On the same day the quicker one goes first.
+The day is filled by time, not by number of jobs: at most 3 bigger jobs (over 30 minutes) each, quick ones fill the
+rest, and 15% of the day is left free for calls and new work.
+Pure functions. The page does the same sums with staff's changes during the day (desk/public/day.js);
+tests/plan_cases.json is run against both, so they cannot drift.
+"""
+import datetime as dt
+import re
+
+SOON = 7            # days: a fixed deadline this close goes to the top
+STALE = 14          # days: a promised date passed longer ago than this is probably out of date
+BIG = 0.5           # hours: anything longer is a "bigger job"
+MAX_BIG = 3
+SHARE = 0.85        # of the day is planned; the rest is for calls and new work
+
+# ---------------------------------------------------------------- the job card's key date
+_KEY = re.compile(r"^\s*(\d{4}-\d{2}-\d{2}|\d{1,2} [A-Za-z]+ \d{4})\s+[–-]\s+(.+?)\s*(\(this date has passed\))?\s*$", re.S)
+_ACT = re.compile(r"\b(to (serve|appeal|submit|tell|accept|claim|object|respond|reply|file|lodge|send|give|return|comment)|"
+                  r"serve (the |a )?notice|accept[- ]by|appeal against|appeal (window|deadline|must|by)|our (appeal|claim|response))\b", re.I)
+_THEIRS = re.compile(r"\b(council|lpa|authority|rpa|rpw|inspector(ate)?)\b.*\b(target|deci(de|ding|sion)|determin\w+|has until|have until)\b|"
+                     r"\b(target|determination|decision)( date| due)\b", re.I | re.S)
+_FIXED = re.compile(r"\b(notice|tenancy|tribunal|court|statutory|legal|appeal|council|planning|lpa|objections?|representations?|"
+                    r"consultation|grants?|rpa|rpw|claims?|offer|scheme|agreement)\b", re.I)
+_ENDS = re.compile(r"\b(last day|deadline|expires?|ends?|closes?|window|must|final|no later than)\b", re.I)
+_PROMISED = re.compile(r"\b(promised|agreed with|told the client|client (needs|wants|expects))\b", re.I)
+
+
+def _day(s):
+    for f in ("%Y-%m-%d", "%d %b %Y", "%d %B %Y"):
+        try: return dt.datetime.strptime(s, f).date()
+        except ValueError: pass
+    return None
+
+
+def key_date(note):
+    """'31 Dec 2026 – Last day to serve notice' -> (date, 'Last day to serve notice'); anything else -> (None, '')."""
+    m = _KEY.match(str(note or ""))
+    d = _day(m.group(1)) if m else None
+    return (d, m.group(2).strip()) if d else (None, "")
+
+
+def date_kind(what):
+    """'fixed' (we lose the right if we miss it), 'theirs' (someone else's target, nothing for us to miss),
+    'promise' (promised to a client) or 'ours' (our own aim)."""
+    s = str(what or "")
+    if _ACT.search(s) and _FIXED.search(s): return "fixed"
+    if _THEIRS.search(s): return "theirs"
+    if _FIXED.search(s) and _ENDS.search(s): return "fixed"
+    return "promise" if _PROMISED.search(s) else "ours"
+
+
+def job_date(deadline, note, today, staff=None):
+    """The one date to show for a job: what staff set on the board, else the Deadline column or the card's key date.
+    A fixed key date still to come wins over a later, or already passed, Deadline.
+    -> {"date", "kind", "what"} or None."""
+    if staff is not None:
+        d = _day(str(staff.get("date") or "")[:10])
+        return {"date": d, "kind": "fixed" if staff.get("fixed") else "promise", "what": "set on the board"} if d else None
+    kd, what = key_date(note)
+    kind = date_kind(what) if kd else None
+    if deadline and kd == deadline: return {"date": kd, "kind": "promise" if kind == "ours" else kind, "what": what}
+    if kd and (not deadline or (kind == "fixed" and kd >= today and (kd < deadline or deadline < today))):
+        return {"date": kd, "kind": kind, "what": what}
+    return {"date": deadline, "kind": "promise", "what": "the agreed deadline"} if deadline else None
+
+
+# ---------------------------------------------------------------- the order
+def tier(t, today):
+    """t: {date, date_kind, replying, waited, value, hours}. -> 1 to 4."""
+    d = t.get("date")
+    left = (d - today).days if d else None
+    if left is not None and t.get("date_kind") == "fixed" and -STALE <= left <= SOON: return 1
+    if left is not None and t.get("date_kind") == "promise" and -STALE <= left <= SOON: return 2
+    return 3 if t.get("replying") else 4
+
+
+def order_key(t, today):
+    n, h = tier(t, today), float(t["hours"])
+    if n <= 2: return (n, (t["date"] - today).days, h, str(t["id"]))
+    if n == 3: return (n, -float(t.get("waited") or 0), h, str(t["id"]))
+    return (n, -float(t.get("value") or 0), h, str(t["id"]))
+
+
+class Day:
+    """One person's day: what is on it and the time left."""
+
+    def __init__(self, hours):
+        self.room, self.used, self.big, self.items = round(float(hours) * SHARE, 4), 0.0, 0, []
+
+    def add(self, t, must=False):
+        """Puts t on the day if it fits. must: goes on whatever the time (a fixed deadline, or picked by a person).
+        A job longer than the whole day may be the day's first bigger job: it is started, and takes the time left."""
+        h, left = float(t["hours"]), self.room - self.used
+        big = h > BIG
+        starts = big and h > self.room and self.big == 0 and left > BIG
+        if not must and ((big and self.big >= MAX_BIG) or (h > left + 1e-6 and not starts)): return False
+        self.used += min(h, left) if starts else h
+        self.big += big
+        self.items.append(t)
+        return True
+
+
+def fill(items, hours, today):
+    """One person's items -> (on the day, left over), both in priority order. "picked" items (Do today) go first."""
+    day, left = Day(hours), []
+    for t in sorted(items, key=lambda t: (not t.get("picked"), order_key(t, today))):
+        if not day.add(t, must=bool(t.get("picked")) or tier(t, today) == 1): left.append(t)
+    return day.items, left
+
+
+# ---------------------------------------------------------------- the whole team (the morning board)
+def share_out(tasks, team, today, max_cards=60):
+    """-> [(task, person)] in priority order. A claimed task is its claimer's; admin work goes to the admin staff first,
+    then a surveyor; surveying work to the job's owner, or with no owner in the firm to the surveyor with most time left.
+    When the owner is off, only a fixed deadline moves to whoever has the most time ("covering")."""
+    days = {m["name"]: Day(m["hours"]) for m in team}
+    role = {m["name"]: str(m.get("role") or "").lower() for m in team}
+    free = lambda r: sorted((n for n in days if role[n] == r), key=lambda n: days[n].used - days[n].room)
+    out = []
+    for t in sorted(tasks, key=lambda t: (not t.get("picked"), order_key(t, today))):
+        if len(out) >= max_cards: break
+        must = bool(t.get("picked")) or tier(t, today) == 1
+        claimer, owner = t.get("claimer"), t.get("owner")
+        if claimer in days: who = [claimer]
+        elif t.get("role") == "Admin": who = free("admin") + free("surveying")
+        elif owner in days: who = [owner]
+        elif owner and not must: continue
+        else: who = free("surveying") or free("admin")
+        n = next((n for n in who if days[n].add(t)), None)
+        if n is None and must and who: n = who[0]; days[n].add(t, must=True)
+        if n: out.append((t, n))
+    return out, {n: d.used for n, d in days.items()}
