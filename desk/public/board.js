@@ -9,6 +9,10 @@ import { renderPack, packProgress, drafting, progressMeter } from "./pack.js";
 import { renderJobs, renderJob } from "./jobs.js";
 import { renderDebtors, debtLines } from "./debtors.js";
 import { renderLeads, leadsBusy, closeReasons, countLeads } from "./leads.js";
+import { withState, dayFor, archived, completed, whose, parked, lookAgain } from "./day.js";
+import { renderDay, daySummary, renderArchive, manageBox, addTask } from "./work.js";
+import { changeJob, newTodo, changeTodo } from "./job-state.js";
+import { asking } from "./ask.js";
 import { agreementStore, signPage, waitingCount, autoSaveSigned } from "./agreements.js";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -19,7 +23,7 @@ const API = $('meta[name="board-api"]')?.content || (LOCAL && new URLSearchParam
 const POLL_MS = 30_000;
 const KIND = { priority: "Priority", reply: "Reply", chase: "Chase", bill: "Bill", check: "Check", review: "Check a draft", draft: "Write", setup: "Set up", admin: "Admin" };
 
-const state = { board: null, me: "", filter: "all", q: "", open: null, showSnoozed: false, undo: null, view: "today", report: null, leads: null, leadsError: "" };
+const state = { board: null, me: "", filter: "all", q: "", open: null, showSnoozed: false, undo: null, view: "day", report: null, leads: null, leadsError: "" };
 const els = new Map();   // task id -> card <li>, reused so focus survives a refresh
 
 // ---------------- data ----------------
@@ -27,6 +31,12 @@ const store = API ? liveStore() : demoStore();
 // e-signing on each job's page and BanksSign (agreements.js); the job lookup fills in the client on the send form
 const agreements = agreementStore(API, () => state.me, { job: (ref) => store.job(ref), jobs: () => loadJobs() });
 
+const demoCtx = () => ({ me: state.me, now: `${state.board.date}T${new Date().toISOString().slice(11)}`, names: state.board.team.map((p) => p.name) });
+function demoKept(what, put, none = {}) {      // the demo keeps changes in this browser only
+  const k = `banks-board-demo-${state.board.date}-${what}`;
+  if (put) localStorage.setItem(k, JSON.stringify(put));
+  return JSON.parse(localStorage.getItem(k) || JSON.stringify(none));
+}
 function demoStore() {
   const key = (b) => `banks-board-demo-${b.date}`;
   // demo leads: the made-up ones plus those added here and what was pressed, all kept in this browser
@@ -48,7 +58,17 @@ function demoStore() {
       b.me = localStorage.getItem("banks-board-me") || b.team[0]?.name || "";
       return b;
     },
-    async jobs() { return state.board.jobs || []; },
+    async jobs() { return { jobs: state.board.jobs || [], states: demoKept("states") }; },
+    async change(ref, body) {
+      const all = demoKept("states"); all[ref] = changeJob(all[ref] || {}, body, { ...demoCtx(), row: (state.board.jobs || []).find((x) => x["Job ref"] === ref) });
+      demoKept("states", all); return all[ref];
+    },
+    async todos() { const all = demoKept("todos", null, []).filter((t) => !t.done); return { todos: all.filter((t) => !t.private), mine_private: all.filter((t) => t.private && t.by === state.me) }; },
+    async addTodo(body) { const t = { ...newTodo(body, demoCtx()), id: crypto.randomUUID(), private: body.private === true }; demoKept("todos", [...demoKept("todos", null, []), t]); return t; },
+    async todo(id, body) {
+      const all = demoKept("todos", null, []), i = all.findIndex((t) => t.id === id);
+      all[i] = { ...all[i], ...changeTodo(all[i], body, demoCtx()) }; demoKept("todos", all); return all[i];
+    },
     async leads() { return heldLeads().map(shownLead).filter((l) => l.group !== "hidden"); },
     async addLead({ name, phone, service, word_of_mouth }) {
       if (!name) throw new Error("Type their name.");
@@ -68,7 +88,7 @@ function demoStore() {
     },
     async job(ref) {
       const j = (state.board.jobs || []).find((x) => x["Job ref"] === ref);
-      return j ? { ...j, _notes: demoNotes[ref] || [] } : null;
+      return j ? { ...j, _notes: demoNotes[ref] || [], _state: demoKept("states")[ref] || {} } : null;
     },
     async addNote(ref, text) {   // the demo keeps notes in this tab only
       (demoNotes[ref] ||= []).push({ by: state.board.me || "You", at: new Date().toISOString(), text: text.trim() });
@@ -135,6 +155,14 @@ function liveStore() {
     if (!r.ok || !body) throw new Error(body?.error || `${failed} Try again.`);
     return body;
   };
+  const send = async (path, body) => {
+    const r = await fetch(API + path, { credentials: "include", cache: "no-store",
+      ...(body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
+    signIn(r);
+    const out = await r.json().catch(() => null);
+    if (!r.ok || !out) throw new Error(out?.error || `That was not saved (${r.status}). Try again.`);
+    return out;
+  };
   return {
     async leads() { return (await leadCall("", null, "The leads could not be loaded.")).leads || []; },
     async addLead(form) { return (await leadCall("", form, "The lead was not saved.")).lead; },
@@ -171,8 +199,12 @@ function liveStore() {
       signIn(r);
       const body = await r.json().catch(() => null);
       if (!r.ok) throw new Error(body?.error || `The jobs could not be loaded (${r.status}).`);
-      return body.jobs || [];
+      return { jobs: body.jobs || [], states: body.states || {} };
     },
+    async change(ref, body) { return (await send(`/jobs/${encodeURIComponent(ref)}/state`, body)).state; },
+    async todos() { return send("/todos"); },
+    async addTodo(body) { return (await send("/todos", body)).todo; },
+    async todo(id, body) { return (await send(`/todos/${encodeURIComponent(id)}`, body)).todo; },
     async priority(ref) {   // make the job today's priority: {task_id, created}
       const r = await fetch(`${API}/jobs/${encodeURIComponent(ref)}/priority`, {
         method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: "{}",
@@ -188,7 +220,7 @@ function liveStore() {
       if (r.status === 404) return null;
       const body = await r.json().catch(() => null);
       if (!r.ok) throw new Error(body?.error || `The job could not be loaded (${r.status}).`);
-      return body.job ? { ...body.job, _notes: body.notes || [] } : null;
+      return body.job ? { ...body.job, _notes: body.notes || [], _state: body.state || {} } : null;
     },
     async addNote(ref, text) {   // a note on the job's context file; the Worker adds who and when
       const r = await fetch(`${API}/jobs/${encodeURIComponent(ref)}/notes`, {
@@ -342,22 +374,26 @@ function render() {
     if (a.dataset.v === state.view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
   const onReports = state.view === "reports", onJobs = state.view === "jobs", onSign = state.view === "sign", onDebtors = state.view === "debtors", onLeads = state.view === "leads";
-  $("#board-view").hidden = onReports || onJobs || onSign || onDebtors || onLeads; $("#reports-view").hidden = !onReports; $("#jobs-view").hidden = !onJobs;
+  const onDay = state.view === "day", onArchive = state.view === "archive";
+  $("#board-view").hidden = state.view !== "today"; $("#day-view").hidden = !onDay; $("#archive-view").hidden = !onArchive; $("#reports-view").hidden = !onReports; $("#jobs-view").hidden = !onJobs;
   $("#sign-view").hidden = !onSign; $("#debtors-view").hidden = !onDebtors; $("#leads-view").hidden = !onLeads;
   $("#ring").hidden = state.view !== "today";
   if (state.view !== "today") {
     $("#hello-date").textContent = dayName(state.board.date);
-    $("#hello").textContent = onReports ? "Reports" : onSign ? "BanksSign" : onDebtors ? "Debtors list" : onLeads ? "Leads" : "All jobs";
-    $("#hello-sum").textContent = onReports
+    $("#hello").textContent = onDay ? `${greeting()}, ${state.me}.` : onArchive ? "Archive" : onReports ? "Reports" : onSign ? "BanksSign" : onDebtors ? "Debtors list" : onLeads ? "Leads" : "All jobs";
+    $("#hello-sum").textContent = onDay ? (jobsCache ? daySummary(workCtx()) : "Loading your day…")
+      : onArchive ? "Completed and paid jobs. Nothing is deleted: open one to see it as it was, or reopen it."
+      : onReports
       ? "Answer the questions and add the photos for each report. Once everything is in, press Draft report."
       : onDebtors ? "Every invoice still to be paid, as Xero shows it. Open one to see its job card."
       : onLeads ? "Everyone who has shown an interest, the longest waiting first. Open one to see how to reach them."
       : onSign ? "Send any agreement to be signed online. Each person signs in turn: BanksSign emails them their link from your Outlook when it's their turn."
       : "Every job on the master. Search for anything, then open a job to see its job card.";
   }
-  if (onReports || onJobs || onSign || onDebtors || onLeads) {
+  $("#me-avatar").textContent = initials(state.me || "?");
+  if (onReports || onJobs || onSign || onDebtors || onLeads || onDay || onArchive) {
     const k = `${state.view}|${state.report}|${state.job}`;
-    if (shownReports !== k) { shownReports = k; onReports ? renderReports() : onSign ? drawSign() : onDebtors ? drawDebtors() : onLeads ? openLeads() : drawJobs(); }
+    if (shownReports !== k) { shownReports = k; onReports ? renderReports() : onSign ? drawSign() : onDebtors ? drawDebtors() : onLeads ? openLeads() : onDay || onArchive ? drawWork() : drawJobs(); }
     if (state.open) { const t = task(state.open); t ? fillSheet(t) : closeSheet(); }
     return;
   }
@@ -382,8 +418,6 @@ function render() {
   $("#ring-of").textContent = `of ${live.length} done`;
   $("#ring").title = `${done} done, ${claimed} claimed, ${live.length - done - claimed} not claimed yet`;
   }
-  $("#me-avatar").textContent = initials(state.me || "?");
-
   const stale = !b.demo && b.date !== today();
   $("#stale").hidden = !stale;
   if (stale) $("#stale").textContent = `This board was not refreshed this morning. It shows ${dayName(b.date)}'s list. Claims and notes still save.`;
@@ -466,6 +500,8 @@ function update(t) {
   const top = $(".card-top", li); top.replaceChildren();
   if (t.done) { const m = el("span", "done-mark"); m.innerHTML = svg("tick"); top.append(m); }
   top.append(el("span", `tag t-${t.kind}`, KIND[t.kind] || t.kind));
+  if (t.person === "Admin" || t.person === "Surveyor") top.append(el("span", "tag t-role", t.person));
+  if (t.fixed && !t.done) top.append(el("span", "tag t-fixed", "Fixed deadline"));
   if (t.kind === "priority" && onToday(t)) top.append(el("span", "rank", "Today's priority"));
   else if (t.rank != null && onToday(t)) top.append(el("span", "rank", `#${t.rank}`));
   else if (!onToday(t)) top.append(el("span", "rank", "not on today's board"));
@@ -552,7 +588,7 @@ function showCtx(t) {
   ctxJobs.get(ref).then((r) => {
     if (ctxKey !== key) return;   // another task was opened while it loaded
     if (!r) return ctxCard.replaceChildren(el("p", "s-ctx-msg", `There is no context file for ${ref} yet.`));
-    renderJob(ctxCard, r, {
+    renderJob(ctxCard, withState(r, r._state), {
       compact: true,
       notes: r._notes || [],
       reports: reports().filter((x) => x.job_ref === ref),
@@ -628,7 +664,10 @@ const onToday = (t) => t.on_board !== false;
 function countViews() {
   if (!state.board) return;
   $("#n-today").textContent = state.board.tasks.filter((t) => onToday(t) && !t.done).length;
-  $("#n-jobs").textContent = (jobsCache || state.board.jobs || []).filter((j) => j["Job status"] === "Active").length || "";
+  const js = jobsCache || (state.board.jobs || []).map((j) => withState(j));
+  $("#n-jobs").textContent = js.filter((j) => j["Job status"] === "Active" && !completed(j)).length || "";
+  $("#n-archive").textContent = js.filter(archived).length || "";
+  $("#n-day").textContent = jobsCache ? dayFor(state.me, js, [...todos.shared, ...(todos.secret || [])], state.board.team, day0()).day.length || "" : "";
   $("#n-debtors").textContent = debtLines(jobsCache || state.board.jobs || []).length || "";
   $("#n-reports").textContent = reports().filter((r) => !drafting(r)).length || "";
   $("#n-leads").textContent = countLeads(state.leads || [], "to_reply") || "";
@@ -637,7 +676,7 @@ function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith("task=")) return;   // a task sheet opens over whichever view is showing
   const m = h.match(/^report=(.+)$/), j = h.match(/^job=(.+)$/);
-  state.view = m ? "reports" : j || h === "jobs" || h === "all" ? "jobs" : h === "reports" ? "reports" : h === "sign" ? "sign" : h === "debtors" ? "debtors" : h === "leads" ? "leads" : "today";
+  state.view = m ? "reports" : j || h === "jobs" || h === "all" ? "jobs" : h === "reports" ? "reports" : h === "sign" ? "sign" : h === "debtors" ? "debtors" : h === "leads" ? "leads" : h === "archive" ? "archive" : h === "today" ? "today" : "day";
   state.report = m ? m[1] : null;
   state.job = j ? j[1] : null;
   if (state.board) { render(); scrollTo(0, 0); }
@@ -659,6 +698,8 @@ function onBoard(ref) {   // the job's best card on today's board, or null
 }
 async function makePriority(ref) {
   const { task_id } = await store.priority(ref);
+  const r = (await loadJobs()).find((j) => j["Job ref"] === ref), c = workCtx();        // and at the top of My day, the same as Do today
+  if (r && (whose(r, c.team) || (await c.change(ref, { action: "owner", name: c.me })))) await c.change(ref, { action: "today" });
   state.board = await store.load();
   els.clear(); $("#cards").replaceChildren(); $("#cards-done").replaceChildren();
   history.pushState(null, "", "#today"); route();
@@ -669,9 +710,77 @@ async function makePriority(ref) {
 const demoNotes = {};
 let jobsCache = null, jobsAt = 0;
 async function loadJobs() {
-  if (!jobsCache || Date.now() - jobsAt > 6e5) { jobsCache = await store.jobs(); jobsAt = Date.now(); countViews(); }
+  if (!jobsCache || Date.now() - jobsAt > 6e5) { const r = await store.jobs(); state.rawJobs = new Map(r.jobs.map((j) => [j["Job ref"], j])); jobsCache = r.jobs.map((j) => withState(j, r.states[j["Job ref"]], day0())); jobsAt = Date.now(); countViews(); }
   return jobsCache;
 }
+
+// ---------------- My day, the Archive, and changes to jobs and tasks (work.js) ----------------
+const todos = { shared: [], secret: null };
+async function loadTodos() { const r = await store.todos(); todos.shared = r.todos || []; todos.secret = r.mine_private; }
+const FROM_DAY = "Done from My day", CLOSED = "Job completed";      // shared/board_list.py _PAGE_DONE
+const people = () => state.board.people || state.board.team.map((p) => p.name);
+function workCtx() {
+  const redraw = () => { shownReports = null; render(); };
+  // quiet: a form is open and shows the error itself
+  const tried = async (fn, quiet) => { try { return await fn(); } catch (err) { redraw(); if (quiet) throw err; toast(err.message); return null; } };
+  return {
+    jobs: jobsCache || [], todos: todos.shared, secret: todos.secret, team: state.board.team, people: people(), me: state.me, today: day0(), toast, redraw,
+    head: () => { $("#hello-sum").textContent = daySummary(workCtx()); }, brief: (id) => !!id && !!task(id),
+    change: (ref, body, quiet) => tried(async () => {
+      const st = await store.change(ref, body);
+      jobsCache = (jobsCache || []).map((j) => (j["Job ref"] === ref ? withState(state.rawJobs.get(ref) || j, st, day0()) : j));
+      // the same step on today's board is ticked off too, so it is not done twice
+      const t = body.action === "step_done" && task(body.task);
+      if (t && !t.done) await act(t, "done", { what: FROM_DAY });
+      const back = body.action === "step_undo" && state.board.tasks.find((x) => x.job_ref === ref && x.done?.what === FROM_DAY);
+      if (back) await act(back, "undone");
+      // a completed job's cards leave today's board for everyone (its bill stays if there is one to raise); reopened, they come back
+      if (body.action === "complete") for (const x of state.board.tasks.filter((x) => x.job_ref === ref && !x.done && !(x.kind === "bill" && body.invoiced === "no"))) await act(x, "done", { what: CLOSED });
+      if (body.action === "reopen") for (const x of state.board.tasks.filter((x) => x.job_ref === ref && x.done?.what === CLOSED)) await act(x, "undone");
+      ctxJobs.delete(ref); redraw();
+      if (body.action !== "today") toast({ stage: "Stage saved", deadline: "Deadline saved", owner: body.name ? `Given to ${body.name}` : "Owner removed", hours: "Time saved", step_done: "Done. Moved to Waiting",
+        complete: "Completed", reopen: "Reopened", help: "Flagged for help" }[body.action] || "Saved",
+        body.action === "step_done" ? () => workCtx().change(ref, { action: "step_undo" }) : body.action === "complete" ? () => workCtx().change(ref, { action: "reopen" }) : null);
+      return jobsCache;
+    }, quiet),
+    todo: (id, body, quiet) => tried(async () => {
+      await store.todo(id, body); await loadTodos(); redraw();
+      toast(body.action === "pass" ? `Passed to ${body.who}` : body.action === "done" ? "Task done" : "Saved", body.action === "done" ? () => workCtx().todo(id, { action: "undone" }) : null);
+    }, quiet),
+    add: async (body) => { const t = await store.addTodo(body); await loadTodos(); redraw(); toast(t.private ? "Added to your private list" : t.who === state.me ? "Task added" : `Task given to ${t.who}`); },
+  };
+}
+// a card ticked (or unticked) on Today's board is the same step as on My day: the job moves to Waiting, or comes back
+async function syncStep(t, done) {
+  try {
+    const r = (await loadJobs()).find((j) => j["Job ref"] === t.job_ref), last = r?._st?.step_done;
+    if (!r || completed(r)) return;
+    let body = null;
+    if (done && r.Plan?.task === t.id && !parked(r, day0())) body = { action: "step_done", step: r.Plan.step || "", task: t.id, chase: lookAgain(r, day0()) };
+    if (!done && last && last.task === t.id) body = { action: "step_undo" };
+    if (!body) return;
+    const st = await store.change(t.job_ref, body);
+    jobsCache = jobsCache.map((j) => (j["Job ref"] === t.job_ref ? withState(state.rawJobs.get(t.job_ref) || j, st, day0()) : j));
+    shownReports = null; render();
+  } catch (err) { toast(`The card was saved, but My day was not. ${err.message}`); }
+}
+async function drawWork() {
+  const view = state.view, root = $(view === "day" ? "#day-view" : "#archive-view");
+  if (!jobsCache) root.replaceChildren(el("p", "jobs-count", "Loading…"));
+  try { await Promise.all([loadJobs(), todosLoaded ||= loadTodos()]); }
+  catch (err) { todosLoaded = null; root.replaceChildren(el("p", "jobs-count", err.message)); return; }
+  if (state.view !== view) return;
+  const c = workCtx(), y = scrollY;
+  view === "day" ? renderDay(root, c) : renderArchive(root, c);
+  if (view === "day") c.head();
+  countViews(); scrollTo(0, y);
+}
+let todosLoaded = null;
+$("#add-task").onclick = async () => {
+  if (!state.board) return;
+  try { await (todosLoaded ||= loadTodos()); } catch (err) { todosLoaded = null; return toast(err.message); }
+  addTask(workCtx(), state.job ? { job: state.job } : {});
+};
 async function drawDebtors() {
   const root = $("#debtors-view");
   if (!jobsCache) root.replaceChildren(Object.assign(document.createElement("p"), { className: "jobs-count", textContent: "Loading…" }));
@@ -752,16 +861,20 @@ const leadActions = {
 };
 async function drawJobs() {
   const root = $("#jobs-view"), want = `${state.job}`;
-  if (!jobsCache || state.job) root.replaceChildren(Object.assign(document.createElement("p"), { className: "jobs-count", textContent: "Loading…" }));
+  const same = state.job && root.dataset.job === want;       // the same job drawn again after a change: keep the place and a half-typed note
+  if (!jobsCache || (state.job && !same)) root.replaceChildren(Object.assign(document.createElement("p"), { className: "jobs-count", textContent: "Loading…" }));
   let jobs, r;
   try {
     jobs = await loadJobs();
     r = state.job ? await store.job(state.job) : null;
+    if (r) { r = withState(r, r._state, day0()); await (todosLoaded ||= loadTodos()).catch(() => { todosLoaded = null; }); }
   } catch (err) {
     root.replaceChildren(Object.assign(document.createElement("p"), { className: "jobs-count", textContent: err.message }));
     return;
   }
   if (`${state.job}` !== want || state.view !== "jobs") return;     // moved on while it loaded
+  const typed = same && $("#jc-note-new")?.value, y = scrollY;
+  root.dataset.job = r ? want : "";
   if (!r) {
     renderJobs(root, jobs, (ref) => (location.hash = `job=${encodeURIComponent(ref)}`), undefined, { onBoard, priority: makePriority });
     if (state.job) root.prepend(Object.assign(document.createElement("p"), { className: "jobs-count", textContent: `There is no job ${state.job}.` }));
@@ -772,9 +885,11 @@ async function drawJobs() {
     tasks: state.board.tasks.filter((t) => t.job_ref === r["Job ref"] && !t.done),
     notes: r._notes || [],
     addNote: (text) => store.addNote(r["Job ref"], text),
-    onBoard: onBoard(r["Job ref"]), priority: makePriority,
-    agreements,
+    onBoard: onBoard(r["Job ref"]), priority: completed(r) ? null : makePriority,
+    agreements, manage: manageBox(r, workCtx()),
   });
+  if (typed) $("#jc-note-new").value = typed;
+  if (same) scrollTo(0, y);
 }
 
 function closeSheet(fromHistory = false) {
@@ -912,11 +1027,11 @@ sheet.addEventListener("click", (e) => {
 });
 $("#s-claim").onclick = () => { const t = cur(); act(t, t.claimed_by === state.me ? "unclaim" : "claim"); };
 const showDoneForm = (on) => { $("#s-done-form").hidden = !on; $("#s-buttons").hidden = on; };
-$("#s-done").onclick = () => { const t = cur(); if (t.done) return act(t, "undone"); showDoneForm(true); $("#s-done-what").focus(); };
+$("#s-done").onclick = () => { const t = cur(); if (t.done) return act(t, "undone").then((ok) => ok && syncStep(t, false)); showDoneForm(true); $("#s-done-what").focus(); };
 $("#s-done-cancel").onclick = () => { showDoneForm(false); $("#s-done").focus(); };
 $("#s-done-form").onsubmit = (e) => {
   e.preventDefault(); const what = $("#s-done-what").value.trim(); if (!what) return;
-  $("#s-done-what").value = ""; showDoneForm(false); act(cur(), "done", { what });
+  $("#s-done-what").value = ""; showDoneForm(false); const t = cur(); act(t, "done", { what }).then((ok) => ok && syncStep(t, true));
 };
 $("#s-snooze").onclick = () => { const m = $("#s-snooze-menu"); m.hidden = !m.hidden; $("#s-snooze").setAttribute("aria-expanded", !m.hidden); if (!m.hidden) m.querySelector("button").focus(); };
 for (const b of $("#s-snooze-menu").querySelectorAll("button")) b.onclick = () => {
@@ -951,7 +1066,7 @@ async function act(t, action, extra = {}) {
   render();
   let saved;
   try { saved = await store.act(t, action, { ...extra, by: state.me }); }
-  catch (err) { Object.assign(t, prev); render(); return toast(err.message); }
+  catch (err) { Object.assign(t, prev); render(); toast(err.message); return false; }
   for (const k of changed) if (saved && k in saved) t[k] = saved[k];   // live: what the Worker saved, its times too
   // Undo puts back only what this action changed, and only if nobody has changed those fields since.
   const back = Object.fromEntries(changed.map((k) => [k, prev[k] ?? null]));
@@ -959,9 +1074,10 @@ async function act(t, action, extra = {}) {
   const label = action === "snooze" ? `Snoozed until ${shortDay(extra.until)}` : WORDS[action];
   toast(`${label}: ${t.title}`, action === "note" || !changed.length ? null : async () => {
     Object.assign(t, back); render();
-    try { await store.act(t, "restore", { ...back, expect }); }
+    try { await store.act(t, "restore", { ...back, expect }); if (action === "done") await syncStep(t, false); }
     catch (err) { Object.assign(t, expect); render(); toast(err.message); }
   });
+  return true;
 }
 
 let toastTimer;
@@ -984,6 +1100,9 @@ async function load() {
     me.disabled = !state.board.demo;   // live: who you are comes from your Microsoft sign-in
   }
   me.value = state.me;
+  if (API && state.view === "day" && jobsCache && !asking() && !$("#day-view").contains(document.activeElement?.closest?.("select"))) {
+    loadTodos().then(() => { if (state.view === "day" && !asking()) { shownReports = null; render(); } }).catch(() => {});   // a task someone just gave you
+  }
   render();
   refreshLeads();   // not waited for: the board never waits on the leads
   waitingCount(agreements).then(showSignCount).catch(() => {});   // e-signing may not be set up yet: no count then
@@ -1001,6 +1120,7 @@ function saveSigned() {
 
 $("#me").onchange = (e) => {
   state.me = e.target.value; localStorage.setItem("banks-board-me", state.me);
+  todosLoaded = null; shownReports = null;
   els.clear(); $("#cards").replaceChildren(); $("#cards-done").replaceChildren(); render();
 };
 $("#tabs").onclick = (e) => {
@@ -1013,7 +1133,7 @@ $("#q").oninput = (e) => { state.q = e.target.value.trim(); render(); };
 $("#snoozed-toggle").onclick = () => { state.showSnoozed = !state.showSnoozed; render(); };
 $("#toast-undo").onclick = () => { $("#toast").hidden = true; state.undo?.(); };
 document.addEventListener("keydown", (e) => {
-  if (sheet.open) return;
+  if (sheet.open || asking()) return;
   if (e.target.matches("input, textarea, select")) { if (e.key === "Escape") e.target.blur(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const opens = [...document.querySelectorAll(".card-open")], i = opens.indexOf(document.activeElement);

@@ -49,6 +49,8 @@ def next_kind(text):
 # ---------------------------------------------------------------- the job card's next action
 DUE_BY = re.compile(r"\s*\((?:by|do by|due)\s+([^)]+)\)\s*\.?\s*$", re.I)
 
+ROLE_PREFIX = re.compile(r"^(surveyor|admin):\s+(.+)$", re.I)
+
 def date_words(s):
     """'8 Dec 2026', '8 December 2026' or '2026-12-08' -> a date, else None."""
     s = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", str(s or "").strip().rstrip("."))
@@ -66,6 +68,10 @@ def card_action(text):
     if m: due, line = date_words(m.group(1)), line[:m.start()]
     person, m = None, re.match(r"^([A-Z][\w'’.-]*(?:\s+(?:and\s+)?[A-Z][\w'’.-]*){0,2}):\s+(.+)$", line)
     if m: person, line = m.group(1), m.group(2)
+    else:
+        m = ROLE_PREFIX.match(line)            # "surveyor: Chase the council": the role in any case, never part of the task
+        if m: person, line = m.group(1).capitalize(), m.group(2)
+    line = line[:1].upper() + line[1:]
     return no_draft(line.strip().rstrip(".").strip()), person, due
 
 # A drafted email sits in one person's Outlook, so no one else can finish or check it (Maxwell, 14 Dec 2026).

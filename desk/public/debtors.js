@@ -2,7 +2,7 @@
 // (the pipeline adds each job's "Unpaid invoices" and "Owed £" from the Xero copy, register/tasks.job_cards), so it
 // needs no extra request. Read only: chasing is done from Xero, never from here.
 
-import { owes } from "./jobs.js";
+import { owes, completed, archived } from "./day.js";
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const day = (s) => { const m = /^\d{4}-\d{2}-\d{2}/.exec(String(s || "")); const x = m && new Date(`${m[0]}T12:00:00`); return x && !isNaN(x) ? x : null; };
@@ -62,7 +62,7 @@ export const debtorsUI = { q: "", age: "", sort: "days", down: true };
 
 export function renderDebtors(root, jobs, open, today) {
   const ui = debtorsUI, all = debtLines(jobs, today);
-  const unconfirmed = (jobs || []).filter((r) => String(r["Job status"] || "").toLowerCase() === "payment not confirmed" && !owes(r));
+  const unconfirmed = (jobs || []).filter((r) => !owes(r) && !archived(r) && (completed(r) ? completed(r).invoiced === "yes" : String(r["Job status"] || "").toLowerCase() === "payment not confirmed"));
   root.replaceChildren();
 
   const sum = (ls) => ls.reduce((s, l) => s + (+l.due || 0), 0);
@@ -98,12 +98,13 @@ export function renderDebtors(root, jobs, open, today) {
   table.append(thead, tbody); wrap.append(table);
   root.append(head, bar, key, count, wrap);
 
-  if (unconfirmed.length) {
+  const toBill = (jobs || []).filter((r) => completed(r)?.invoiced === "no" && !archived(r) && !owes(r));
+  for (const [title, hint, list] of [["Completed, still to invoice", "Marked Completed with no invoice raised yet. Each leaves this list once Xero shows its invoice paid.", toBill], ["Payment not confirmed", "Xero can't show whether these were paid: most were billed on a fee account from before Xero. If one has been paid, open it, press Completed and say so.", unconfirmed]]) {
+    if (!list.length) continue;
     const sec = el("section", "debt-unconfirmed");
-    sec.append(el("h2", null, "Billed before Xero: payment not confirmed"),
-      el("p", "jobs-count", "These jobs were billed on a fee account from before Xero, so Xero can't show whether they were paid. Check and update the master."));
+    sec.append(el("h2", null, title), el("p", "jobs-count", hint));
     const ul = el("ul", "debt-list");
-    for (const r of unconfirmed) {
+    for (const r of list) {
       const li = el("li"), b = el("button", "link-btn", `${r["Job ref"]} · ${r.Client || ""}`); b.type = "button";
       b.onclick = () => open(r["Job ref"]);
       li.append(b, el("span", "dim", ` ${r["Job in short"] || ""}`)); ul.append(li);

@@ -141,9 +141,9 @@ globalThis.fetch = async (input, init = {}) => {
       }
       if (headers.get("if-match") !== etag(it)) return resp({ error: { code: "preconditionFailed" } }, 412);
       const patch = JSON.parse(init.body);
-      // run-only columns: only the staff-made "<ref>|priority|staff" items may have them written by the Worker,
-      // and a lead's item ("_lead|<id>") its Task, never its BoardDate or Rank
-      const staffMade = /\|priority\|staff$/.test(it.fields.TaskId || "");
+      // run-only columns: only the items this Worker makes itself ("<ref>|priority|staff", "_state|", "_todo|") may have
+      // them written by it, and a lead's item ("_lead|<id>") its Task, never its BoardDate or Rank
+      const staffMade = /\|priority\|staff$|^_state\||^_todo\|/.test(it.fields.TaskId || "");
       const isLead = String(it.fields.TaskId || "").startsWith("_lead|");
       if ("TaskId" in patch || (!staffMade && (("Task" in patch && !isLead) || "BoardDate" in patch || "Rank" in patch))) return resp({ error: "the Worker wrote a run-only column" }, 400);
       Object.assign(it.fields, patch); it.version++;
@@ -152,7 +152,7 @@ globalThis.fetch = async (input, init = {}) => {
     if (method === "POST" && u.pathname.endsWith("/items")) {   // create an item; TaskId is unique, as in the real List
       const fields = JSON.parse(init.body)?.fields || {};
       if (world.duringCreate) { world.duringCreate(fields); world.duringCreate = null; }
-      if (!/\|priority\|staff$|^_lead\|[0-9a-f]{24}$/.test(fields.TaskId || "")) return resp({ error: "the Worker made an item that is not a staff priority or a lead" }, 400);
+      if (!/\|priority\|staff$|^_state\||^_todo\||^_lead\|[0-9a-f]{24}$/.test(fields.TaskId || "")) return resp({ error: "the Worker made an item that is not a staff priority, state, task or lead" }, 400);
       if (byTask(fields.TaskId)) return resp({ error: { code: "nameAlreadyExists" } }, 409);
       const id = addItem(fields); world.created++;
       return resp(view(world.items.get(id)), 201);
@@ -1884,6 +1884,69 @@ delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
   check("no lead's name, phone or email is in the logs", !logs.some((x) => / (Example|Sample)\b|7700 ?900|1632 ?96|@example\.test/i.test(x)));
   wipe();
   delete env.LEAD_KEY;
+}
+
+// ---------------------------------------------------------------- what staff change on a job, and tasks they add
+{
+  addItem({ TaskId: "_job|C950-1", BoardDate: "_job", Task: JSON.stringify({ "Job ref": "C950-1", Client: "State Farm" }) });
+  addItem({ TaskId: "_jobs|0", BoardDate: "_jobs", Rank: 0, Task: JSON.stringify([{ "Job ref": "C950-1" }]) });
+  const st = (body, opts = {}) => call(`/api/jobs/${opts.ref || "C950-1"}/state`, { method: "POST", body, ...opts });
+  const w = await load(), BOB = (await signIn({ email: "bob@example.test" })).session;
+  r = await st({ action: "stage", value: "Submitted", by: "Bob" }, { w });
+  check("state: a stage is saved with who, from the sign-in", r.status === 200 && r.json.state.stage.value === "Submitted" && r.json.state.stage.by === "Ann"
+    && byTask("_state|C950-1").fields.BoardDate === "_state");
+  world.during412 = null; world.fail412 = 1;
+  r = await st({ action: "deadline", date: day(3), fixed: true }, { w });
+  check("state: a clash is read again and saved; the stage is kept", r.status === 200 && r.json.state.deadline.fixed === true && r.json.state.stage.value === "Submitted" && r.json.state.log.length === 2);
+  check("state: an unknown job is 404, and nothing is made", (await st({ action: "stage", value: "x" }, { ref: "C999-9", w })).status === 404 && !byTask("_state|C999-9"));
+  check("state: wrong values are 400", (await Promise.all([{ action: "owner", name: "Mallory" }, { action: "hours", value: 9 }, { action: "deadline", date: "soon" },
+    { action: "complete", sent: true }, { action: "complete", sent: true, invoiced: "no", paid: true }, { action: "help", why: " " }, { action: "nope" }].map((b) => st(b, { w })))).every((x) => x.status === 400));
+  check("state: another site 403, not JSON 415, GET 405", (await st({ action: "today" }, { w, origin: "https://evil.example" })).status === 403
+    && (await st({ action: "today" }, { w, type: "text/plain" })).status === 415 && (await call("/api/jobs/C950-1/state", { w })).status === 405);
+  Object.assign(byTask("_job|C950-1").fields, { Task: JSON.stringify({ "Job ref": "C950-1", Client: "State Farm", Stage: "Waiting", Deadline: day(2), "Deadline kind": "fixed", "Xero n": 2 }) });
+  r = await st({ action: "stage", value: "Decided", was: "made up" }, { w });
+  check("state: what the change replaces comes from the job, never from the page", r.json.state.stage.was === "Waiting");
+  await st({ action: "deadline", date: day(2), fixed: true }, { w });
+  check("state: Done past a fixed deadline is refused until it is said to be met", (await st({ action: "step_done", step: "x", chase: day(9) }, { w })).status === 400
+    && (await st({ action: "step_done", step: "x", chase: day(9), met: true }, { w })).json.state.deadline.date === "" && (await st({ action: "step_undo" }, { w })).json.state.deadline.date === day(2));
+  r = await st({ action: "complete", sent: true, invoiced: "yes", paid: false }, { w, session: BOB });
+  check("complete: records who and the three answers", r.json.state.completed.by === "Bob" && r.json.state.completed.invoiced === "yes" && r.json.state.completed.paid === false);
+  r = await call("/api/jobs", { w });
+  check("GET /api/jobs carries the states, without the history", r.json.states["C950-1"].completed.by === "Bob" && !("log" in r.json.states["C950-1"]));
+  check("GET /api/jobs/{ref} carries the whole state", (await call("/api/jobs/C950-1", { w })).json.state.log.length === 7 && r.json.states["C950-1"].completed.n === 2);
+  check("reopen: open again, with its history; twice is refused", (await st({ action: "reopen" }, { w })).json.state.completed === undefined
+    && (await st({ action: "reopen" }, { w })).status === 409);
+  byTask("_state|C950-1").fields.Notes = "{broken";
+  check("an unreadable state is never overwritten", (await st({ action: "today" }, { w })).status === 500 && byTask("_state|C950-1").fields.Notes === "{broken");
+  world.items.delete(byTask("_state|C950-1").id);
+
+  const add = (body, opts = {}) => call("/api/todos", { method: "POST", body, w, ...opts });
+  const edit = (id, body, opts = {}) => call(`/api/todos/${id}`, { method: "POST", body, w, ...opts });
+  const list = async (session = ANN) => (await call("/api/todos", { w, session })).json;
+  r = await add({ title: "Order a sales board", who: "Bob", due: day(1), job: "c950-1" });
+  const T1 = r.json.todo;
+  check("task: added for someone else, and on their list straight away", r.status === 201 && T1.by === "Ann" && T1.job === "C950-1" && (await list(BOB)).todos.some((t) => t.id === T1.id && t.who === "Bob"));
+  check("task: needs a title, a person and a date", (await Promise.all([{ who: "Bob", due: day(1) }, { title: "x", who: "Eve", due: day(1) }, { title: "x", who: "Bob" }].map((b) => add(b)))).every((x) => x.status === 400));
+  r = await edit(T1.id, { action: "pass", who: "Ann", note: "you have the plan" }, { session: BOB });
+  check("task: passed on with a note", r.json.todo.who === "Ann" && r.json.todo.history.at(-1).text === "Passed to Ann: you have the plan" && r.json.todo.history.at(-1).by === "Bob");
+  await edit(T1.id, { action: "done", took: 12 });
+  check("task: done leaves the list, undone brings it back", !(await list()).todos.length && (await edit(T1.id, { action: "undone" })).json.todo.done === null && (await list()).todos.length === 1);
+
+  check("private: with no database, refused in plain words and never put in the List", (await add({ title: "SECRET-WORDS", due: day(1), private: true })).status === 503
+    && (await list()).mine_private === null && ![...world.items.values()].some((it) => JSON.stringify(it).includes("SECRET-WORDS")));
+  env.DB = fakeD1();
+  r = await add({ title: "SECRET-WORDS", who: "Bob", due: day(1), private: true });
+  const P1 = r.json.todo;
+  check("private: saved for the person who added it, whoever is named", r.status === 201 && P1.who === "Ann" && P1.private === true && (await list()).mine_private.length === 1);
+  const bobSees = await Promise.all(["/api/todos", "/api/board", "/api/jobs", "/api/jobs/C950-1", "/api/reports"].map((p) => call(p, { w, session: BOB })));
+  check("private: nowhere in anything another person can load, nor in the List", bobSees.every((x) => !x.text.includes("SECRET-WORDS")) && (await list(BOB)).mine_private.length === 0
+    && ![...world.items.values()].some((it) => JSON.stringify(it).includes("SECRET-WORDS")));
+  check("private: another person with its address gets the same 404 as for nothing", (await edit(P1.id, { action: "done" }, { session: BOB })).status === 404
+    && (await edit(`p-${crypto.randomUUID()}`, { action: "done" })).status === 404 && (await list()).mine_private.length === 1);
+  check("private: cannot be passed on; done leaves the list", (await edit(P1.id, { action: "pass", who: "Bob" })).status === 400
+    && (await edit(P1.id, { action: "done" })).status === 200 && (await list()).mine_private.length === 0);
+  check("private: never in the log", !logs.some((l) => l.includes("SECRET-WORDS")));
+  delete env.DB;
 }
 
 const saveKey = env.SESSION_KEY; env.SESSION_KEY = "too-short";

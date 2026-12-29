@@ -299,8 +299,30 @@ def same_work(j, ctx):
     jobs = ctx["jobs"]; d = jobs[j]
     return {j} | {k for k, e in jobs.items() if e["client"] == d["client"] and d.get("service") and e.get("service") == d.get("service") and live(e, ctx.get("today"))}
 
+# Newsletters, marketing and statements: never about a job unless they carry its ref (printer
+# statements, a farming newsletter and property alerts had become jobs' latest updates; Luke, 28 Dec 2026). Councils and the Planning Portal also
+# send from no-reply addresses, and those do matter, so a no-reply sender alone is not enough.
+BULK_FROM = re.compile(r"^(newsletters?|news|marketing|offers|promotions?|mailer(?!-daemon))([\d.+_-][\w.+-]*)?@|"
+                       r"@([\w-]+\.)*(hp|hpsmart|instantink|hpinstantink|searchland|farmcarbontoolkit|mailchimp|mcsv|monday)\.[a-z.]+$", re.I)
+BULK_BODY = re.compile(r"\bunsubscribe\b|view (this|the) (email|message|newsletter) (in|online)|manage (your )?(email )?preferences", re.I)
+OFFICIAL = re.compile(r"\.gov\.uk$|planningportal", re.I)
+# our own automatic summaries name many jobs and belong to none
+OWN_DIGEST = re.compile(r"^(?!re:|fwd?:).*\b(planning tracker|daily (summary|brief|digest)|weekly (summary|digest))\b", re.I)
+
+def bulk_mail(msg, known=()):
+    """True for a newsletter, alert or statement. Never for a council or the Planning Portal, or a phone call. Someone
+    we know (known: client and job contact addresses) may well have "unsubscribe" in a footer, so only their address counts."""
+    frm = str(msg.get("frm") or "").strip().lower()
+    if not frm or frm.startswith("tel:") or OFFICIAL.search(frm.split("@")[-1]): return False
+    return bool(BULK_FROM.search(frm) or (frm not in known and BULK_BODY.search(msg.get("body") or "")))
+
+def own_digest(msg, own):
+    frm = str(msg.get("frm") or "").lower()
+    return bool(own) and frm.endswith("@" + own) and bool(OWN_DIGEST.search(msg.get("subject") or ""))
+
 def link_message(msg, ctx):
     """-> (job_ref or '', client_ref or '', rule, confidence)"""
+    if msg.get("match_by") != "staff" and own_digest(msg, ctx.get("own")): return "", "", "0 our own summary", "none"
     jobs = ctx["jobs"]
     subj, body = msg.get("subject") or "", msg.get("body") or ""
     text = subj + "\n" + body
@@ -332,6 +354,9 @@ def link_message(msg, ctx):
     if msg.get("match_by") == "AI" and msg.get("match_conf") in ("high", "medium"):
         mj = msg.get("match_job") or ""
         if mj in jobs: return mj, jobs[mj]["client"], "6 AI", msg["match_conf"]
+    if bulk_mail(msg, ctx["addr_client"].keys() | ctx["contact_job"].keys()):
+        # an "unsubscribe" footer alone does not take a message out of a job's own thread (link_all); a bulk address does
+        return "", "", "0 newsletter or alert" if BULK_FROM.search(str(msg.get("frm") or "")) else "0 newsletter footer", "none"
     # 3 addresses (client emails, per-job contacts)
     addrs = [msg.get("frm", "")] + list(msg.get("to") or []) + list(msg.get("cc") or [])
     cl = None
@@ -398,7 +423,7 @@ def link_all(messages, ctx):
         if cid and j and rank[conf] >= 2 and (cid not in best or rank[conf] > rank[best[cid][3]]): best[cid] = links[mid]
     for mid, m in messages.items():
         cid = m.get("conversation_id"); j, c, r, conf = links[mid]
-        if cid in best and rank[conf] < 2:
+        if cid in best and rank[conf] < 2 and (r == "0 newsletter footer" or not r.startswith("0 ")):
             bj, bc, br, bconf = best[cid]
             sib = {k for k, d in ctx["jobs"].items() if d["client"] == bc}
             if named_jobs((m.get("subject") or "") + "\n" + (m.get("body") or ""), sib, ctx) - {bj}: continue   # it names another job itself
@@ -452,7 +477,7 @@ def process(messages, jobs, clients, config, today, prev_queue=None, run_changes
         if len(js) == 1 and len(w) >= 6 and len(w.split()) >= 2 and not ORG_WORDS.search(w): word_job[w] = next(iter(js))
     postcode_client = {d["postcode"].upper(): c for c, d in clients.items() if d.get("postcode")}
     ctx = dict(jobs=jobs, clients=clients, aliases=config["aliases"], ref_index=ref_index, contact_job=config.get("contact_job", {}),
-               addr_client=addr_client, word_job=word_job, postcode_client=postcode_client, classify=config.get("classify"), today=today,
+               addr_client=addr_client, word_job=word_job, postcode_client=postcode_client, classify=config.get("classify"), today=today, own=own,
                overrides=config.get("link_overrides", {}), override_rejects=[])
     ctx["tokens"] = functools.lru_cache(maxsize=None)(lambda j: frozenset(job_tokens(j, jobs[j], jobs)))
     # learn refs only from emails that name one job by its job ref (rule 1), never from address, postcode or thread links,

@@ -92,3 +92,12 @@ CREATE TABLE IF NOT EXISTS forms (
   closed_at    TEXT
 );
 CREATE INDEX IF NOT EXISTS forms_pack ON forms (pack_id);
+
+-- the Job board's private tasks (migrations/0005_private_tasks.sql)
+CREATE TABLE IF NOT EXISTS private_tasks (
+  id    TEXT PRIMARY KEY,
+  owner TEXT NOT NULL,          -- the sign-in email, from the session
+  open  INTEGER NOT NULL DEFAULT 1,
+  data  TEXT NOT NULL           -- JSON, desk/public/job-state.js newTodo
+);
+CREATE INDEX IF NOT EXISTS private_tasks_owner ON private_tasks (owner, open);
