@@ -47,6 +47,10 @@ const refKey = (r) => { const m = String(r["Job ref"]).match(/^C(\d+)-(\d+)/); r
 
 export const jobsUI = { q: "", status: "Active", service: "", who: "", phase: "", sort: "phase", dir: 1 };
 
+// the search reads what staff can see, not the fields that plan the day
+const HIDDEN = new Set(["Plan", "Court", "Deadline kind", "Deadline what", "Xero paid", "Xero n", "Hold", "_st"]);
+const seen = (k, v) => (HIDDEN.has(k) ? undefined : v);
+
 // opts.onBoard(ref): the job's card on today's board or null; opts.priority(ref): make the job today's priority
 export function renderJobs(root, jobs, open, today, opts = {}) {
   root.replaceChildren();
@@ -93,7 +97,7 @@ export function renderJobs(root, jobs, open, today, opts = {}) {
   function draw() {
     const words = ui.q.toLowerCase().split(/\s+/).filter(Boolean);
     const base = jobs.filter((r) => (!ui.status || r["Job status"] === ui.status) && (!ui.service || r.Service === ui.service) && (!ui.who || r.Surveyor === ui.who)
-      && (!words.length || words.every((w) => JSON.stringify(r).toLowerCase().includes(w))));
+      && (!words.length || words.every((w) => JSON.stringify(r, seen).toLowerCase().includes(w))));
     const rows = base.filter((r) => !ui.phase || r._phase === ui.phase);
     key.replaceChildren(...ORDER.map((k) => {
       const b = el("button", null); b.type = "button"; b.append(phasePill(k), el("b", null, String(base.filter((r) => r._phase === k).length)));

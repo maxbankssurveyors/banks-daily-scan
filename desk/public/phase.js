@@ -15,7 +15,8 @@ export function phaseOf(r, today) {
   if (st === "complete" || st === "completed") return "done";
   const d = /^\d{4}-\d{2}-\d{2}/.exec(String(r.Deadline || "")), now = today || new Date().toISOString().slice(0, 10);
   const left = d ? Math.round((Date.parse(d[0]) - Date.parse(now)) / 864e5) : null;
-  const near = left != null && left <= 7 && r["Deadline kind"] !== "theirs";    // someone else's target is not urgent for us
+  const near = left != null && left <= 7 && r["Deadline kind"] !== "theirs"    // someone else's target is not urgent for us
+    && !(r.Hold > now && r["Deadline kind"] !== "fixed");                           // nor is a date behind a chase due later on
   const billed = st === "awaiting payment" || st === "payment not confirmed", us = r.Court === "us" || /^us\b/i.test(r["Waiting on"] || "");
   if (near && (left >= 0 || !billed)  && !/^(on hold|paused|quiet|dormant)/.test(st)) return "urgent";
   if (near && left >= 0 && r["Deadline kind"] === "fixed") return "urgent";     // even on hold

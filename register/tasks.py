@@ -310,9 +310,29 @@ def due_from(job, service, today, policy, found=None):
 # ---------------------------------------------------------------- building tasks
 def _d(d): return f"{d.day} {d:%b %Y}" if d else "an unknown date"
 
+ACCEPT_BY = re.compile(r"\baccept[- ]by\b|\baccept(ing|ed)?\b[^.;]{0,60}\boffer\b", re.I)
+ACCEPTED = re.compile(r"(?<!once )(?<!until )(?<!when )(?<!if )(?<!after )(?<!before )\bwe (have )?(already )?(accepted (the |this |that )?"
+                      r"(grant |agreement )?offer|(emailed|sent|returned|submitted) (our |the )?(signed )?acceptance)\b", re.I)
+_ON = r"(\d{1,2} [A-Za-z]{3,9} \d{4})"
+AHEAD = re.compile(rf"\bon {_ON}\b[^.;]{{0,20}}\bto (?:chase|remind|follow up)\b|^(?:from|after) {_ON}\b", re.I)
+
+def hold_until(step, found, today):
+    """The day a step waits for when it says so itself: "Email Pat on 11 Jan 2027 to chase a reply", "From 4 Jan 2027, ...".
+    None when that day has come, or when a deadline or promise falls first. A mention of some other date (a visit) is not one."""
+    m = AHEAD.search(step["text"]) if step["source"] in ("staff", "card") else None
+    d = date_words(m.group(1) or m.group(2)) if m else None
+    if not d or d <= today: return None
+    if found and found["kind"] in ("fixed", "promise"):
+        left = (found["date"] - today).days
+        if today <= found["date"] <= d or (found["kind"] == "fixed" and -PLAN.STALE <= left <= PLAN.SOON): return None
+    return d
+
 def card_date(job, card, today, state=None):
     """The one date for a job (shared/plan.job_date): staff's own on the board, the Deadline column, or the card's key date."""
     note = (card or {}).get("Deadline note")
+    kd, what = PLAN.key_date(note)              # an offer we have accepted has no accept-by date left to meet
+    if kd and ACCEPT_BY.search(what) and ACCEPTED.search(str((card or {}).get("Where it's at") or "")):
+        note = f"{kd.isoformat()} – We accepted"
     return PLAN.job_date(day((card or {}).get("Deadline")) or day(job.get("Deadline")), note, today, (state or {}).get("deadline"))
 
 def open_status(job, found, today):
@@ -342,14 +362,17 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG, states=None):
         if not jr: continue
         st = states.get(jr) or {}
         found = card_date(j, cards.get(jr), today, st)
-        if st.get("completed") or not open_status(j, found, today): continue
+        closed = st.get("completed") or {}
+        # completed on the board with the bill still to raise: only the bill is left, until Xero has a new invoice for it
+        to_bill = closed.get("invoiced") == "no" and len(xj.get(jr, [])) <= int(closed.get("n") or 0)
+        if (closed and not to_bill) or not (to_bill or open_status(j, found, today)): continue
         service = str(j.get("Service (standard)") or "").strip()
         typed = FEES.money(j.get("Fee / value £"))
         fee = typed if typed else (est.get(j.get("Job ref")) or (None,))[0] or 0.0
         unbilled = max(fee - billed.get(jr, 0.0), 0.0)
         base = {"job": jr, "client_ref": jr.split("-")[0], "client": j.get("Client (folder)") or "",
                 "service": service, "estimated": not typed, "fee": fee,
-                "owner": st.get("owner") or str(j.get("Owner") or "").strip().split(" ")[0]}
+                "owner": st["owner"] if st.get("owner") is not None else str(j.get("Owner") or "").strip().split(" ")[0]}
         # the job's date is carried by one task only, the step it is about, so a fixed deadline never lifts the
         # job's other tasks (the bill, a reply, "set the service") to the top with it
         dated = {"date": found["date"], "date_kind": found["kind"]} if found else {}
@@ -377,11 +400,19 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG, states=None):
             t["person"] = who_does(kind, t.get("person"), roles)
             role = RR.ROLE_OF.get((service, text)) if source == "next" else None   # the Rules chain says whose step it is
             if role in RR.STAFF_ROLES: t["person"] = role.capitalize()
-            parked = st.get("step_done") or {}          # done on the board, now waiting: back on its chase date
-            if parked.get("task") == t["id"] and today.isoformat() < str(parked.get("chase") or ""): return t
-            t["effort"] = float((st.get("hours") if kind not in ("chase", "check") else None) or t.get("effort") or pol["effort"].get(kind, 0.25))
+            last = st.get("step_done") or {}            # done on the board, now waiting: each is back on its chase date
+            parked = {last.get("task"): last.get("chase"), **(st.get("parked") or {})}
+            if today.isoformat() < str(parked.get(t["id"]) or ""): return t
+            if parked.get(t["id"]): t["due_back"] = True      # so an old tick on its card does not hide it (carry_over)
+            mine = st["hours_task"] == t["id"] if st.get("hours_task") else kind not in ("chase", "check")
+            t["effort"] = float((st.get("hours") if mine else None) or t.get("effort") or pol["effort"].get(kind, 0.25))
             out.append(t)
             return t
+
+        if to_bill:
+            add("bill", "Raise fee account", "staff", "fee-account", value=max(unbilled, fee), reason="Completed on the board, not yet invoiced")
+            continue
+        hold = hold_until(step, found, today)       # the step itself says to wait until a day
 
         # 1. whose court
         names = who_for(j, who, party, staff, fresh) if who else []
@@ -410,6 +441,7 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG, states=None):
 
         # 2. the next task, with any due date: the job's deadline first, else the card's "(by ...)" date
         dl = due_from(j, service, today, pol, found)
+        if (st.get("deadline") and not found) or hold: dl = None     # taken off on the board, or a passed date behind a dated chase
         due_kw = {}
         if dl and not dl[3]: due_kw = dict(due=dl[0], loss=dl[1], due_label=dl[2])
         elif cdue: due_kw = dict(due=cdue, loss=pol.get("loss_card_target", pol["loss_internal"]), due_label="our target date")
@@ -437,7 +469,8 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG, states=None):
             if nk == "chase": kw.setdefault("waited", waited); kw.setdefault("cadence", cadence_for(party or "client", cad))
             else: kw.setdefault("waited", waited if who == "us" else 0)
             kw.setdefault("party", party or "")
-            carrier = add(nk, short(nxt), src, "next-step", **kw, **due_kw, **dated, **extra)
+            if not hold: carrier = add(nk, short(nxt), src, "next-step", **kw, **due_kw, **dated, **extra)
+        elif hold: pass
         elif nk in ("build", "admin", "review", "chase", "check"):
             kw = {"waited": waited, "cadence": cadence_for("client", cad)} if nk == "chase" else {}
             carrier = add(nk, short(nxt), src, "next-step", **kw, **due_kw, **dated, **extra)
@@ -707,12 +740,15 @@ def job_cards(wb, people=None, xero=None, today=None, plans=None):
         found = card_date(j, c, today)              # the Deadline box: the Deadline column, or the card's key date
         if found: card.update({"Deadline": found["date"].isoformat(), "Deadline kind": found["kind"], "Deadline what": found["what"]})
         side = court(j.get("Waiting on / whose court"))[0]
+        if xero.get(jr): card["Xero n"] = len(xero[jr])     # so a bill raised after Completed can be told from an old one
         if side: card["Court"] = side
         if (plans or {}).get(jr): card["Plan"] = plans[jr]
         if xero.get(jr) and not unpaid_invoices(xero[jr]): card["Xero paid"] = True     # proven, as in shared/paid.py
         try:                                        # the one next step, as on the board (the desk reads this, not "Next action")
             step = resolve(j, cards_tab.get(jr), chain, today)
             if step["text"]: card["Next step"] = step["text"]
+            hold = hold_until(step, found, today)
+            if hold: card["Hold"] = hold.isoformat()        # waiting until then (day.js laneOf)
         except Exception as e:                      # noqa: BLE001
             print(f"Job cards: no next step for {jr} ({type(e).__name__})")
         if people.get(jr): card["people"] = people[jr]
@@ -724,7 +760,7 @@ def job_cards(wb, people=None, xero=None, today=None, plans=None):
         cards[jr] = card
         row = {k: card.get(k) for k in ("Job ref", "Client", "Job in short", "Service", "Stage", "Surveyor", "Job status",
                                         "Fee £", "Deadline", "Last activity", "Waiting on", "Updated", "Latest update",
-                                        "Deadline kind", "Deadline what", "Court", "Plan", "Xero paid")}
+                                        "Deadline kind", "Deadline what", "Court", "Plan", "Xero paid", "Xero n", "Hold")}
         row = {k: v for k, v in row.items() if v is not None or k in ("Fee £", "Deadline")}
         if card["client_contact"].get("Address"): row["Address"] = card["client_contact"]["Address"][:120]
         if unpaid: row.update({"Unpaid invoices": unpaid, "Owed £": card["Owed £"]})
@@ -794,6 +830,7 @@ def publish_board(tasks, today, opened, force=False, wb=None, jobs_only=False):
     board = BL.publish(lst, tasks, today, BL.team_today(today, CFG), force=force,
                        brief_fn=brief_fn if wb is not None else None)
     planned.update({t["id"]: t["planned_for"] for t in board or [] if t.get("planned_for")})
+    if board is None: planned.update(BL.planned_on(lst.last_read))    # a weekend, or already up: who has what stays as it is
     extras()
     if board is not None: return board
     shown = BL.on_board(lst.last_read)

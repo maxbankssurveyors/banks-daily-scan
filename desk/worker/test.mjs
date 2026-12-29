@@ -1643,11 +1643,17 @@ delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
     { action: "complete", sent: true }, { action: "complete", sent: true, invoiced: "no", paid: true }, { action: "help", why: " " }, { action: "nope" }].map((b) => st(b, { w })))).every((x) => x.status === 400));
   check("state: another site 403, not JSON 415, GET 405", (await st({ action: "today" }, { w, origin: "https://evil.example" })).status === 403
     && (await st({ action: "today" }, { w, type: "text/plain" })).status === 415 && (await call("/api/jobs/C950-1/state", { w })).status === 405);
+  Object.assign(byTask("_job|C950-1").fields, { Task: JSON.stringify({ "Job ref": "C950-1", Client: "State Farm", Stage: "Waiting", Deadline: day(2), "Deadline kind": "fixed", "Xero n": 2 }) });
+  r = await st({ action: "stage", value: "Decided", was: "made up" }, { w });
+  check("state: what the change replaces comes from the job, never from the page", r.json.state.stage.was === "Waiting");
+  await st({ action: "deadline", date: day(2), fixed: true }, { w });
+  check("state: Done past a fixed deadline is refused until it is said to be met", (await st({ action: "step_done", step: "x", chase: day(9) }, { w })).status === 400
+    && (await st({ action: "step_done", step: "x", chase: day(9), met: true }, { w })).json.state.deadline.date === "" && (await st({ action: "step_undo" }, { w })).json.state.deadline.date === day(2));
   r = await st({ action: "complete", sent: true, invoiced: "yes", paid: false }, { w, session: BOB });
   check("complete: records who and the three answers", r.json.state.completed.by === "Bob" && r.json.state.completed.invoiced === "yes" && r.json.state.completed.paid === false);
   r = await call("/api/jobs", { w });
   check("GET /api/jobs carries the states, without the history", r.json.states["C950-1"].completed.by === "Bob" && !("log" in r.json.states["C950-1"]));
-  check("GET /api/jobs/{ref} carries the whole state", (await call("/api/jobs/C950-1", { w })).json.state.log.length === 3);
+  check("GET /api/jobs/{ref} carries the whole state", (await call("/api/jobs/C950-1", { w })).json.state.log.length === 7 && r.json.states["C950-1"].completed.n === 2);
   check("reopen: open again, with its history; twice is refused", (await st({ action: "reopen" }, { w })).json.state.completed === undefined
     && (await st({ action: "reopen" }, { w })).status === 409);
   byTask("_state|C950-1").fields.Notes = "{broken";

@@ -637,10 +637,10 @@ async function saveOwn(env, id, edit, make) {
 }
 
 async function changeJobState(request, env, me, rawRef) {
-  let ref;
+  let ref, job;
   try { ref = decodeURIComponent(rawRef); } catch { throw new HttpError(400, "That job address is not valid."); }
-  if (!/^C\d{1,5}-\d{1,4}$/.test(ref) || !(await itemsWhere(env, "TaskId", `_job|${ref}`)).length) throw new HttpError(404, "There is no job with that reference.");
-  const body = await jsonBody(request), ctx = context(env, me);
+  if (!/^C\d{1,5}-\d{1,4}$/.test(ref) || !(job = (await itemsWhere(env, "TaskId", `_job|${ref}`))[0])) throw new HttpError(404, "There is no job with that reference.");
+  const body = await jsonBody(request), ctx = { ...context(env, me), row: obj(parseJson(job.fields?.Task, null)) || {} };
   return json({ ref, state: await saveOwn(env, `_state|${ref}`, (st) => ({ data: changeJob(st, body, ctx), day: "_state", title: `Changes to ${ref}` }), true) });
 }
 

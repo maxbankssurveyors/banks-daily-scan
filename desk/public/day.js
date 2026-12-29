@@ -4,7 +4,7 @@ export const SOON = 7, STALE = 14, BIG = 0.5, MAX_BIG = 3, SHARE = 0.85;
 const daysTo = (d, today) => Math.round((Date.parse(`${String(d).slice(0, 10)}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 864e5);
 
 export function tier(t, today) {
-  const left = t.date ? daysTo(t.date, today) : null, near = left != null && left >= -STALE && left <= SOON;
+  const left = t.date ? daysTo(t.date, today) : null, near = left != null && (t.todo || left >= -STALE) && left <= SOON;   // a task given to someone never goes stale
   if (near && t.date_kind === "fixed") return 1;
   if (near && t.date_kind === "promise") return 2;
   return t.replying ? 3 : 4;
@@ -34,11 +34,14 @@ export function fill(items, hours, today) {
 }
 
 // ---------------- a job with what staff changed on the board laid over the morning's row ----------------
-export function withState(row, st) {
+// A stage or date set here holds until the morning run finds a new one (.was: what the run said when it was changed): a new
+// stage always shows; a new date only when it is fixed, still to come, and no sooner date was set here (shared/plan.job_date).
+const newFixed = (row, d, today) => d.was != null && row["Deadline kind"] === "fixed" && row.Deadline >= today && row.Deadline !== d.was && !(d.date >= today && d.date <= row.Deadline);
+export function withState(row, st, today = new Date().toISOString().slice(0, 10)) {
   if (!st || !Object.keys(st).length) return { ...row, _st: {} };
   const r = { ...row, _st: st };
-  if (st.stage) r.Stage = st.stage.value;
-  if (st.deadline) Object.assign(r, { Deadline: st.deadline.date || "", "Deadline kind": st.deadline.fixed ? "fixed" : "promise", "Deadline what": "set on the board" });
+  if (st.stage && (st.stage.was == null || st.stage.was === (row.Stage || ""))) r.Stage = st.stage.value;
+  if (st.deadline && !newFixed(row, st.deadline, today)) Object.assign(r, { Deadline: st.deadline.date || "", "Deadline kind": st.deadline.fixed ? "fixed" : "promise", "Deadline what": "set on the board" });
   if (st.owner != null) r.Surveyor = st.owner;
   return r;
 }
@@ -46,10 +49,11 @@ export function withState(row, st) {
 export const owes = (r) => +r["Owed £"] > 0 || (r["Unpaid invoices"] || []).length > 0;
 const status = (r) => String(r["Job status"] || "").toLowerCase();
 export const completed = (r) => r._st?.completed || null;
-// Completed, and nothing left to bill or be paid: Xero's word beats the person's
+// Completed, and nothing left to bill or be paid. Xero's word beats the person's, but not on an old invoice: when they said
+// it was not billed or not paid, Xero must since show a newer invoice paid, or the one that was owed then.
 export function archived(r) {
   const c = completed(r);
-  return !!c && !owes(r) && c.invoiced !== "no" && (c.paid || c.invoiced === "none" || r["Xero paid"] === true);
+  return !!c && !owes(r) && (c.paid || c.invoiced === "none" || (r["Xero paid"] === true && ((r["Xero n"] || 0) > (c.n || 0) || (c.owed === true && c.invoiced === "yes"))));
 }
 const onUs = (r) => r.Court === "us" || (!r.Court && /^us\b/i.test(r["Waiting on"] || ""));
 const onThem = (r) => r.Court === "them" || (!r.Court && /^(them|client|council|third party|others?|rpa)\b/i.test(r["Waiting on"] || ""));
@@ -73,6 +77,7 @@ export function laneOf(r, today) {
   const left = r.Deadline && day10(r.Deadline) ? daysTo(r.Deadline, today) : null, k = r["Deadline kind"];
   if (left != null && k === "fixed" && left <= SOON && left >= -STALE) return "now";
   if (r._st?.today === today) return "ours";
+  if (r.Hold > today) return "waiting";                         // the step itself says to wait until that day
   if (status(r) === "complete") return "close";
   if (billing(r) && !onUs(r)) return "money";
   if (status(r) !== "active" && !billing(r)) return null;       // quiet or on hold: on All jobs only
@@ -82,16 +87,28 @@ export function laneOf(r, today) {
 }
 const day10 = (s) => /^\d{4}-\d{2}-\d{2}/.test(String(s || ""));
 
-// whose day a job is in: its owner; an admin step goes to the admin person unless someone gave the job an owner here
+// whose day a job is in: the owner set here; else whoever the morning run gave it to; else the admin person for an admin
+// step, or its owner
 export function whose(r, team) {
   const here = (n) => team.some((p) => p.name === n);
   if (r._st?.owner) return !here(r._st.owner) && r.Plan?.for ? r.Plan.for : r._st.owner;   // off today: whoever is covering
+  if (r.Plan?.for && here(r.Plan.for)) return r.Plan.for;
   if (r.Plan?.role === "Admin") { const a = team.find((p) => p.role === "admin"); if (a) return a.name; }
   return here(r.Surveyor) ? r.Surveyor : r.Plan?.for || r.Surveyor || "";
 }
+// time staff set is for the step they set it on, not the ones after it
+export const stepHours = (r) => (r._st?.hours && (r._st.hours_task || "") === (r.Plan?.task || "") ? r._st.hours : r.Plan?.hours || 0.25);
+// the day to look at a finished step again: a week on, but the working day before a fixed deadline (tomorrow at the soonest)
+export function lookAgain(r, today) {
+  const go = (s, n, step) => { const d = new Date(`${s}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); while (!(d.getUTCDay() % 6)) d.setUTCDate(d.getUTCDate() + step); return d.toISOString().slice(0, 10); };
+  const week = go(today, 7, 1);
+  if (r["Deadline kind"] !== "fixed" || !(r.Deadline >= today) || r.Deadline > week) return week;
+  const before = go(r.Deadline, -1, -1);
+  return before > today ? before : go(today, 1, 1);
+}
 export function jobItem(r, today) {
   const p = r.Plan || {};
-  return { id: r["Job ref"], job: r, hours: r._st?.hours || p.hours || 0.25, value: p.value ?? (+r["Fee £"] || 0), replying: p.kind === "respond", waited: p.waited || 0,
+  return { id: r["Job ref"], job: r, hours: stepHours(r), value: p.value ?? (+r["Fee £"] || 0), replying: p.kind === "respond", waited: p.waited || 0,
     date: day10(r.Deadline) ? r.Deadline : null, date_kind: r["Deadline kind"], picked: r._st?.today === today };
 }
 // a task someone was given: its due date is a promise, so it goes up the list as the day nears

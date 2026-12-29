@@ -1,7 +1,7 @@
 // My day (each person's jobs and tasks, in order, filled by time), the lanes, tasks people add, the Archive, and the
 // buttons on a job's page. The sums are in day.js; what may be changed is in job-state.js.
 import { ask } from "./ask.js";
-import { LANES, laneOf, whose, dayFor, jobItem, todoItem, ranked, tier, parked, completed, archived, owes } from "./day.js";
+import { LANES, laneOf, whose, dayFor, jobItem, todoItem, ranked, tier, parked, completed, archived, owes, stepHours, lookAgain } from "./day.js";
 import { timeText } from "./job-state.js";
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const uk = (s) => (/^\d{4}-\d{2}-\d{2}/.test(String(s || "")) ? new Date(`${String(s).slice(0, 10)}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : String(s || ""));
@@ -43,7 +43,7 @@ function mine(root, c) {
   section(root, "Your tasks later on", "", later, c, { key: "later", cap: 8 });
   const help = jobs.filter((r) => r._st?.help && !completed(r));
   section(root, "Need help", "", help.map((r) => jobItem(r, c.today)), c, { key: "help" });
-  const out = c.todos.filter((t) => t.by === c.me && t.who !== c.me).sort((a, b) => a.due.localeCompare(b.due)).map(todoItem);
+  const out = c.todos.filter((t) => t.who !== c.me && (t.by === c.me || t.history?.some((h) => h.by === c.me && /^Passed/.test(h.text)))).sort((a, b) => a.due.localeCompare(b.due)).map(todoItem);
   section(root, "You handed out", "", out, c, { key: "out" });
   const own = jobs.filter((r) => whose(r, c.team) === c.me);
   for (const k of ["waiting", "money", "close"]) lane(root, k, own, c);
@@ -80,7 +80,7 @@ function dueChip(date, kind, today) {
   if (!date) return null;
   const late = date < today, soon = date <= plus(today, 7);
   if (kind === "theirs") return chip(`Their target ${uk(date)}`);
-  return chip(`${kind === "fixed" ? "Fixed deadline" : late ? "Was due" : "Due"} ${uk(date)}`, kind === "fixed" && soon ? "is-fixed" : late ? "is-late" : "");
+  return chip(`${kind === "fixed" ? (late ? "Fixed deadline passed:" : "Fixed deadline") : late ? "Was due" : "Due"} ${uk(date)}`, kind === "fixed" && soon ? "is-fixed" : late ? "is-late" : "");
 }
 function line(cls, n) { const li = el("li", `day-row ${cls}`); if (n) li.append(el("span", "day-n", String(n))); return li; }
 
@@ -100,7 +100,7 @@ function jobRow(t, c, n) {
   main.append(title, facts, chips);
   const acts = el("div", "day-acts");
   if (["now", "ours"].includes(l)) {
-    acts.append(timePick(t.hours, (v) => c.change(ref, { action: "hours", value: v }), ref));
+    acts.append(timePick(t.hours, (v) => c.change(ref, { action: "hours", value: v, task: r.Plan?.task || "" }), ref));
     acts.append(btn("Done", "btn-go", () => doneStep(r, c), `Done: ${stepOf(r)}, ${ref}`));
     acts.append(t.picked ? btn("Not today", "btn-quiet", () => c.change(ref, { action: "not_today" })) : n ? "" : btn("Do today", "", () => doToday(r, c), `Do today: ${ref}`));
   } else if (wait) acts.append(btn("Put back", "", () => c.change(ref, { action: "step_undo" })));
@@ -141,17 +141,21 @@ export function addTask(c, preset = {}) {
   save: (v) => c.add(v) });
 }
 function doneStep(r, c) {
+  const fixed = r["Deadline kind"] === "fixed" && r.Deadline >= c.today;
   return ask({ title: `Done: ${stepOf(r)}`, submit: "Done", go: true, intro: `${r["Job ref"]} moves to Waiting until the date below, then comes back to be chased.`, fields: [
-    { key: "chase", label: "Look at it again on", type: "date", value: plus(c.today, 7), min: plus(c.today, 1) },
+    { key: "chase", label: "Look at it again on", type: "date", value: lookAgain(r, c.today), min: plus(c.today, 1) },
+    ...(fixed ? [{ key: "met", label: `The fixed deadline of ${uk(r.Deadline)} has been met`, type: "check" }] : []),
     { key: "took", label: "How long it took, in minutes", type: "number", optional: true, min: 1, max: 600, hint: "Helps the board suggest better times" }],
   save: (v) => c.change(r["Job ref"], { action: "step_done", step: r.Plan?.step || "", task: r.Plan?.task || "", ...v }, true) });
 }
 async function doToday(r, c) {
   const ref = r["Job ref"], who = whose(r, c.team) || c.me, ids = (jobs) => dayFor(who, jobs, mineTodos(c), c.team, c.today).day;
-  const before = ids(c.jobs), now = await c.change(ref, { action: "today" });
+  const before = ids(c.jobs), nobodys = !whose(r, c.team);
+  if (nobodys && !(await c.change(ref, { action: "owner", name: c.me }))) return;       // nobody's job: whoever presses it has it
+  const now = await c.change(ref, { action: "today" });
   if (!now) return;
   const after = new Set(ids(now).map((t) => t.id)), out = before.filter((t) => !after.has(t.id)).map((t) => t.todo?.title || t.id);
-  c.toast(out.length ? `${ref} is at the top. Dropped out of today: ${out.join(", ")}` : `${ref} is at the top. Nothing dropped out.`);
+  c.toast(`${ref} is ${nobodys ? "yours and " : ""}at the top. ${out.length ? `Dropped out of today: ${out.join(", ")}` : "Nothing dropped out."}`);
 }
 export function completeJob(r, c) {
   const yn = [[true, "Yes"], [false, "No"]];
@@ -165,14 +169,14 @@ export function completeJob(r, c) {
 
 // ---------------- the buttons on a job's page ----------------
 export function manageBox(r, c) {
-  const ref = r["Job ref"], st = r._st || {}, box = el("section", "jc-manage"), done = completed(r);
+  const ref = r["Job ref"], st = r._st || {}, box = el("section", "jc-manage"), done = completed(r), held = st.stage && r.Stage === st.stage.value ? st.stage : null;
   if (done) {
     const p = el("p", "jc-closed", `Completed ${uk(done.at)} by ${done.by}. ${archived(r) ? "It is in the Archive." : done.invoiced === "no" ? "It still needs an invoice." : "It moves to the Archive once Xero shows it paid."}`);
     box.append(p, btn("Reopen", "", () => c.change(ref, { action: "reopen" }))); return box;
   }
   const cell = (label, value, note, ...acts) => { const d = el("div", "jc-cell"); d.append(el("span", "jc-kicker2", label)); if (value instanceof Node) d.append(value); else d.append(el("strong", null, value)); if (note) d.append(el("small", null, note)); const a = el("span", "jc-cell-acts"); a.append(...acts); d.append(a); return d; };
-  const days = st.stage ? Math.round((Date.parse(c.today) - Date.parse(st.stage.at.slice(0, 10))) / 864e5) : null;
-  box.append(cell("Stage", r.Stage || "Not set", st.stage ? `Last confirmed ${uk(st.stage.at)} by ${st.stage.by}${days > 14 ? ": over 14 days ago" : ""}` : "Never confirmed on the board",
+  const days = held ? Math.round((Date.parse(c.today) - Date.parse(held.at.slice(0, 10))) / 864e5) : null;
+  box.append(cell("Stage", r.Stage || "Not set", held ? `Last confirmed ${uk(held.at)} by ${held.by}${days > 14 ? ": over 14 days ago" : ""}` : (st.stage ? "New since it was last confirmed" : "Never confirmed on the board"),
     btn("Change", "", () => ask({ title: `Stage of ${ref}`, fields: [{ key: "value", label: "Stage", type: "text", value: r.Stage || "", max: 120, placeholder: "For example: Submitted, waiting for the council" }], save: (v) => c.change(ref, { action: "stage", ...v }, true) })),
     ...(r.Stage ? [btn("Still right", "btn-quiet", () => c.change(ref, { action: "stage", value: r.Stage }))] : [])));
   box.append(cell("Deadline", r.Deadline ? uk(r.Deadline) : "None", { fixed: "Fixed: legal, council, appeal or grant", theirs: "Their target, not ours" }[r["Deadline kind"]] || r["Deadline what"] || "",
@@ -180,13 +184,13 @@ export function manageBox(r, c) {
       { key: "fixed", label: "Fixed: legal, council, appeal or grant. Goes to the top when it is within 7 days", type: "check", value: r["Deadline kind"] === "fixed" }], save: (v) => c.change(ref, { action: "deadline", ...v }, true) }))));
   const own = el("select"); own.setAttribute("aria-label", "Owner"); own.append(new Option("Nobody", ""), ...[...new Set([...c.people, ...(r.Surveyor ? [r.Surveyor] : [])])].map((p) => new Option(p, p))); own.value = r.Surveyor || "";
   own.onchange = () => c.change(ref, { action: "owner", name: own.value });
-  box.append(cell("Owner", own), cell("Time for the next step", timePick(st.hours || r.Plan?.hours || 0.25, (v) => c.change(ref, { action: "hours", value: v }), ref)));
+  box.append(cell("Owner", own), cell("Time for the next step", timePick(stepHours(r), (v) => c.change(ref, { action: "hours", value: v, task: r.Plan?.task || "" }), ref)));
   const acts = el("div", "jc-manage-acts");
   if (st.help) acts.append(el("p", "jc-help", `${st.help.by} needs help: ${st.help.why}`), btn("Sorted", "", () => c.change(ref, { action: "help_done" })));
   else acts.append(btn("Need help", "", () => ask({ title: `What do you need help with on ${ref}?`, submit: "Ask for help", fields: [{ key: "why", label: "In one line", type: "text" }], save: (v) => c.change(ref, { action: "help", ...v }, true) })));
   acts.append(btn("Add a task", "", () => addTask(c, { job: ref })), btn("Completed", "btn-done", () => completeJob(r, c)));
   box.append(acts);
-  const open = c.todos.filter((t) => t.job === ref);
+  const open = mineTodos(c).filter((t) => t.job === ref);
   if (open.length) { const ol = el("ol", "day-list"); ol.append(...open.map((t) => todoRow(todoItem(t), c))); box.append(ol); }
   return box;
 }

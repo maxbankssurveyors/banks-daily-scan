@@ -105,12 +105,57 @@ for w in ["The agency's deadline to accept the offer; we accepted on 17 Dec 2026
 check("a date already met is not shown as a deadline", jd(None, "9 Jan 2027 – Last day to accept the offer; we accepted on 17 Dec 2026") is None
       and jd(D(2027, 1, 9), "9 Jan 2027 – Last day to accept the offer; we accepted on 17 Dec 2026") is None)
 
+# found on 29 Dec 2026 by trying the branch on real wording (reworded here)
+for w, k in {"The Rural Payments Agency's deadline for the extra information": "fixed", "The agency needs the extra maps by this date": "fixed",
+             "The agency's deadline for the extra form. We sent it on 3 Dec 2026.": "met", "The agency's deadline for the extra maps, which we sent on 17 Dec 2026": "met",
+             "The agency's deadline to decide the claim": "theirs", "Grant works are due to be finished": "fixed", "Latest date for the evidence to reach us": "fixed",
+             "Date by which the paperwork must reach us, ahead of the agency's own deadline": "ours",
+             "Provisional start date; the final agreement will confirm the real start date": "ours"}.items():
+    check(f"key date: '{w[:60]}' is {k}", PL.date_kind(w) == k)
+acc = {"Deadline note": "1 Jan 2027 – Last day to accept the grant offer", "Where it's at": "We emailed our acceptance to the agency on 16 Dec."}
+check("an accept-by date is met when the card says we accepted", T.card_date({}, acc, T0) is None and T.card_date({}, dict(acc, **{"Where it's at": "We have no record of sending our acceptance."}), T0)["kind"] == "fixed")
+new = "20 Jan 2027 – Last day to appeal"
+check("a new fixed date is not hidden by an older change on the board", jd(None, new, {"date": "", "was": ""})["date"] == D(2027, 1, 20) and jd(None, new, {"date": "2026-12-20", "was": "2026-12-30"})["date"] == D(2027, 1, 20))
+check("the date staff replaced stays replaced, and a sooner staff date wins", jd(None, new, {"date": "", "was": "2027-01-20"}) is None
+      and jd(None, new, {"date": "2027-01-05", "was": ""})["date"] == D(2027, 1, 5))
+
+wf = openpyxl.Workbook(); wf.remove(wf.active)
+ws = wf.create_sheet("Jobs"); ws.append(JC)
+for r in [
+    ["C920-1", "Multi Farm", None, 100, "Active", "us (reply owed to client)", 3, None, None, None, "1. surveyor: Draw the plan", "high", "2026-12-28", None],
+    ["C921-1", "Old Date Farm", "Valuation", 100, "Active", None, 1, None, D(2026, 9, 9), None, None, None, None, None],
+    ["C922-1", "Bill Farm", "Valuation", 100, "Active", "us (reply owed to client)", 3, None, None, None, "1. surveyor: Draw the plan", "high", "2026-12-28", None],
+    ["C923-1", "Later Farm", "Valuation", 100, "Active", "us (reply owed to client)", 3, None, D(2026, 12, 24), None, "1. admin: Email Pat on 11 Jan 2027 to chase a reply", "high", "2026-12-28", None],
+    ["C924-1", "Fixed Farm", "Valuation", 100, "Active", None, 3, None, None, None, "1. admin: Email Pat on 30 Dec 2026 to chase a reply", "high", "2026-12-28", None]]: ws.append(r)
+ws = wf.create_sheet("Job cards"); ws.append(["Job ref", "Deadline note", "Deadline"]); ws.append(["C924-1", "31 Dec 2026 – Last day to serve notice", None])
+for n in ("Invoices", "Timeline", "Facts", "Rules", "Clients"): wf.create_sheet(n)
+def got(states=None, today=T0):
+    out = {}
+    for t in T.build_tasks(wf, today, [], states=states or {})[0]: out.setdefault(t["job"], []).append(t)
+    return out
+g = got(); plan_id = next(t["id"] for t in g["C920-1"] if t["task"] == "Draw the plan")
+h = got({"C920-1": {"hours": 4, "hours_task": plan_id}})["C920-1"]
+check("staff's time is for the step it was set on", {t["task"]: t["effort"] == 4 for t in h}["Draw the plan"] and sum(t["effort"] == 4 for t in h) == 1)
+other = next(t["id"] for t in g["C920-1"] if t["kind"] == "respond")
+two = {t["id"] for t in got({"C920-1": {"parked": {plan_id: "2027-01-12", other: "2027-01-12"}, "step_done": {"task": other, "chase": "2027-01-12"}}})["C920-1"]}
+check("two steps done on one job both stay off", not {plan_id, other} & two)
+check("a deadline removed on the board is not chased from the master", "C921-1" in g and "C921-1" not in got({"C921-1": {"deadline": {"date": "", "was": "2026-09-09"}}}))
+b = got({"C922-1": {"completed": {"invoiced": "no", "n": 0}}})["C922-1"]
+check("completed but not invoiced: only the bill is left to do", [t["kind"] for t in b] == ["bill"] and "C922-1" not in got({"C922-1": {"completed": {"invoiced": "yes"}}}))
+check("a chase dated ahead waits for its day; a fixed deadline still shows", "C923-1" not in g and "C924-1" in g and "C923-1" in got(today=D(2027, 1, 11)))
+rows2 = {r["Job ref"]: r for r in T.job_cards(wf, people={}, xero={"C920-1": [{"number": "1", "date": "", "total": 5.0, "due": 0.0, "status": "PAID"}]}, today=T0, plans=T.job_plans([t for x in g.values() for t in x], T0))[1]}
+check("All jobs: the waiting date and the number of invoices", rows2["C923-1"]["Hold"] == "2027-01-11" and "Hold" not in rows2["C924-1"] and rows2["C920-1"]["Xero n"] == 1)
+sh = PL.share_out([{"id": "a", "value": 9000, "hours": 0.5, "role": "Surveyor", "owner": "Luke"}, {"id": "mine", "value": 1, "hours": 0.5, "role": "Surveyor", "owner": "Luke", "claimer": "Luke"}],
+                  [{"name": "Luke", "hours": 0.6, "role": "surveying"}], T0)[0]
+check("a claimed task gets its claimer's time first", [t["id"] for t, _ in sh] == ["mine"])
+
 # newsletters and our own summaries never attach to a job; councils' no-reply mail still does
 ctx = {"jobs": {"C1-1": {"client": "C1", "service": "", "status": "Active"}}, "clients": {"C1": {}}, "aliases": [], "ref_index": {}, "contact_job": {},
        "addr_client": {"pat@example.com": "C1"}, "word_job": {}, "postcode_client": {"PR4 1AA": "C1"}, "own": "example.org", "today": T0}
 msg = lambda frm, subject="Hello", body="", **k: dict({"frm": frm, "to": ["luke@example.org"], "cc": [], "subject": subject, "body": body, "attachments": []}, **k)
 link = lambda m: ML.link_message(m, ctx)[2]
-check("a newsletter with a client's postcode is not linked", link(msg("hello@farm.example", body="PR4 1AA ... Unsubscribe here")) == "0 newsletter or alert")
+check("a newsletter with a client's postcode is not linked", link(msg("hello@farm.example", body="PR4 1AA ... Unsubscribe here")) == "0 newsletter footer")
+check("a surname like Newsome is not a newsletter, nor is a bounce notice", not ML.bulk_mail({"frm": "newsome@farm.example"}) and not ML.bulk_mail({"frm": "mailer-daemon@farm.example"}) and ML.bulk_mail({"frm": "news@farm.example"}))
 check("a Searchland alert is not linked", link(msg("alerts@searchland.co.uk", body="PR4 1AA")) == "0 newsletter or alert")
 check("a council no-reply email is still linked", ML.link_message(msg("noreply@wyre.gov.uk", body="PR4 1AA unsubscribe"), ctx)[1] == "C1")
 check("our own tracker summary is not linked, a reply to it is read as usual", link(msg("luke@example.org", "Planning Tracker summary C1-1")) == "0 our own summary"

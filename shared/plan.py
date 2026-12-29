@@ -24,9 +24,13 @@ _ACT = re.compile(r"\b(to (serve|appeal|submit|tell|accept|claim|object|respond|
 # grant dates as the job cards word them: the offer's accept-by date, the claim date and the works completion date
 _GRANT = re.compile(r"\b(accept[- ]by|accept(ing|ed)?\b[^.;]{0,60}\b(offer|evidence)|offer had to be accepted|claim evidence|"
                     r"evidence for the [\w ]{0,20}claim|(send|sending|withdraw)\b[^.;]{0,20}\bclaim|claim deadline|"
-                    r"(works?|roof) (has to|must|to) be (finished|completed)|completion date)\b", re.I)
-_MET = re.compile(r"\b(we (have )?(already )?accepted|we (have )?sent our acceptance|so it is met)\b", re.I)
-_THEIRS = re.compile(r"\b(council|lpa|authority|rpa|rpw|inspector(ate)?)\b.*\b(target|deci(de|ding|sion)|determin\w+|has until|have until)\b|"
+                    r"(works?|roof) (has to|must|to|(is|are) due to) be (finished|completed)|completion date|"
+                    r"agency('s)? (final )?deadline(?! to deci)|agency needs\b[^.;]{0,60}\bby|evidence to reach us|"
+                    r"proof that the items were bought is due|sign[- ]by date)\b", re.I)
+_MET = re.compile(r"\b(we (have )?(already )?accepted|we (have )?sent our acceptance|so it is met|"
+                  r"we (have )?(already )?sent( it| them| this| that)? on \d+)\b", re.I)
+_PROVISIONAL = re.compile(r"\bprovisional start date\b", re.I)          # the final agreement sets the real one
+_THEIRS = re.compile(r"\b(council|lpa|authority|agency|rpa|rpw|inspector(ate)?)\b.*\b(target|deci(de|ding|sion)|determin\w+|has until|have until)\b|"
                      r"\b(target|determination|decision)( date| due)\b", re.I | re.S)
 _FIXED = re.compile(r"\b(notice|tenancy|tribunal|court|statutory|legal|appeal|council|planning|lpa|objections?|representations?|"
                     r"consultation|grants?|rpa|rpw|claims?|offer|scheme|agreement)\b", re.I)
@@ -53,6 +57,7 @@ def date_kind(what):
     to miss), 'promise' (promised to a client) or 'ours' (our own aim)."""
     s = str(what or "")
     if _MET.search(s): return "met"
+    if _PROVISIONAL.search(s): return "ours"
     if _GRANT.search(s) or (_ACT.search(s) and _FIXED.search(s)): return "fixed"
     if _THEIRS.search(s): return "theirs"
     if _FIXED.search(s) and _ENDS.search(s): return "fixed"
@@ -62,9 +67,14 @@ def date_kind(what):
 def job_date(deadline, note, today, staff=None):
     """The one date to show for a job: what staff set on the board, else the Deadline column or the card's key date.
     A fixed key date still to come wins over a later, or already passed, Deadline.
+    staff["was"] is the date the run gave when staff changed it: a fixed date the run finds later shows again, unless
+    staff's own date comes sooner (the page does the same, day.js withState).
     -> {"date", "kind", "what"} or None."""
     if staff is not None:
         d = _day(str(staff.get("date") or "")[:10])
+        run = job_date(deadline, note, today) if "was" in staff else None
+        if run and run["kind"] == "fixed" and run["date"] >= today and run["date"].isoformat() != str(staff["was"] or "")[:10] \
+                and not (d and today <= d <= run["date"]): return run
         return {"date": d, "kind": "fixed" if staff.get("fixed") else "promise", "what": "set on the board"} if d else None
     kd, what = key_date(note)
     kind = date_kind(what) if kd else None
@@ -126,14 +136,14 @@ def fill(items, hours, today):
 
 # ---------------------------------------------------------------- the whole team (the morning board)
 def share_out(tasks, team, today, max_cards=60):
-    """-> [(task, person)] in priority order. A claimed task is its claimer's; admin work goes to the admin staff first,
+    """-> [(task, person)] in priority order. A claimed task is its claimer's and gets their time first; admin work goes to the admin staff first,
     then a surveyor; surveying work to the job's owner, or with no owner in the firm to the surveyor with most time left.
     When the owner is off, only a fixed deadline moves to whoever has the most time ("covering")."""
     days = {m["name"]: Day(m["hours"]) for m in team}
     role = {m["name"]: str(m.get("role") or "").lower() for m in team}
     free = lambda r: sorted((n for n in days if role[n] == r), key=lambda n: days[n].used - days[n].room)
     out = []
-    for t in sorted(tasks, key=lambda t: (not t.get("picked"), order_key(t, today))):
+    for t in sorted(tasks, key=lambda t: (not t.get("picked"), t.get("claimer") not in days, order_key(t, today))):
         if len(out) >= max_cards: break
         must = bool(t.get("picked")) or tier(t, today) == 1
         claimer, owner = t.get("claimer"), t.get("owner")
@@ -145,4 +155,5 @@ def share_out(tasks, team, today, max_cards=60):
         n = next((n for n in who if days[n].add(t)), None)
         if n is None and must and who: n = who[0]; days[n].add(t, must=True)
         if n: out.append((t, n))
+    out.sort(key=lambda x: (not x[0].get("picked"), order_key(x[0], today)))      # time given out; now the order to show
     return out, {n: d.used for n, d in days.items()}

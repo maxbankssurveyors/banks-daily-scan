@@ -1,7 +1,7 @@
 // The page's day planning against the same cases as the morning run (tests/plan_cases.json), and the lanes.
 // Run from the repo folder: node desk/test_day.mjs
 import { readFileSync } from "node:fs";
-import { fill, laneOf, withState, archived, whose, dayFor } from "./public/day.js";
+import { fill, laneOf, withState, archived, whose, dayFor, jobItem, lookAgain } from "./public/day.js";
 import { phaseOf } from "./public/phase.js";
 import { changeJob } from "./public/job-state.js";
 let ok = true;
@@ -24,7 +24,25 @@ check("Done parks the job in Waiting until its date, or until there is a new ste
   && laneOf(row({ Plan: { step: "Serve notice" } }, done), "2027-01-05") === "ours");
 const close = (invoiced, paid) => changeJob({}, { action: "complete", sent: true, invoiced, paid }, who);
 check("Completed and unpaid: stays with the money until Xero shows it paid, then archived", lane({ "Owed £": 90 }, close("yes", false)) === "money" && !archived(row({}, close("yes", false)))
-  && archived(row({ "Xero paid": true }, close("yes", false))));
+  && archived(row({ "Xero paid": true, "Xero n": 1 }, close("yes", false))));
+const change = (st, body, x = {}, by = who) => changeJob(st, body, { ...by, row: { "Job ref": "C1-1", ...x } }), refused = (f) => { try { f(); return false; } catch (e) { return e.status === 400; } };
+const closed = change({}, { action: "complete", sent: true, invoiced: "yes", paid: false }, { "Xero n": 1, "Xero paid": true });
+check("Completed: a deposit already paid does not archive a job whose last bill is unpaid; a newer paid one does", !archived(row({ "Xero paid": true, "Xero n": 1 }, closed)) && archived(row({ "Xero paid": true, "Xero n": 2 }, closed)));
+const notBilled = change({}, { action: "complete", sent: true, invoiced: "no", paid: false });
+check("Completed before the bill: archived once a new invoice is paid", !archived(row({}, notBilled)) && archived(row({ "Xero paid": true, "Xero n": 1 }, notBilled)));
+const fixedRow = { Deadline: "2026-12-31", "Deadline kind": "fixed", Plan: { task: "x", step: "Serve notice" } }, step = (o) => ({ action: "step_done", step: "Serve notice", task: "x", chase: "2027-01-05", ...o });
+check("Done cannot park a job past its fixed deadline unless the deadline is met", refused(() => change({}, step(), fixedRow)) && lane(fixedRow, change({}, step({ chase: "2026-12-31" }), fixedRow)) === "waiting");
+const met = change({}, step({ met: true }), fixedRow);
+check("deadline met: it is cleared, and Undo brings it back", row(fixedRow, met).Deadline === "" && row(fixedRow, change(met, { action: "step_undo" }, fixedRow)).Deadline === "2026-12-31");
+const both = change(change({}, step({ task: "a", chase: "2027-01-05" })), step({ task: "b", chase: "2027-01-06" }));
+check("both finished steps are remembered", both.parked.a === "2027-01-05" && both.parked.b === "2027-01-06" && !("b" in change(both, { action: "step_undo" }).parked));
+check("Undo puts a job back on today's list", change(change({ today }, step()), { action: "step_undo" }).today === today);
+const cleared = change({}, { action: "deadline", date: "" }, { Deadline: "2026-12-30" });
+check("a deadline removed stays removed, but a new fixed one shows", row({ Deadline: "2026-12-30", "Deadline kind": "fixed" }, cleared).Deadline === "" && withState({ Deadline: "2027-01-20", "Deadline kind": "fixed" }, cleared, today).Deadline === "2027-01-20");
+const still = change({}, { action: "stage", value: "Waiting" }, { Stage: "Waiting" });
+check("Still right does not freeze the stage", withState({ Stage: "Waiting" }, still, today).Stage === "Waiting" && withState({ Stage: "Decided" }, still, today).Stage === "Decided");
+check("time is for the step it was set on", jobItem(row({ Plan: { task: "x", hours: 0.25 } }, change({}, { action: "hours", value: 2, task: "x" })), today).hours === 2 && jobItem(row({ Plan: { task: "y", hours: 0.25 } }, change({}, { action: "hours", value: 2, task: "x" })), today).hours === 0.25);
+check("a chase dated ahead is Waiting, and not red", lane({ Court: "us", Hold: "2027-01-11", Deadline: "2026-12-24", "Deadline kind": "promise" }) === "waiting" && phaseOf(row({ Hold: "2027-01-11", Deadline: "2026-12-24", "Deadline kind": "promise" }), today) === "doing");
 check("Completed: said to be paid, but Xero shows money owed: not archived", !archived(row({ "Owed £": 90 }, close("yes", true))) && archived(row({}, close("yes", true))) && archived(row({}, close("none", false))));
 check("Completed but not invoiced: still to invoice", lane({}, close("no", false)) === "money");
 check("colours: unpaid never hides a near deadline or live work", phaseOf(row({ "Owed £": 90, Deadline: "2026-12-30", "Deadline kind": "fixed" }), today) === "urgent"
@@ -35,6 +53,9 @@ check("whose: admin steps to the admin person, unless someone was named here", w
   && whose(row({ Surveyor: "Jessica", Plan: { role: "Admin" } }, { owner: "Luke" }), team) === "Luke" && whose(row({ Plan: { role: "Surveyor", for: "Luke" } }), team) === "Luke");
 const d = dayFor("Luke", [row({ Surveyor: "Luke", Court: "us", Plan: { role: "Surveyor", hours: 1 } })], [{ id: "t", who: "Luke", due: today, title: "x" }, { id: "u", who: "Luke", due: "2027-02-01", title: "later" }], team, today);
 check("a day holds jobs and tasks due; a later task waits", d.day.length === 2 && Math.abs(d.used - 1.25) < 1e-9);
+check("whose: whoever the morning run gave it to, so a claimed or passed-on admin step is in their day", whose(row({ Plan: { role: "Admin", for: "Luke" } }), team) === "Luke");
+check("a task weeks late still goes on the day", dayFor("Luke", [], [{ id: "t", who: "Luke", due: "2026-11-01", title: "x" }], [{ name: "Luke", hours: 3, role: "surveying" }], today).day.length === 1 && fill([{ id: "t", todo: { }, hours: 0.25, value: 0, date: "2026-11-01", date_kind: "promise" }, { id: "fee", hours: 0.25, value: 900 }], 3, today).day[0].id === "t");
+check("look again: a week on, but before a fixed deadline", lookAgain(row({}), today) === "2027-01-04" && lookAgain(row({ Deadline: "2026-12-31", "Deadline kind": "fixed" }), today) === "2026-12-30" && lookAgain(row({ Deadline: "2027-01-04", "Deadline kind": "fixed" }), today) === "2027-01-01");
 check("someone with no job hours still sees their tasks", dayFor("Max", [], [{ id: "t", who: "Max", due: today, title: "x" }], team, today).day.length === 1);
 check("the named owner is off: whoever the morning run gave it to", whose(row({ Plan: { for: "Luke" } }, { owner: "Josh" }), team) === "Luke");
 console.log(ok ? "ALL PASS" : "SOME FAILED"); process.exit(ok ? 0 : 1);

@@ -279,5 +279,19 @@ check("migrate: next run the new id stays done and an unrelated task of the same
 check("legacy_id: new-format ids with fixed subjects are not old", all(BL.legacy_id(f"C9-1|{k}|{s_}") is None for k in ("admin", "check")
       for s_ in ("deadline-date", "set-service", "next-step", "fee-account", "inv-9001", "chaser-council")))
 
+# 29 Dec 2026: the role prefix came off the titles, which changed a step's kind and so its id
+_t = lambda i, k, title: {"id": f"C1-1|{k}|next-step", "job": "C1-1", "kind": k, "task": title, "score": 1, "effort": 0.25}
+_row = lambda title, **f: dict({"Title": title, "Done": json.dumps({"by": "Luke", "at": "2026-12-28T10:00:00Z", "what": "x"})}, **f)
+_c = BL.carry_over([_t(1, "respond", "Email Pat about the roof")], {"C1-1|admin|next-step": _row("surveyor: Email Pat about the…")}, dt.date(2026, 12, 29))
+check("a step whose kind changed keeps its done tick", not _c[0] and "C1-1|respond|next-step" in _c[3] and _c[3]["C1-1|admin|next-step"]["Done"] == "")
+_c = BL.carry_over([_t(1, "respond", "Send the claim form")], {"C1-1|admin|next-step": _row("surveyor: Email Pat about the…")}, dt.date(2026, 12, 29))
+check("a different step never takes another's tick", len(_c[0]) == 1 and not _c[3])
+_c = BL.carry_over([_t(1, "respond", "Email Pat")], {"C1-1|respond|next-step": _row("Email Pat", Done=json.dumps({"by": "Luke", "at": "2026-12-28T10:00:00Z", "what": "Done from My day"}))}, dt.date(2026, 12, 29))
+check("a step done from My day is back once its own date has come", len(_c[0]) == 1 and _c[3]["C1-1|respond|next-step"]["Done"] == "")
+
+_c = BL.carry_over([dict(_t(1, "respond", "Email Pat"), due_back=True)], {"C1-1|respond|next-step": _row("Email Pat")}, dt.date(2026, 12, 29))
+check("a step ticked on the card and due back today is shown again", len(_c[0]) == 1 and _c[3]["C1-1|respond|next-step"]["Done"] == "")
+check("who has what is read from the board that is up", BL.planned_on({BL.META: {"BoardDate": "2026-12-28"}, "a": {"BoardDate": "2026-12-28", "Task": '{"planned_for": "Luke"}'}, "b": {"BoardDate": "2026-12-24", "Task": '{"planned_for": "Josh"}'}}) == {"a": "Luke"})
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

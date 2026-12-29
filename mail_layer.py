@@ -302,7 +302,7 @@ def same_work(j, ctx):
 # Newsletters, marketing and statements: never about a job unless they carry its ref (printer
 # statements, a farming newsletter and property alerts had become jobs' latest updates; Luke, 28 Dec 2026). Councils and the Planning Portal also
 # send from no-reply addresses, and those do matter, so a no-reply sender alone is not enough.
-BULK_FROM = re.compile(r"^(newsletters?|news|marketing|offers|promotions?|mailer)[\w.+-]*@|"
+BULK_FROM = re.compile(r"^(newsletters?|news|marketing|offers|promotions?|mailer(?!-daemon))([\d.+_-][\w.+-]*)?@|"
                        r"@([\w-]+\.)*(hp|hpsmart|instantink|hpinstantink|searchland|farmcarbontoolkit|mailchimp|mcsv|monday)\.[a-z.]+$", re.I)
 BULK_BODY = re.compile(r"\bunsubscribe\b|view (this|the) (email|message|newsletter) (in|online)|manage (your )?(email )?preferences", re.I)
 OFFICIAL = re.compile(r"\.gov\.uk$|planningportal", re.I)
@@ -354,7 +354,9 @@ def link_message(msg, ctx):
     if msg.get("match_by") == "AI" and msg.get("match_conf") in ("high", "medium"):
         mj = msg.get("match_job") or ""
         if mj in jobs: return mj, jobs[mj]["client"], "6 AI", msg["match_conf"]
-    if bulk_mail(msg, ctx["addr_client"].keys() | ctx["contact_job"].keys()): return "", "", "0 newsletter or alert", "none"
+    if bulk_mail(msg, ctx["addr_client"].keys() | ctx["contact_job"].keys()):
+        # an "unsubscribe" footer alone does not take a message out of a job's own thread (link_all); a bulk address does
+        return "", "", "0 newsletter or alert" if BULK_FROM.search(str(msg.get("frm") or "")) else "0 newsletter footer", "none"
     # 3 addresses (client emails, per-job contacts)
     addrs = [msg.get("frm", "")] + list(msg.get("to") or []) + list(msg.get("cc") or [])
     cl = None
@@ -421,7 +423,7 @@ def link_all(messages, ctx):
         if cid and j and rank[conf] >= 2 and (cid not in best or rank[conf] > rank[best[cid][3]]): best[cid] = links[mid]
     for mid, m in messages.items():
         cid = m.get("conversation_id"); j, c, r, conf = links[mid]
-        if cid in best and rank[conf] < 2 and not r.startswith("0 "):
+        if cid in best and rank[conf] < 2 and (r == "0 newsletter footer" or not r.startswith("0 ")):
             bj, bc, br, bconf = best[cid]
             sib = {k for k, d in ctx["jobs"].items() if d["client"] == bc}
             if named_jobs((m.get("subject") or "") + "\n" + (m.get("body") or ""), sib, ctx) - {bj}: continue   # it names another job itself

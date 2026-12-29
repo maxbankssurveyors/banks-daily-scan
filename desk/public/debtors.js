@@ -98,12 +98,13 @@ export function renderDebtors(root, jobs, open, today) {
   table.append(thead, tbody); wrap.append(table);
   root.append(head, bar, key, count, wrap);
 
-  if (unconfirmed.length) {
+  const toBill = (jobs || []).filter((r) => completed(r)?.invoiced === "no" && !archived(r) && !owes(r));
+  for (const [title, hint, list] of [["Completed, still to invoice", "Marked Completed with no invoice raised yet. Each leaves this list once Xero shows its invoice paid.", toBill], ["Payment not confirmed", "Xero can't show whether these were paid: most were billed on a fee account from before Xero. If one has been paid, open it, press Completed and say so.", unconfirmed]]) {
+    if (!list.length) continue;
     const sec = el("section", "debt-unconfirmed");
-    sec.append(el("h2", null, "Payment not confirmed"),
-      el("p", "jobs-count", "Xero can't show whether these were paid: most were billed on a fee account from before Xero. If one has been paid, open it, press Completed and say so."));
+    sec.append(el("h2", null, title), el("p", "jobs-count", hint));
     const ul = el("ul", "debt-list");
-    for (const r of unconfirmed) {
+    for (const r of list) {
       const li = el("li"), b = el("button", "link-btn", `${r["Job ref"]} · ${r.Client || ""}`); b.type = "button";
       b.onclick = () => open(r["Job ref"]);
       li.append(b, el("span", "dim", ` ${r["Job in short"] || ""}`)); ul.append(li);

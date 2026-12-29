@@ -8,7 +8,7 @@ import { icon } from "./icons.js";
 import { renderPack, packProgress, drafting, progressMeter } from "./pack.js";
 import { renderJobs, renderJob } from "./jobs.js";
 import { renderDebtors, debtLines } from "./debtors.js";
-import { withState, dayFor, archived, completed } from "./day.js";
+import { withState, dayFor, archived, completed, whose, parked, lookAgain } from "./day.js";
 import { renderDay, daySummary, renderArchive, manageBox, addTask } from "./work.js";
 import { changeJob, newTodo, changeTodo } from "./job-state.js";
 import { asking } from "./ask.js";
@@ -54,7 +54,7 @@ function demoStore() {
     },
     async jobs() { return { jobs: state.board.jobs || [], states: demoKept("states") }; },
     async change(ref, body) {
-      const all = demoKept("states"); all[ref] = changeJob(all[ref] || {}, body, demoCtx());
+      const all = demoKept("states"); all[ref] = changeJob(all[ref] || {}, body, { ...demoCtx(), row: (state.board.jobs || []).find((x) => x["Job ref"] === ref) });
       demoKept("states", all); return all[ref];
     },
     async todos() { const all = demoKept("todos", null, []).filter((t) => !t.done); return { todos: all.filter((t) => !t.private), mine_private: all.filter((t) => t.private && t.by === state.me) }; },
@@ -660,6 +660,8 @@ function onBoard(ref) {   // the job's best card on today's board, or null
 }
 async function makePriority(ref) {
   const { task_id } = await store.priority(ref);
+  const r = (await loadJobs()).find((j) => j["Job ref"] === ref), c = workCtx();        // and at the top of My day, the same as Do today
+  if (r && (whose(r, c.team) || (await c.change(ref, { action: "owner", name: c.me })))) await c.change(ref, { action: "today" });
   state.board = await store.load();
   els.clear(); $("#cards").replaceChildren(); $("#cards-done").replaceChildren();
   history.pushState(null, "", "#today"); route();
@@ -670,14 +672,14 @@ async function makePriority(ref) {
 const demoNotes = {};
 let jobsCache = null, jobsAt = 0;
 async function loadJobs() {
-  if (!jobsCache || Date.now() - jobsAt > 6e5) { const r = await store.jobs(); state.rawJobs = new Map(r.jobs.map((j) => [j["Job ref"], j])); jobsCache = r.jobs.map((j) => withState(j, r.states[j["Job ref"]])); jobsAt = Date.now(); countViews(); }
+  if (!jobsCache || Date.now() - jobsAt > 6e5) { const r = await store.jobs(); state.rawJobs = new Map(r.jobs.map((j) => [j["Job ref"], j])); jobsCache = r.jobs.map((j) => withState(j, r.states[j["Job ref"]], day0())); jobsAt = Date.now(); countViews(); }
   return jobsCache;
 }
 
 // ---------------- My day, the Archive, and changes to jobs and tasks (work.js) ----------------
 const todos = { shared: [], secret: null };
 async function loadTodos() { const r = await store.todos(); todos.shared = r.todos || []; todos.secret = r.mine_private; }
-const FROM_DAY = "Done from My day";
+const FROM_DAY = "Done from My day", CLOSED = "Job completed";      // shared/board_list.py _PAGE_DONE
 const people = () => state.board.people || state.board.team.map((p) => p.name);
 function workCtx() {
   const redraw = () => { shownReports = null; render(); };
@@ -688,12 +690,15 @@ function workCtx() {
     head: () => { $("#hello-sum").textContent = daySummary(workCtx()); }, brief: (id) => !!id && !!task(id),
     change: (ref, body, quiet) => tried(async () => {
       const st = await store.change(ref, body);
-      jobsCache = (jobsCache || []).map((j) => (j["Job ref"] === ref ? withState(state.rawJobs.get(ref) || j, st) : j));
+      jobsCache = (jobsCache || []).map((j) => (j["Job ref"] === ref ? withState(state.rawJobs.get(ref) || j, st, day0()) : j));
       // the same step on today's board is ticked off too, so it is not done twice
       const t = body.action === "step_done" && task(body.task);
       if (t && !t.done) await act(t, "done", { what: FROM_DAY });
       const back = body.action === "step_undo" && state.board.tasks.find((x) => x.job_ref === ref && x.done?.what === FROM_DAY);
       if (back) await act(back, "undone");
+      // a completed job's cards leave today's board for everyone (its bill stays if there is one to raise); reopened, they come back
+      if (body.action === "complete") for (const x of state.board.tasks.filter((x) => x.job_ref === ref && !x.done && !(x.kind === "bill" && body.invoiced === "no"))) await act(x, "done", { what: CLOSED });
+      if (body.action === "reopen") for (const x of state.board.tasks.filter((x) => x.job_ref === ref && x.done?.what === CLOSED)) await act(x, "undone");
       ctxJobs.delete(ref); redraw();
       if (body.action !== "today") toast({ stage: "Stage saved", deadline: "Deadline saved", owner: body.name ? `Given to ${body.name}` : "Owner removed", hours: "Time saved", step_done: "Done. Moved to Waiting",
         complete: "Completed", reopen: "Reopened", help: "Flagged for help" }[body.action] || "Saved",
@@ -706,6 +711,20 @@ function workCtx() {
     }, quiet),
     add: async (body) => { const t = await store.addTodo(body); await loadTodos(); redraw(); toast(t.private ? "Added to your private list" : t.who === state.me ? "Task added" : `Task given to ${t.who}`); },
   };
+}
+// a card ticked (or unticked) on Today's board is the same step as on My day: the job moves to Waiting, or comes back
+async function syncStep(t, done) {
+  try {
+    const r = (await loadJobs()).find((j) => j["Job ref"] === t.job_ref), last = r?._st?.step_done;
+    if (!r || completed(r)) return;
+    let body = null;
+    if (done && r.Plan?.task === t.id && !parked(r, day0())) body = { action: "step_done", step: r.Plan.step || "", task: t.id, chase: lookAgain(r, day0()) };
+    if (!done && last && last.task === t.id) body = { action: "step_undo" };
+    if (!body) return;
+    const st = await store.change(t.job_ref, body);
+    jobsCache = jobsCache.map((j) => (j["Job ref"] === t.job_ref ? withState(state.rawJobs.get(t.job_ref) || j, st, day0()) : j));
+    shownReports = null; render();
+  } catch (err) { toast(`The card was saved, but My day was not. ${err.message}`); }
 }
 async function drawWork() {
   const view = state.view, root = $(view === "day" ? "#day-view" : "#archive-view");
@@ -737,17 +756,20 @@ async function drawDebtors() {
 }
 async function drawJobs() {
   const root = $("#jobs-view"), want = `${state.job}`;
-  if (!jobsCache || state.job) root.replaceChildren(Object.assign(document.createElement("p"), { className: "jobs-count", textContent: "Loading…" }));
+  const same = state.job && root.dataset.job === want;       // the same job drawn again after a change: keep the place and a half-typed note
+  if (!jobsCache || (state.job && !same)) root.replaceChildren(Object.assign(document.createElement("p"), { className: "jobs-count", textContent: "Loading…" }));
   let jobs, r;
   try {
     jobs = await loadJobs();
     r = state.job ? await store.job(state.job) : null;
-    if (r) { r = withState(r, r._state); await (todosLoaded ||= loadTodos()).catch(() => { todosLoaded = null; }); }
+    if (r) { r = withState(r, r._state, day0()); await (todosLoaded ||= loadTodos()).catch(() => { todosLoaded = null; }); }
   } catch (err) {
     root.replaceChildren(Object.assign(document.createElement("p"), { className: "jobs-count", textContent: err.message }));
     return;
   }
   if (`${state.job}` !== want || state.view !== "jobs") return;     // moved on while it loaded
+  const typed = same && $("#jc-note-new")?.value, y = scrollY;
+  root.dataset.job = r ? want : "";
   if (!r) {
     renderJobs(root, jobs, (ref) => (location.hash = `job=${encodeURIComponent(ref)}`), undefined, { onBoard, priority: makePriority });
     if (state.job) root.prepend(Object.assign(document.createElement("p"), { className: "jobs-count", textContent: `There is no job ${state.job}.` }));
@@ -761,6 +783,8 @@ async function drawJobs() {
     onBoard: onBoard(r["Job ref"]), priority: completed(r) ? null : makePriority,
     agreements, manage: manageBox(r, workCtx()),
   });
+  if (typed) $("#jc-note-new").value = typed;
+  if (same) scrollTo(0, y);
 }
 
 function closeSheet(fromHistory = false) {
@@ -898,11 +922,11 @@ sheet.addEventListener("click", (e) => {
 });
 $("#s-claim").onclick = () => { const t = cur(); act(t, t.claimed_by === state.me ? "unclaim" : "claim"); };
 const showDoneForm = (on) => { $("#s-done-form").hidden = !on; $("#s-buttons").hidden = on; };
-$("#s-done").onclick = () => { const t = cur(); if (t.done) return act(t, "undone"); showDoneForm(true); $("#s-done-what").focus(); };
+$("#s-done").onclick = () => { const t = cur(); if (t.done) return act(t, "undone").then((ok) => ok && syncStep(t, false)); showDoneForm(true); $("#s-done-what").focus(); };
 $("#s-done-cancel").onclick = () => { showDoneForm(false); $("#s-done").focus(); };
 $("#s-done-form").onsubmit = (e) => {
   e.preventDefault(); const what = $("#s-done-what").value.trim(); if (!what) return;
-  $("#s-done-what").value = ""; showDoneForm(false); act(cur(), "done", { what });
+  $("#s-done-what").value = ""; showDoneForm(false); const t = cur(); act(t, "done", { what }).then((ok) => ok && syncStep(t, true));
 };
 $("#s-snooze").onclick = () => { const m = $("#s-snooze-menu"); m.hidden = !m.hidden; $("#s-snooze").setAttribute("aria-expanded", !m.hidden); if (!m.hidden) m.querySelector("button").focus(); };
 for (const b of $("#s-snooze-menu").querySelectorAll("button")) b.onclick = () => {
@@ -937,7 +961,7 @@ async function act(t, action, extra = {}) {
   render();
   let saved;
   try { saved = await store.act(t, action, { ...extra, by: state.me }); }
-  catch (err) { Object.assign(t, prev); render(); return toast(err.message); }
+  catch (err) { Object.assign(t, prev); render(); toast(err.message); return false; }
   for (const k of changed) if (saved && k in saved) t[k] = saved[k];   // live: what the Worker saved, its times too
   // Undo puts back only what this action changed, and only if nobody has changed those fields since.
   const back = Object.fromEntries(changed.map((k) => [k, prev[k] ?? null]));
@@ -945,9 +969,10 @@ async function act(t, action, extra = {}) {
   const label = action === "snooze" ? `Snoozed until ${shortDay(extra.until)}` : WORDS[action];
   toast(`${label}: ${t.title}`, action === "note" || !changed.length ? null : async () => {
     Object.assign(t, back); render();
-    try { await store.act(t, "restore", { ...back, expect }); }
+    try { await store.act(t, "restore", { ...back, expect }); if (action === "done") await syncStep(t, false); }
     catch (err) { Object.assign(t, expect); render(); toast(err.message); }
   });
+  return true;
 }
 
 let toastTimer;

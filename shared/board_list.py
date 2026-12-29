@@ -238,13 +238,23 @@ def _has_state(f):
     return bool(st["done"] or st["snoozed_until"] or st["claimed_by"] or st["pinned"])
 
 
+# ticks the page makes itself: the run gives these tasks again only when they are due back, or the job was reopened
+_PAGE_DONE = ("Done from My day", "Job completed")
+
+
+def _same_step(a, b):
+    """The same step's title, whether or not it was cut ("…") or still began "surveyor: "."""
+    a, b = (re.sub(r"^(surveyor|admin):\s+", "", str(x or "").strip().lower()).rstrip("…").strip() for x in (a, b))
+    return bool(a and b) and (a.startswith(b) or b.startswith(a))
+
+
 def carry_over(tasks, existing, today):
     """Split today's open tasks by what people did on the board.
     -> (candidates, pinned, claimed, changes): candidates, pinned and claimed (claimed, not pinned) are the tasks
        that may go on today's board; changes = {TaskId: fields} to write back (done more than 7 days ago but still
        open, or a done mark that cannot be read).
     A task with no row of its own takes the state of one old-format row for the same job and kind, once (the first
-    such task). That state is moved: written to the new id, and the old row cleared with a note, so it carries nothing
+    such task), or of the job's next step when only its kind changed. That state is moved: written to the new id, and the old row cleared with a note, so it carries nothing
     on the next run."""
     cands, pinned, claimed, changes = [], [], [], {}
     now_ids = {t["id"] for t in tasks}
@@ -256,6 +266,10 @@ def carry_over(tasks, existing, today):
         tid, src = t["id"], t["id"]
         if tid not in existing and old.get(f"{t['job']}|{t['kind']}"):
             src = old[f"{t['job']}|{t['kind']}"].pop(0)
+        elif tid not in existing and tid.endswith("|next-step"):
+            src = next((k for k, f in existing.items() if k.startswith(f"{t['job']}|") and k.endswith("|next-step")
+                        and k not in now_ids and k not in changes and _has_state(f) and _same_step(f.get("Title"), t["task"])), tid)
+        if src != tid:
             f = existing[src]
             changes[tid] = {k: f[k] for k in ("Done", "SnoozedUntil", "ClaimedBy", "Pinned", "Notes") if f.get(k) not in (None, "")}
             moved = {"by": "Board", "at": now_iso(), "text": f"State moved to {tid}"}
@@ -263,7 +277,9 @@ def carry_over(tasks, existing, today):
                             "Notes": json.dumps(state_of(f)["notes"] + [moved], ensure_ascii=False)}
         st = state_of(existing.get(src, {}))
         done = st["done"]
-        if done:
+        if done and (t.get("due_back") or (isinstance(done, dict) and done.get("what") in _PAGE_DONE)):
+            changes.setdefault(tid, {})["Done"] = ""
+        elif done:
             when = _day(done.get("at")) if isinstance(done, dict) else None
             if when and (today - when).days < DONE_DAYS: continue          # done recently: off the board
             if isinstance(done, dict):
@@ -351,6 +367,12 @@ def on_board(existing):
     day = (existing or {}).get(META, {}).get("BoardDate")
     if not day: return None
     return {tid for tid, f in existing.items() if tid != META and f.get("BoardDate") == day}
+
+
+def planned_on(existing):
+    """-> {task id: whose day it was put in} for the board the List shows now."""
+    out = {tid: (_json((existing or {})[tid].get("Task"), {}) or {}).get("planned_for") for tid in on_board(existing) or ()}
+    return {tid: who for tid, who in out.items() if who}
 
 
 def dedupe(tasks):
