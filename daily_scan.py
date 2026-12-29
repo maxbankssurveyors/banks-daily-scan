@@ -528,9 +528,14 @@ def run():
     clients_ml = {}
     for row in csv.DictReader(open(HERE / "clients.csv", encoding="utf-8")):
         clients_ml[row["ref"]] = dict(emails={e.lower() for e in (row.get("emails") or "").split(";") if e}, postcode="", row=row)
+    skip = json.loads((HERE / "config" / "not_site_postcodes.json").read_text(encoding="utf-8"))
+    never = {p.upper().strip() for p in skip.get("postcodes", []) + skip.get("never_file_by", [])}
+    never |= ML.shared_postcodes((ad.get("client_ref"), ad.get("postcode")) for ad in addresses.values())
+    CONF["not_postcodes"] = never
     for ad in addresses.values():
         c = ad.get("client_ref") or ""
-        if c in clients_ml and ad.get("postcode") and not clients_ml[c]["postcode"]: clients_ml[c]["postcode"] = ad["postcode"]
+        pc = (ad.get("postcode") or "").upper().strip()
+        if c in clients_ml and pc and pc not in never and not clients_ml[c]["postcode"]: clients_ml[c]["postcode"] = pc
     prev_rows = load_csv(OUT / "jobs_progress.csv", lambda r: r["job_ref"])
     prev_contacts = list(csv.DictReader(open(OUT / "job_contacts.csv", encoding="utf-8"))) if (OUT / "job_contacts.csv").exists() else []
     # a client's phone number works like its email address ("tel:07700900461"): from the register's Clients tab and
@@ -566,7 +571,7 @@ def run():
         log(f"  could not use Clients-tab addresses, carrying on: {str(e)[:100]}")
     log(f"  calls: {len(book)} client phone numbers known ({len(answer_nums)} from staff answers, {len(learned_numbers)} learned from calls)")
     cj = collections.defaultdict(set)
-    for c in prev_contacts:
+    for c in ML.trusted_contacts(prev_contacts):
         if c["email"].startswith(CA.TEL) and c.get("role") != "client": continue   # a switchboard serves many jobs
         if not c["email"].endswith("@" + OWN): cj[c["email"]].add(c["job_ref"])
     CONF["contact_job"] = {e: next(iter(js)) for e, js in cj.items() if len(js) == 1}

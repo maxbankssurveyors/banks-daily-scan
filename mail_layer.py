@@ -422,6 +422,30 @@ def phones(body):
         if d not in out and d not in OWN_NUMBERS: out.append(d)
     return out[:2]
 
+# ---------------------------------------------------------------- what may file an email by itself
+# A job ref, an outside ref, a staff answer or the client's own address. Anything else (postcode, folder words, a
+# contact) is a guess: it can file one email, but never makes a stranger into a contact (which would file all their
+# later ones). Writing to a shop does not make it less of a shop, so that is no proof either.
+FIRM_RULES = ("0", "1", "2", "3 client address")
+
+def firm_link(rule):
+    return str(rule or "").removeprefix("thread (").startswith(FIRM_RULES)
+
+def known_kind(role):
+    """A client, council, solicitor, RPA... as opposed to anyone at all."""
+    return role not in ("", None, "other", "client?")
+
+def shared_postcodes(pairs):
+    """[(client ref, postcode)] -> the postcodes two or more clients have: they point at no one client."""
+    who = collections.defaultdict(set)
+    for c, pc in pairs:
+        if pc: who[pc.upper().strip()].add(c)
+    return {pc for pc, cs in who.items() if len(cs) > 1}
+
+def trusted_contacts(contacts):
+    """Saved contacts that may file new mail: those of a known kind. The rest are learned again from firm links."""
+    return [c for c in contacts if known_kind(c.get("role"))]
+
 # ---------------------------------------------------------------- main
 CHASE_MAX_AGE_DAYS = 60
 PLACEHOLDER_RX = re.compile(r"\[CONFIRM|\[gap|\[NEEDS LUKE|\[Luke to|delete before sending|\bXX\b|£\[", re.I)
@@ -450,7 +474,8 @@ def process(messages, jobs, clients, config, today, prev_queue=None, run_changes
         # nor an organisation's name used as a folder name ("C18-1 - Lancashire County Council"): every letter or call
         # from that council would land on that one job
         if len(js) == 1 and len(w) >= 6 and len(w.split()) >= 2 and not ORG_WORDS.search(w): word_job[w] = next(iter(js))
-    postcode_client = {d["postcode"].upper(): c for c, d in clients.items() if d.get("postcode")}
+    never = {p.upper().strip() for p in config.get("not_postcodes", ())}
+    postcode_client = {d["postcode"].upper(): c for c, d in clients.items() if d.get("postcode") and d["postcode"].upper().strip() not in never}
     ctx = dict(jobs=jobs, clients=clients, aliases=config["aliases"], ref_index=ref_index, contact_job=config.get("contact_job", {}),
                addr_client=addr_client, word_job=word_job, postcode_client=postcode_client, classify=config.get("classify"), today=today,
                overrides=config.get("link_overrides", {}), override_rejects=[])
@@ -514,6 +539,7 @@ def process(messages, jobs, clients, config, today, prev_queue=None, run_changes
                 a = (a or "").lower()
                 if not a or a.endswith("@" + own): continue
                 k = (j, a); r_ = role_of(a, roles, client_emails, own)
+                if not (firm_link(rule) or known_kind(r_)): continue
                 cur = contacts.get(k) or dict(job_ref=j, name=nm or "", email=a, phone="", organisation=a.split("@")[-1], role=r_, first_seen=recv, last_seen=recv, source=m.get("mailbox"))
                 cur["first_seen"] = min(cur["first_seen"], recv); cur["last_seen"] = max(cur["last_seen"], recv)
                 if not out and not cur["phone"]: cur["phone"] = ";".join(phones(m.get("body")))
