@@ -26,6 +26,9 @@
 #                  to read report-pack photos from GET /internal/photos/{pack id}/{ref}. The same value is the GitHub
 #                  repo secret PHOTO_KEY. Made the same way as SESSION_KEY. Without it, /internal/photos is 404 and the
 #                  research reads only the job folder's photos.
+#   LEAD_KEY       at least 32 random characters: the website Worker sends it as X-Internal-Key to put each form on
+#                  the Leads page (POST /internal/leads, over a service binding). Set the same value as the website
+#                  Worker's secret LEAD_KEY. Made the same way as SESSION_KEY. Without it, /internal/leads is 404.
 #
 # In Entra (App registrations > the app > Authentication), add the Web redirect URI
 #   https://board.banks-surveyors.co.uk/auth/callback
