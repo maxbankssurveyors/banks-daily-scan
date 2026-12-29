@@ -11,7 +11,8 @@ export function tier(t, today) {
 }
 function key(t, today) {
   const n = tier(t, today);
-  return [t.picked ? 0 : 1, n, n <= 2 ? daysTo(t.date, today) : n === 3 ? -(t.waited || 0) : -(t.value || 0), t.hours];
+  const days = n <= 2 ? daysTo(t.date, today) : 0, passed = n === 1 && days < 0;     // passed fixed dates: after those to come
+  return [t.picked ? 0 : 1, n, passed ? 1 : 0, n <= 2 ? (passed ? -days : days) : n === 3 ? -(t.waited || 0) : -(t.value || 0), t.hours];
 }
 export function ranked(items, today) {
   return items.map((t) => [key(t, today), t]).sort(([a, x], [b, y]) => {

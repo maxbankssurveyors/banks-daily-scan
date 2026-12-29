@@ -349,8 +349,10 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG, states=None):
         unbilled = max(fee - billed.get(jr, 0.0), 0.0)
         base = {"job": jr, "client_ref": jr.split("-")[0], "client": j.get("Client (folder)") or "",
                 "service": service, "estimated": not typed, "fee": fee,
-                "owner": st.get("owner") or str(j.get("Owner") or "").strip().split(" ")[0],
-                "date": found["date"] if found else None, "date_kind": found["kind"] if found else None}
+                "owner": st.get("owner") or str(j.get("Owner") or "").strip().split(" ")[0]}
+        # the job's date is carried by one task only, the step it is about, so a fixed deadline never lifts the
+        # job's other tasks (the bill, a reply, "set the service") to the top with it
+        dated = {"date": found["date"], "date_kind": found["kind"]} if found else {}
         waited = num(j.get("Days since activity")) or 0.0
         who, party = court(j.get("Waiting on / whose court"))
         card = cards.get(jr)
@@ -411,6 +413,7 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG, states=None):
         due_kw = {}
         if dl and not dl[3]: due_kw = dict(due=dl[0], loss=dl[1], due_label=dl[2])
         elif cdue: due_kw = dict(due=cdue, loss=pol.get("loss_card_target", pol["loss_internal"]), due_label="our target date")
+        carrier = None                  # the task that takes the job's date
         if src == "next" and nk == "chase" and who == "them": nk = None   # the court chase above is the same task
         if nk == "chase" and chaser_covers(j, party, mode): nk = None    # the Chaser is emailing them
         if nk == "bill":
@@ -434,16 +437,17 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG, states=None):
             if nk == "chase": kw.setdefault("waited", waited); kw.setdefault("cadence", cadence_for(party or "client", cad))
             else: kw.setdefault("waited", waited if who == "us" else 0)
             kw.setdefault("party", party or "")
-            add(nk, short(nxt), src, "next-step", **kw, **due_kw, **extra)
+            carrier = add(nk, short(nxt), src, "next-step", **kw, **due_kw, **dated, **extra)
         elif nk in ("build", "admin", "review", "chase", "check"):
             kw = {"waited": waited, "cadence": cadence_for("client", cad)} if nk == "chase" else {}
-            add(nk, short(nxt), src, "next-step", **kw, **due_kw, **extra)
-        elif dl and not dl[3]:
-            add("admin", f"Check the job is on track for {dl[2]} ({_d(dl[0])})", "deadline", "deadline-date",
-                due=dl[0], loss=dl[1], due_label=dl[2])
+            carrier = add(nk, short(nxt), src, "next-step", **kw, **due_kw, **dated, **extra)
         if dl and dl[3]:
-            add("check", f"Confirm or update {dl[2]}: {_d(dl[0])} has passed", "deadline", "deadline-date", value=fee,
-                reason=f"The date passed {(today - dl[0]).days} days ago")
+            check = add("check", f"Confirm or update {dl[2]}: {_d(dl[0])} has passed", "deadline", "deadline-date", value=fee,
+                        reason=f"The date passed {(today - dl[0]).days} days ago", **({} if carrier else dated))
+            carrier = carrier or check
+        elif dl and not carrier:        # no step, or only a bill: the date still needs a task of its own
+            add("admin", f"Check the job is on track for {dl[2]} ({_d(dl[0])})", "deadline", "deadline-date",
+                due=dl[0], loss=dl[1], due_label=dl[2], **dated)
 
         # 3. no service: the fee estimate and the Rules chain need one
         if not service:

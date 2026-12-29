@@ -21,6 +21,11 @@ SHARE = 0.85        # of the day is planned; the rest is for calls and new work
 _KEY = re.compile(r"^\s*(\d{4}-\d{2}-\d{2}|\d{1,2} [A-Za-z]+ \d{4})\s+[–-]\s+(.+?)\s*(\(this date has passed\))?\s*$", re.S)
 _ACT = re.compile(r"\b(to (serve|appeal|submit|tell|accept|claim|object|respond|reply|file|lodge|send|give|return|comment)|"
                   r"serve (the |a )?notice|accept[- ]by|appeal against|appeal (window|deadline|must|by)|our (appeal|claim|response))\b", re.I)
+# grant dates as the job cards word them: the offer's accept-by date, the claim date and the works completion date
+_GRANT = re.compile(r"\b(accept[- ]by|accept(ing|ed)?\b[^.;]{0,60}\b(offer|evidence)|offer had to be accepted|claim evidence|"
+                    r"evidence for the [\w ]{0,20}claim|(send|sending|withdraw)\b[^.;]{0,20}\bclaim|claim deadline|"
+                    r"(works?|roof) (has to|must|to) be (finished|completed)|completion date)\b", re.I)
+_MET = re.compile(r"\b(we (have )?(already )?accepted|we (have )?sent our acceptance|so it is met)\b", re.I)
 _THEIRS = re.compile(r"\b(council|lpa|authority|rpa|rpw|inspector(ate)?)\b.*\b(target|deci(de|ding|sion)|determin\w+|has until|have until)\b|"
                      r"\b(target|determination|decision)( date| due)\b", re.I | re.S)
 _FIXED = re.compile(r"\b(notice|tenancy|tribunal|court|statutory|legal|appeal|council|planning|lpa|objections?|representations?|"
@@ -44,10 +49,11 @@ def key_date(note):
 
 
 def date_kind(what):
-    """'fixed' (we lose the right if we miss it), 'theirs' (someone else's target, nothing for us to miss),
-    'promise' (promised to a client) or 'ours' (our own aim)."""
+    """'fixed' (we lose the right if we miss it), 'met' (already done), 'theirs' (someone else's target, nothing for us
+    to miss), 'promise' (promised to a client) or 'ours' (our own aim)."""
     s = str(what or "")
-    if _ACT.search(s) and _FIXED.search(s): return "fixed"
+    if _MET.search(s): return "met"
+    if _GRANT.search(s) or (_ACT.search(s) and _FIXED.search(s)): return "fixed"
     if _THEIRS.search(s): return "theirs"
     if _FIXED.search(s) and _ENDS.search(s): return "fixed"
     return "promise" if _PROMISED.search(s) else "ours"
@@ -62,6 +68,9 @@ def job_date(deadline, note, today, staff=None):
         return {"date": d, "kind": "fixed" if staff.get("fixed") else "promise", "what": "set on the board"} if d else None
     kd, what = key_date(note)
     kind = date_kind(what) if kd else None
+    if kind == "met":                                   # done already: no date to meet, whatever the Deadline column says
+        if deadline == kd: return None
+        kd = None
     if deadline and kd == deadline: return {"date": kd, "kind": "promise" if kind == "ours" else kind, "what": what}
     if kd and (not deadline or (kind == "fixed" and kd >= today and (kd < deadline or deadline < today))):
         return {"date": kd, "kind": kind, "what": what}
@@ -80,7 +89,10 @@ def tier(t, today):
 
 def order_key(t, today):
     n, h = tier(t, today), float(t["hours"])
-    if n <= 2: return (n, (t["date"] - today).days, h, str(t["id"]))
+    if n <= 2:                                      # soonest first; a fixed date already passed comes after those to come,
+        days = (t["date"] - today).days             # the latest one first (it is the likeliest to be saved)
+        passed = n == 1 and days < 0
+        return (n, passed, abs(days) if passed else days, h, str(t["id"]))
     if n == 3: return (n, -float(t.get("waited") or 0), h, str(t["id"]))
     return (n, -float(t.get("value") or 0), h, str(t["id"]))
 

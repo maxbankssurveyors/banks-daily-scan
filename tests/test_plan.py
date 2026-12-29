@@ -75,6 +75,36 @@ row = {r["Job ref"]: r for r in rows}
 check("All jobs: the Deadline box is filled from the key date, with its kind", row["C900-1"]["Deadline"] == "2026-12-31" and row["C900-1"]["Deadline kind"] == "fixed" and row["C906-1"]["Deadline kind"] == "theirs")
 check("All jobs: the plan, who has it, and what Xero shows paid", row["C900-1"]["Plan"]["for"] == "Luke" and row["C900-1"]["Plan"]["hours"] == 1.5 and row["C902-1"]["Xero paid"] and "Xero paid" not in row["C900-1"])
 
+# only the step the date belongs to carries it (29 Dec 2026: "Set the service" and "Raise the fee account" were jumping the queue)
+wd = openpyxl.Workbook(); wd.remove(wd.active)
+ws = wd.create_sheet("Jobs"); ws.append(JC)
+for r in [
+    ["C910-1", "Notice Farm", None, 100, "Active", "us (reply owed to client)", 3, None, None, None, "1. surveyor: Serve the notice", "high", "2026-12-28", None],
+    ["C911-1", "Grant Farm", "Valuation", 100, "Active", "us (reply owed to client)", 3, None, None, None, "1. admin: Raise the fee account", "high", "2026-12-28", None]]: ws.append(r)
+ws = wd.create_sheet("Job cards"); ws.append(["Job ref", "Deadline note", "Deadline"])
+for r in [["C910-1", "31 Dec 2026 – Last day to serve notice on the tenancy", None], ["C911-1", "31 Dec 2026 – Last day to accept the grant offer", None]]: ws.append(r)
+for n in ("Invoices", "Timeline", "Facts", "Rules", "Clients"): wd.create_sheet(n)
+dated = {}
+for t in T.build_tasks(wd, T0, [])[0]: dated.setdefault(t["job"], {})[t["task"]] = t.get("date_kind")
+fixed = lambda j: [k for k, v in dated[j].items() if v == "fixed"]
+check("the date goes on the job's next step only, not the reply or 'set the service'", fixed("C910-1") == ["Serve the notice"] and len(dated["C910-1"]) == 3)
+check("a billing step never takes the date: a check on the deadline is added for it", len(fixed("C911-1")) == 1 and fixed("C911-1")[0].startswith("Check the job is on track") and len(dated["C911-1"]) == 3)
+
+# grant dates, in the words the job cards use (29 Dec 2026)
+for w in ["The date Pat gave for accepting a Rural Payments Agency offer", "The date by which the grant offer had to be accepted",
+          "The date we had noted for accepting the grant offer", "The grant agency needs the claim evidence by this date",
+          "Latest date for the agency to receive claim evidence; which claim it covers is not known", "The last date an email gives for sending claim evidence",
+          "Latest date the grant body will accept the client's evidence", "The date the capital works must be finished, as the extension was refused",
+          "The date by which all grant works must be finished, as set out in the award letter", "Completion date on the yard and roof items we asked the agency to extend",
+          "The Rural Payments Agency will withdraw the claim if the evidence has not arrived.",
+          "The fencing work has to be finished", "The current date by which the silage clamp roof must be finished"]:
+    check(f"grant date is fixed: '{w[:50]}'", PL.date_kind(w) == "fixed")
+for w in ["The agency's deadline to accept the offer; we accepted on 17 Dec 2026", "The agency's last day to accept the offer; we sent our acceptance on 14 Dec 2026",
+          "The Rural Payments Agency's accept-by date for the offer. We already accepted it on 17 Dec 2026.", "The agency's deadline to accept the offer; we accepted on 17 Dec 2026, so it is met"]:
+    check(f"already accepted is not a deadline: '{w[-45:]}'", PL.date_kind(w) == "met")
+check("a date already met is not shown as a deadline", jd(None, "9 Jan 2027 – Last day to accept the offer; we accepted on 17 Dec 2026") is None
+      and jd(D(2027, 1, 9), "9 Jan 2027 – Last day to accept the offer; we accepted on 17 Dec 2026") is None)
+
 # newsletters and our own summaries never attach to a job; councils' no-reply mail still does
 ctx = {"jobs": {"C1-1": {"client": "C1", "service": "", "status": "Active"}}, "clients": {"C1": {}}, "aliases": [], "ref_index": {}, "contact_job": {},
        "addr_client": {"pat@example.com": "C1"}, "word_job": {}, "postcode_client": {"PR4 1AA": "C1"}, "own": "example.org", "today": T0}

@@ -30,6 +30,10 @@
   {"name": "a fixed deadline goes on even with no time left", "hours": 0,
    "items": [{"id": "fixed", "date": "2026-12-30", "date_kind": "fixed", "hours": 1}, {"id": "a", "value": 9, "hours": 0.1}],
    "day": ["fixed"], "left": ["a"]},
+  {"name": "a fixed date just passed comes after the ones still to come", "hours": 7.5,
+   "items": [{"id": "passed-long", "date": "2026-12-16", "date_kind": "fixed", "hours": 0.25}, {"id": "passed", "date": "2026-12-27", "date_kind": "fixed", "hours": 0.25},
+             {"id": "tomorrow", "date": "2026-12-29", "date_kind": "fixed", "hours": 0.25}, {"id": "today", "date": "2026-12-28", "date_kind": "fixed", "hours": 0.25}],
+   "day": ["today", "tomorrow", "passed", "passed-long"], "left": []},
   {"name": "a promised date long passed is not trusted", "hours": 7.5,
    "items": [{"id": "old", "date": "2026-09-11", "date_kind": "promise", "value": 1, "hours": 0.25}, {"id": "reply", "replying": true, "waited": 1, "hours": 0.25}],
    "day": ["reply", "old"], "left": []}
