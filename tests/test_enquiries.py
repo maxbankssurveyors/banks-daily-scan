@@ -1,4 +1,4 @@
-"""test_enquiries.py - which emails and calls are leads (no data, no network, no AI):
+"""test_enquiries.py - which emails and calls are leads, and putting them on the Job board (no data, no network, no AI):
 python tests/test_enquiries.py
 """
 import sys, json, hashlib, datetime as dt
@@ -206,3 +206,309 @@ check(again["new"]["cache_key"] == c["new"]["cache_key"] and c["new"]["cache_key
 before = found(store_of(call("n", tel, "no summary yet")))[0]
 after = found(store_of(call("n", tel, "Caller wants a valuation.")))[0]
 check(before["lead_id"] == after["lead_id"] and before["cache_key"] != after["cache_key"], "new text is asked about again")
+
+# ---------------------------------------------------------------- the Job board: publish and replies
+import shutil, subprocess
+from shared import board_list as BL, agents as AG
+from register import board_timeline as BT
+
+class Resp:
+    def __init__(self, body, code=200): self._b, self.status_code, self.headers = body, code, {}
+    def json(self): return self._b
+    def raise_for_status(self):
+        if self.status_code >= 400: raise RuntimeError("07700 900461 secret")
+
+class FakeList:
+    """Just enough of Graph's list items API. before_read: {read number: what someone else does just before it}."""
+    def __init__(self): self.items, self.next, self.calls, self.written, self.before_read, self.reads, self.refuse = {}, 1, 0, [], {}, 0, ""
+    def add(self, **fields):
+        self.items[str(self.next)] = fields; self.next += 1
+    def get(self, url, headers=None, params=None, timeout=None):
+        self.calls += 1; self.reads += 1
+        if self.reads in self.before_read: self.before_read.pop(self.reads)()
+        return Resp({"value": [{"id": i, "fields": dict(f)} for i, f in self.items.items()]})
+    def post(self, url, headers=None, json=None, timeout=None):
+        self.calls += 1
+        if self.refuse and self.refuse in json["fields"]["TaskId"]: return Resp({}, 400)
+        self.written.append(json["fields"]); self.add(**json["fields"])
+        return Resp({"id": str(self.next - 1)})
+    def patch(self, url, headers=None, json=None, timeout=None):
+        self.calls += 1
+        i = url.split("/items/")[1].split("/")[0]
+        if self.refuse and self.refuse in self.items[i]["TaskId"]: return Resp({}, 400)
+        self.written.append(json); self.items[i].update(json)
+        return Resp(json)
+    def lead(self, lead_id):
+        return next((json.loads(f["Task"]) for f in self.items.values() if f["TaskId"] == "_lead|" + lead_id), None)
+    def leads(self): return {f["TaskId"][6:]: json.loads(f["Task"]) for f in self.items.values() if f["TaskId"].startswith("_lead|")}
+    def mark(self, lead_id, notes):
+        next(f for f in self.items.values() if f["TaskId"] == "_lead|" + lead_id)["Notes"] = json.dumps(notes)
+
+def board():
+    fake = FakeList(); return fake, BL.JobBoardList(lambda: "tok", "S", "L", fake)
+
+def hexid(n): return f"{n:024x}"
+def lead(n, way="email", day="2026-12-20", time="09:00:00", status="to_reply", **kw):
+    at = f"{day}T{time}Z"
+    base = dict(id=hexid(n), name="", email="", phone="", postcode="", wants="", service="", way=way, source="", at=at, needs_reply=True,
+                check=False, dry=False, auto=dict(status=status, at=at if status == "replied" else ""),
+                touches=[dict(id=hexid(n), way=way, at=at, wants="")])
+    return base | kw
+def put(fake, l, notes=None):
+    """A lead already on the board, as the Worker saves it."""
+    rec = {k: v for k, v in l.items() if k != "id"}
+    fake.add(TaskId="_lead|" + l["id"], BoardDate="_leads", Title=l["name"], Task=json.dumps(rec), Notes=json.dumps(notes) if notes else "")
+
+said = []
+def publish(lst, leads, store=None, mode="live"): return E.publish(lst, leads, store or {}, OWN, mode, log=said.append)
+def counts(new=0, merged=0, replied=0): return dict(new=new, merged=merged, replied=replied)
+
+# 12 a new lead, and publishing twice
+fake, lst = board()
+a = lead(1, name="A" * 130, email="ann@example.test")
+b = lead(2, way="phone", phone="07700900462", day="2026-12-21")
+check(publish(lst, [a, b]) == counts(new=2), "two new leads")
+item = next(f for f in fake.items.values() if f["TaskId"] == "_lead|" + a["id"])
+check(item["BoardDate"] == "_leads" and item["Title"] == "A" * 120 and json.loads(item["Task"]) == {k: v for k, v in a.items() if k != "id"},
+      "the item: board date, title, the record without its id")
+before = json.dumps(fake.items); n = len(fake.written)
+check(publish(lst, [a, b]) == counts() and json.dumps(fake.items) == before and len(fake.written) == n,
+      "publishing twice: same items and touches, nothing new or merged")
+
+# 13 merging
+fake, lst = board()
+web = lead(10, way="website", name="Ann Example", phone="+44 7700 900461")
+put(fake, web)
+ring = lead(11, way="phone", phone="07700900461", day="2026-12-22", postcode="PR31AB")
+check(publish(lst, [ring]) == counts(merged=1) and len(fake.leads()) == 1, "a call from 07700900461 joins the website lead with +44 7700 900461")
+got = fake.lead(web["id"])
+check([t["id"] for t in got["touches"]] == [web["id"], ring["id"]] and got["postcode"] == "PR31AB" and got["phone"] == "+44 7700 900461",
+      "the touch is added, blanks filled, nothing overwritten")
+check(publish(lst, [ring]) == counts() and len(fake.lead(web["id"])["touches"]) == 2, "a merged contact is seen before")
+
+fake, lst = board()
+put(fake, lead(12, name="Ann Example", postcode="PR3 1AB"))
+check(publish(lst, [lead(13, name="ann  example", postcode="pr31ab")]) == counts(merged=1), "same name and postcode merge")
+check(publish(lst, [lead(14, name="Ann Example")]) == counts(new=1) and len(fake.leads()) == 2, "the same name alone does not")
+
+fake, lst = board()
+two_ = [lead(15, email="pat@example.test", day="2026-12-22"), lead(16, email="pat@example.test")]
+check(publish(lst, two_) == counts(new=1, merged=1) and list(fake.leads()) == [hexid(16)], "in one run the older contact starts the lead")
+
+# 14 staff marks
+fake, lst = board()
+marked = {"not_lead": {"by": "Luke", "at": "2026-12-21T00:00:00Z"}}
+put(fake, lead(20, email="spam@example.test"), marked)
+publish(lst, [lead(20, email="spam@example.test")]); publish(lst, [lead(20, email="spam@example.test")])
+check(len(fake.items) == 1 and json.loads(fake.items["1"]["Notes"]) == marked and not fake.written, "not a lead stays hidden after another run")
+
+fake, lst = board()
+put(fake, lead(21, email="lost@example.test"), {"lost": {"by": "Luke", "at": "2026-12-21T00:00:00Z", "reason": "price"}})
+again_ = lead(22, email="lost@example.test", day="2026-12-28")
+check(publish(lst, [again_]) == counts(new=1) and len(fake.leads()) == 2 and len(fake.lead(hexid(21))["touches"]) == 1,
+      "a lost lead who emails again becomes a new lead")
+
+fake, lst = board()
+put(fake, lead(23, email="al@example.test", needs_reply=False, way="website"))
+check(publish(lst, [lead(24, email="al@example.test")]) == counts(new=1), "a property alert sign-up is not merged into")
+
+# 15 replies
+def ours(mid, to, day="2026-12-22", draft=False, frm="luke@" + OWN, time="09:00:00", cc=()):
+    at = f"{day}T{time}Z"
+    return dict(id=mid, sent=at, received=at, frm=frm, to=list(to), cc=list(cc), is_draft=draft, subject="Re", body="")
+theirs = lead(30, email="ann@example.test", phone="07700900461", day="2026-12-20")
+T = "2026-12-22T09:00:00Z"
+def replied(*ms, l=theirs): return E.replied_at(l, store_of(*ms), OWN)
+check(replied(ours("r", ["ann@example.test"])) == T, "an email from us after theirs")
+check(replied(ours("r", ["x@example.test"], cc=["Ann@Example.test"])) == T, "copied in counts, whatever the case")
+check(replied(ours("r", ["ann@example.test"], draft=True)) == "", "a draft does not")
+check(replied(ours("r", ["ann@example.test"], day="2026-12-19")) == "", "nor one sent before theirs")
+check(replied(ours("r", ["ann@example.test"], frm="other@example.test")) == "", "nor one that is not from us")
+check(replied(ours("r", ["bob@example.test"])) == "", "nor one to someone else")
+check(replied(ours("r2", ["ann@example.test"], day="2026-12-24"), ours("r", ["ann@example.test"])) == T, "the first of our replies")
+rang = call("out", "luke@" + OWN, "", to=["tel:07700900461"], day="2026-12-23")
+check(replied(rang) == "2026-12-23T10:00:00Z", "our call to their number")
+check(replied(call("in", "tel:07700900461", "", day="2026-12-23")) == "", "their call to us is not our reply")
+check(replied(rang, l=lead(31, phone="+44 (0)7700 900461")) == "2026-12-23T10:00:00Z", "(0) is read as leads.js reads it")
+check(replied(rang, l=lead(32)) == "", "no number, no reply")
+house = lead(33, email="ann@example.test", touches=[dict(id=hexid(33), way="email", at="2026-12-20T09:00:00Z", wants=""),
+             dict(id=hexid(34), way="phone", at="2026-12-23T09:00:00Z", wants="", email="bo@example.test", phone="07700 900470")])
+check(replied(ours("r", ["ann@example.test"]), l=house) == "", "after the latest touch only")
+check(replied(ours("r", ["bo@example.test"], day="2026-12-24"), l=house) == "2026-12-24T09:00:00Z", "a touch's own email counts")
+check(replied(call("o2", "luke@" + OWN, "", to=["tel:07700900470"], day="2026-12-24"), l=house) != "", "a touch's own phone counts")
+form = lead(35, email="ann@example.test", touches=[dict(id=hexid(35), way="website", at="2026-12-22T09:00:00.500Z", wants="")])
+check(replied(ours("r", ["ann@example.test"]), l=form) == "", "the website's milliseconds are read as a time")
+
+fake, lst = board()
+put(fake, theirs)
+reply_ = store_of(ours("r", ["ann@example.test"]))
+check(publish(lst, [], reply_) == counts(replied=1) and fake.lead(theirs["id"])["auto"] == {"status": "replied", "at": T}, "publish moves it to Replied")
+n = len(fake.written)
+check(publish(lst, [], reply_) == counts() and len(fake.written) == n, "once only")
+more = lead(36, email="ann@example.test", day="2026-12-27")
+check(publish(lst, [more], reply_) == counts(merged=1) and fake.lead(theirs["id"])["auto"]["status"] == "to_reply", "a new email puts it back under To reply")
+
+fake, lst = board()
+put(fake, lead(37, way="website", phone="07700 900461"))
+back = lead(38, way="phone", phone="07700900461", day="2026-12-23", status="replied")
+check(publish(lst, [back], store_of(rang)) == counts(merged=1) and fake.lead(hexid(37))["auto"] == back["auto"],
+      "our call back, found as a contact too, still moves it to Replied")
+put(fake, lead(39, way="website", phone="07700 900471", day="2026-12-24"))
+old_call = lead(40, way="phone", phone="07700900471", day="2026-12-23", status="replied")
+publish(lst, [old_call])
+check(fake.lead(hexid(39))["auto"]["status"] == "to_reply", "a call older than their latest contact does not")
+
+# 16 modes
+for mode in ("off", "nonsense"):
+    fake, lst = board()
+    put(fake, theirs)
+    check(publish(lst, [lead(41)], reply_, mode=mode) == counts() and fake.calls == 0, f"mode {mode} makes no List call")
+
+fake, lst = board()
+real = lead(42, way="website", email="ann@example.test", phone="07700 900461")
+put(fake, real)
+mail1, mail2 = lead(43, email="ann@example.test", day="2026-12-21"), lead(44, email="ann@example.test", day="2026-12-21", time="10:00:00")
+check(publish(lst, [mail1, mail2], mode="dry-run") == counts(new=1, merged=1), "dry run: the match is a separate dry lead")
+check(fake.lead(real["id"]) == {k: v for k, v in real.items() if k != "id"}, "dry run: the real lead is not touched")
+d = fake.lead(mail1["id"])
+check(d["dry"] is True and len(d["touches"]) == 2, "dry run: dry leads merge with each other")
+check(publish(lst, [], store_of(ours("r", ["ann@example.test"])), mode="dry-run") == counts(replied=2)
+      and fake.lead(real["id"])["auto"]["status"] == "replied", "dry run: replies still move real leads")
+check(publish(lst, [mail1, mail2, lead(45, email="cy@example.test")], mode="live") == counts(new=1, merged=1), "live: nothing added twice; the dry match joins the real lead")
+check([t["id"] for t in fake.lead(real["id"])["touches"]] == [real["id"], mail1["id"], mail2["id"]] and fake.lead(mail1["id"])["dry"] is True
+      and fake.lead(hexid(45))["dry"] is False, "live: the dry item stays dry, the new one is not dry")
+
+# 16b going live never puts the same person on the page twice
+def lost(at): return {"lost": {"by": "Luke", "at": at, "reason": "price"}}
+def not_lead(at): return {"not_lead": {"by": "Luke", "at": at}}
+def only_dry(fake): return sorted(int(i, 16) for i, l in fake.leads().items() if l["dry"] is True)
+BEFORE, AFTER = "2026-12-19T00:00:00Z", "2026-12-21T00:00:00.000Z"   # the dry leads below are of 20 December
+
+fake, lst = board()
+put(fake, lead(100, way="website", email="ann@example.test", status="replied", time="08:00:00"))
+dl = lead(101, email="ann@example.test", phone="07700900480", dry=True)
+dl["touches"].append(dict(id=hexid(102), way="email", at="2026-12-20T10:00:00Z", wants="", email="bo@example.test"))
+put(fake, dl)
+item = dict(fake.items["2"])
+check(publish(lst, []) == counts(merged=1), "live: a dry lead matching an open real one is merged into it")
+got = fake.lead(hexid(100))
+check([t["id"] for t in got["touches"]] == [hexid(100), hexid(101), hexid(102)] and got["phone"] == "07700900480" and got["dry"] is False
+      and got["auto"]["status"] == "to_reply" and got["touches"][2]["email"] == "bo@example.test",
+      "every touch moves over, with its own details; a later email puts it under To reply")
+check(fake.items["2"] == item, "the dry item is left as it is")
+n = len(fake.written)
+check(publish(lst, [dl]) == counts() and len(fake.written) == n, "running live twice writes nothing more")
+check(publish(lst, [lead(103, email="ann@example.test", day="2026-12-28")]) == counts(merged=1) and len(fake.lead(hexid(100))["touches"]) == 4
+      and only_dry(fake) == [101], "a new contact joins the real lead, not the dry item")
+
+fake, lst = board()
+spoke = lead(104, way="phone", phone="07700900481", day="2026-12-22", status="replied")
+put(fake, spoke)
+put(fake, lead(105, email="x@example.test", phone="07700900481", dry=True))
+publish(lst, [])
+check(fake.lead(hexid(104))["auto"] == spoke["auto"], "an old email does not undo a call where we spoke to them since")
+
+for name, mark in (("lost", lost), ("not a lead", not_lead)):
+    fake, lst = board()
+    put(fake, lead(110, way="website", email="ann@example.test"), mark(AFTER))
+    put(fake, lead(111, email="ann@example.test", dry=True))
+    check(publish(lst, []) == counts() and not fake.written and only_dry(fake) == [111], f"real lead marked {name} after it: stays dry")
+    check(publish(lst, [lead(112, email="ann@example.test", day="2026-12-28")]) == counts(new=1) and fake.lead(hexid(112))["dry"] is False,
+          f"and a new contact after {name} appears")
+    fake, lst = board()
+    put(fake, lead(110, way="website", email="ann@example.test", day="2026-12-01"), mark(BEFORE))
+    put(fake, lead(111, email="ann@example.test", dry=True))
+    publish(lst, [])
+    check(only_dry(fake) == [] and len(fake.lead(hexid(110))["touches"]) == 1, f"marked {name} before they got in touch again: it becomes a real lead")
+    fake, lst = board()
+    put(fake, lead(120, way="website", email="ann@example.test"))
+    put(fake, lead(121, email="ann@example.test", dry=True), mark(AFTER))
+    put(fake, lead(122, email="cy@example.test", dry=True), mark(AFTER))
+    check(publish(lst, []) == counts() and not fake.written and only_dry(fake) == [121, 122], f"the checker marked the dry lead {name}: stays dry")
+    check(publish(lst, [lead(123, email="cy@example.test", day="2026-12-28")]) == counts(new=1) and fake.lead(hexid(123))["dry"] is False,
+          f"and a new contact from them still appears ({name})")
+
+fake, lst = board()
+put(fake, lead(130, way="website", email="al@example.test", needs_reply=False))
+put(fake, lead(131, email="al@example.test", dry=True))
+put(fake, lead(133, email="di@example.test", day="2026-12-21", dry=True))
+put(fake, lead(132, email="di@example.test", dry=True))
+check(publish(lst, []) == counts(merged=1), "two dry leads for one person: one merge")
+check(only_dry(fake) == [133] and [t["id"] for t in fake.lead(hexid(132))["touches"]] == [hexid(132), hexid(133)],
+      "the older becomes the real lead; a property alert is not merged into")
+n = len(fake.written)
+check(publish(lst, []) == counts() and len(fake.written) == n, "and again writes nothing")
+check(all(json.loads(w["Task"])["dry"] in (True, False) and type(json.loads(w["Task"])["dry"]) is bool for w in fake.written), "dry is written as true or false")
+
+# 17 what is written, and what is left alone
+check(all(set(w) <= {"TaskId", "Title", "BoardDate", "Task"} for w in fake.written), "only Task, Title and BoardDate are written")
+fake, lst = board()
+fake.add(TaskId="_lead|" + hexid(50), BoardDate="_leads", Title="x", Task="{broken", Notes="")
+fake.add(TaskId="_lead|" + hexid(51), BoardDate="_leads", Title="x", Task="", Notes="")
+broken = json.dumps(fake.items)
+check(publish(lst, [lead(50), lead(51)], mode="live") == counts() and json.dumps(fake.items) == broken and not fake.written,
+      "an item whose record cannot be read is never overwritten")
+
+fake, lst = board()
+fake.refuse = hexid(61); said.clear()
+three = [lead(60, email="a@example.test"), lead(61, email="secret@example.test", day="2026-12-21"), lead(62, email="c@example.test", day="2026-12-22")]
+check(publish(lst, three) == counts(new=2) and set(fake.leads()) == {hexid(60), hexid(62)}, "one that fails to save: the rest carry on")
+text = " ".join(said)
+check("1" in text and "RuntimeError" in text and "secret" not in text and "07700" not in text, "errors are logged by type and count only")
+
+# 18 a form arrives while we are publishing
+fake, lst = board()
+fake.before_read[2] = lambda: put(fake, lead(70, way="website", email="ann@example.test"))
+check(publish(lst, [lead(71, email="ann@example.test", day="2026-12-21")]) == counts(merged=1) and list(fake.leads()) == [hexid(70)],
+      "the leads are read again just before writing")
+
+# 19 no Timeline row and no job note
+fake, lst = board()
+publish(lst, [lead(80, email="a@example.test"), lead(81, email="b@example.test")], store_of(ours("r", ["a@example.test"])))
+fake.mark(hexid(81), {"lost": {"by": "Luke", "at": "2026-12-22T00:00:00Z", "reason": "price"}})
+items = lst.read()
+check(len(items) == 2 and BL.timeline_rows(items, "") == [] and BT.events(items, "") == [] and lst.job_notes() == {},
+      "a lead item, lost or not, gives no Timeline row and no job note")
+
+# 20 the send mode
+check(AG.mode("enquiries") == "off" and AG.load()["enquiries"]["posts"] == ["agent.run"], "agents.csv has enquiries, off")
+
+# 21 the same answers as the board's own leads.js
+JS = """
+import fs from "node:fs";
+const source = fs.readFileSync(process.argv[1], "utf8");
+const L = await import("data:text/javascript," + encodeURIComponent(source));
+const { pairs, phones } = JSON.parse(fs.readFileSync(0, "utf8"));
+console.log(JSON.stringify({ same: pairs.map(([a, b]) => L.sameLead(a, b)), merged: pairs.map(([a, b]) => L.mergeLead(a, b)),
+  phones: phones.map(L.normPhone) }));
+"""
+def rec(n, **kw): return {k: v for k, v in lead(n, **kw).items() if k != "id"}
+def touches(n, how_many, words): return [dict(id=hexid(n + i), way="email", at="2026-12-20T09:00:00Z", wants=words) for i in range(how_many)]
+pairs = [
+    (rec(1, phone="+44 7700 900461"), rec(2, way="phone", phone="07700900461")),
+    (rec(1, phone="+44 (0)7700 900461", status="replied"), rec(2, phone="0044 7700 900461", postcode="PR31AB")),
+    (rec(1, phone="07700900461"), rec(2, phone="07700900462")),
+    (rec(1, phone="not given"), rec(2, phone="n/a")),
+    (rec(1, email="Ann@Example.test ", status="replied"), rec(2, email="ann@example.test", way="website", name="Ann")),
+    (rec(1, name="Ann  Example", postcode="pr3 1ab", status="replied"), rec(2, way="phone", name=" ann example", postcode="PR31AB", status="replied")),
+    (rec(1, name="Ann Example"), rec(2, name="Ann Example")),
+    (rec(1, name="Ann", email="ann@example.test", phone="07700900461"), rec(2, name="Bo", email="bo@example.test", phone="07700 900462", source="word of mouth")),
+    (rec(1, status="replied"), rec(2, needs_reply=False)),
+    (rec(1), rec(1)),
+    (rec(100, touches=touches(100, 30, "\u00e9\U0001F600\"\n" * 600)), rec(2, way="website", wants="x" * 1000)),
+    (rec(200, touches=touches(200, 700, "x")), rec(2)),
+    (rec(1, touches=touches(1, 1, "y" * 61000)), rec(2)),
+]
+phones = ["07700 900461", "+44 7700 900461", "+44 (0)7700 900461", "0044 (0)7700 900461", "(01632) 960555", "440", "12345", "", None, 7700900461]
+if not shutil.which("node"):
+    print("SKIP the comparison with desk/worker/src/leads.js: node is not installed")
+else:
+    r = subprocess.run(["node", "--input-type=module", "-e", JS, str(R / "desk" / "worker" / "src" / "leads.js")],
+                       input=json.dumps(dict(pairs=pairs, phones=phones)).encode("ascii"), capture_output=True, timeout=60)
+    check(r.returncode == 0, "node runs leads.js")
+    js = json.loads(r.stdout.decode("utf-8"))
+    check([E._norm_phone(p) for p in phones] == js["phones"], "phones read as leads.js reads them")
+    check([E.same_lead(a, b) for a, b in pairs] == js["same"], "same_lead gives the same answers as sameLead")
+    differ = [i for i, (a, b) in enumerate(pairs) if E.merge_lead(a, b) != js["merged"][i]]
+    check(not differ, f"merge_lead gives the same answers as mergeLead (differ: {differ})")
+    check(len(js["merged"][11]["touches"]) < 701 and len(js["merged"][10]["touches"]) == 31, "the pairs reach the size cap")

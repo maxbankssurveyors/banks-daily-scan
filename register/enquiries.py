@@ -1,13 +1,15 @@
 """enquiries.py - new leads in the mail and calls the morning scan already holds (docs/agents/02-enquiries.md).
 
 Rules first (candidates), then Claude for the rest (ask), headless with no tools and the prompt in
-config/enquiry_prompt.md; its answer becomes a lead (to_lead). Nothing here reads or writes SharePoint or sends
-anything. Log lines hold no name, number, address or message: the workflow's run page is public.
+config/enquiry_prompt.md; its answer becomes a lead (to_lead). Then publish puts the leads on the Job board's List
+and moves those we have answered to Replied (replied_at). Only publish reads or writes SharePoint; nothing here
+sends anything. Log lines hold no name, number, address or message: the workflow's run page is public.
 """
 import datetime as dt
 import hashlib
 import json
 import re
+from collections import Counter
 
 import calls as CA
 import calls_match as CM
@@ -26,6 +28,10 @@ FIELDS = ("name", "email", "phone", "postcode", "wants", "service", "source")
 TEXT_SENT = 4000   # characters of a message sent to Claude
 # our office numbers, public on the website (its src/_data/site.js): never a lead's
 OFFICE_PHONES = ("01772610777", "01200422007")
+LEAD, LEADS = "_lead|", "_leads"   # a lead's TaskId prefix and BoardDate on the "Job board" List
+OPEN = ("to_reply", "replied")     # the groups a new contact can join
+BLANKS = ("name", "email", "phone", "postcode", "wants", "service", "way", "source")   # filled by a later contact
+MAX_RECORD = 60000   # the Task column holds up to 63,999 characters
 
 
 def _way(addr):
@@ -207,3 +213,239 @@ def to_lead(candidate, result, own, own_phones):
                 needs_reply=True, check=verdict == "unsure", dry=False,
                 auto=dict(status="replied" if replied else "to_reply", at=at if replied else ""),
                 touches=[dict(id=lead_id, way=way, at=at, wants=wants)])
+
+
+# ---------------------------------------------------------------- the Job board
+# _norm_phone, same_lead, merge_lead and _fit give the same answers as normPhone, sameLead, mergeLead and fit in
+# desk/worker/src/leads.js (tests/test_enquiries.py runs both): change them together.
+def _text(v):
+    return str(v) if isinstance(v, (str, int, float)) and not isinstance(v, bool) else ""
+
+
+def _norm_phone(value):
+    """calls.norm_phone, but also reading '+44 (0)7700 900461'."""
+    d = re.sub(r"[^0-9]", "", _text(value))
+    if d.startswith("0044"): d = d[2:]
+    if d.startswith("44") and len(d) in (12, 13): d = "0" + d[2:].removeprefix("0")
+    return d if d.startswith("0") and len(d) in (10, 11) else ""
+
+
+def _low(value):
+    return " ".join(_text(value).split()).lower()
+
+
+def _post(value):
+    return "".join(_text(value).split()).upper()
+
+
+def _touches(lead):
+    got = lead.get("touches")
+    return [t for t in got if isinstance(t, dict)] if isinstance(got, list) else []
+
+
+def same_lead(a, b):
+    """The same person: same email, same phone, or same name and postcode."""
+    def both(key, read): return read(a.get(key)) != "" and read(a.get(key)) == read(b.get(key))
+    return both("email", _low) or both("phone", _norm_phone) or (both("name", _low) and both("postcode", _post))
+
+
+def _too_big(lead):
+    # counted as JavaScript counts a string's length
+    text = json.dumps(lead, ensure_ascii=False, separators=(",", ":"))
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2 >= MAX_RECORD
+
+
+def _fit(lead):
+    """Keeps the record small enough to save: the words of the oldest contacts after the first go first, and only
+    then whole contacts."""
+    touches, i = lead["touches"], 1
+    while i < len(touches) and _too_big(lead):
+        touches[i] = touches[i] | {"wants": ""}; i += 1
+    while len(touches) > 1 and _too_big(lead):
+        del touches[1]
+    return lead
+
+
+def merge_lead(old, fresh):
+    """A new contact from someone already on the board: blanks filled, nothing overwritten, the contact added, with
+    its own name, email and phone where they are not the lead's. A website form or email that needs a reply puts
+    them back under To reply."""
+    out = dict(old)
+    for k in BLANKS:
+        if not out.get(k): out[k] = fresh.get(k) or ""
+    own = {k: fresh[k] for k, read in (("name", _low), ("email", _low), ("phone", _norm_phone))
+           if fresh.get(k) and read(fresh[k]) != read(out[k])}
+    touches = _touches(old)
+    seen = {t.get("id") for t in touches}
+    out["touches"] = touches + [t | own for t in fresh["touches"] if t.get("id") not in seen]
+    if fresh.get("needs_reply") and fresh.get("way") in ("website", "email") and (old.get("auto") or {}).get("status") != "to_reply":
+        out["auto"] = dict(status="to_reply", at="")
+    return _fit(out)
+
+
+def _time(value):
+    """An ISO time -> datetime, or None. The website's times have milliseconds and the mail's do not."""
+    try: return dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError: return None
+
+
+def _last_contact(lead):
+    """The time of their latest contact, or None."""
+    return max(filter(None, (_time(t.get("at")) for t in _touches(lead) or [lead])), default=None)
+
+
+def replied_at(lead, store, own):
+    """The time of our first email to the lead's address, or call to their number, after their latest contact;
+    else "". The addresses and numbers are the lead's and every contact's."""
+    since = _last_contact(lead)
+    if not since: return ""
+    people = [lead] + _touches(lead)
+    emails = {_low(p.get("email")) for p in people} - {""}
+    phones = {_norm_phone(p.get("phone")) for p in people} - {""}
+    found = []
+    for mid, m in store.items():
+        frm = (m.get("frm") or "").lower()
+        if m.get("is_draft") or "@" not in frm or not _our_address(frm, own): continue
+        to = list(m.get("to") or [])
+        if mid.startswith(CA.CALL_PREFIX):
+            hit = any(a.startswith(CA.TEL) and _norm_phone(a[len(CA.TEL):]) in phones for a in to)
+        else:
+            hit = any(a.lower() in emails for a in to + list(m.get("cc") or []))
+        at = _time(_when(m)) if hit else None
+        if at and at > since: found.append((at, _when(m)))
+    return min(found)[1] if found else ""
+
+
+def _object(value):
+    try: got = json.loads(value)
+    except (TypeError, ValueError): return None
+    return got if isinstance(got, dict) else None
+
+
+def _board_leads(existing):
+    """The List as read -> {TaskId: (record, what staff pressed)}. An item whose record cannot be read is left
+    out, so nothing writes to it."""
+    out = {}
+    for tid, f in existing.items():
+        record = _object(f.get("Task")) if tid.startswith(LEAD) else None
+        if record is not None: out[tid] = record, _object(f.get("Notes")) or {}
+    return out
+
+
+def _is_dry(record):
+    return record.get("dry") is True
+
+
+def _group(record, marks):
+    """As leadGroup in leads.js."""
+    if marks.get("lost"): return "lost"
+    if marks.get("not_lead"): return "hidden"
+    if record.get("needs_reply") is False: return "alerts"
+    return "replied" if (record.get("auto") or {}).get("status") == "replied" else "to_reply"
+
+
+def _ids(record):
+    return {t.get("id") for t in _touches(record)} - {None}
+
+
+def _join(old, record):
+    """old with every contact of record added (merge_lead, one contact at a time). It stays Replied, or becomes so,
+    when we answered or spoke to them after their latest contact: a call where we spoke leaves no reply to find."""
+    out = old
+    for t in _touches(record):
+        who = {k: t.get(k) or record.get(k) for k in ("name", "email", "phone")}
+        out = merge_lead(out, record | who | {"way": t.get("way"), "touches": [t]})
+    last = _last_contact(out)
+    for auto in (old.get("auto") or {}, record.get("auto") or {}):
+        at = _time(auto.get("at")) if auto.get("status") == "replied" else None
+        if at and (not last or at >= last): return out | {"auto": auto}
+    return out
+
+
+def _add(existing, fresh, dry):
+    """Where a contact found by the scan goes -> (TaskId, record, "new" or "merged"), or None when it is on the
+    board already. Dry and real leads are never merged here, so a dry run changes no real lead, and a dry lead left
+    behind cannot hide a new contact."""
+    leads = _board_leads(existing)
+    tid = LEAD + fresh["id"]
+    record = {k: v for k, v in fresh.items() if k != "id"} | {"dry": dry}
+    if tid in existing or any(_ids(record) & _ids(old) for old, _ in leads.values()): return None
+    for old_tid, (old, marks) in leads.items():
+        if _is_dry(old) == dry and _group(old, marks) in OPEN and same_lead(old, record):
+            return old_tid, _join(old, record), "merged"
+    return tid, record, "new"
+
+
+def _go_live(existing, tid):
+    """A dry-run lead once the agent is live -> (TaskId, record, what) to write, or None to leave it dry, where only
+    the checker sees it. Never the same person on the page twice: one who is there already gets its contacts."""
+    leads = _board_leads(existing)
+    record, marks = leads.get(tid) or ({}, {})
+    if not _is_dry(record) or marks.get("lost") or marks.get("not_lead"): return None   # the checker said no
+    real = {k: v for k, v in leads.items() if not _is_dry(v[0])}
+    held = set().union(*(_ids(old) for old, _ in real.values()))
+    if _ids(record) and _ids(record) <= held: return None   # moved over on an earlier run
+    for old_tid, (old, old_marks) in real.items():
+        if _group(old, old_marks) in OPEN and same_lead(old, record):
+            return old_tid, _join(old, record), "merged"
+    if _ids(record) & held: return None
+    last = _last_contact(record)
+    for old, old_marks in real.values():
+        mark = old_marks.get("lost") or old_marks.get("not_lead")
+        at = _time(mark.get("at")) if isinstance(mark, dict) else None
+        # staff turned this person down after the last contact the dry lead holds
+        if at and (not last or at > last) and same_lead(old, record): return None
+    return tid, record | {"dry": False}, ""
+
+
+def _answered(existing, tid, store, own, dry):
+    """(TaskId, record, "replied") when a lead under To reply has had our answer, else None. Once live, a lead
+    still dry is left as it is."""
+    record, marks = _board_leads(existing).get(tid) or ({}, {})
+    if not record or (_is_dry(record) and not dry) or _group(record, marks) != "to_reply": return None
+    when = replied_at(record, store, own)
+    return (tid, record | {"auto": dict(status="replied", at=when)}, "replied") if when else None
+
+
+def publish(lst, leads, store, own, mode, log=print):
+    """Puts the leads found (to_lead) on the board and moves those we have answered to Replied.
+    lst: a board_list.JobBoardList; store: the mail and call store; mode: the enquiries agent's send mode. "off"
+    (or anything unknown) does nothing; "live" writes real leads, after turning the dry-run ones into real ones
+    (_go_live); otherwise they are dry-run leads, which only the checker sees. Only Task, Title and BoardDate are
+    written: Notes is what staff pressed.
+    -> {"new": n, "merged": n, "replied": n}"""
+    counts = dict(new=0, merged=0, replied=0)
+    if mode not in ("dry-run", "draft", "live"): return counts
+    dry = mode != "live"
+    failed = Counter()
+
+    def save(existing, plan):
+        """plan(List as read) -> what to write, or None. When there is something, the List is read again first, so
+        a form that has just arrived is not overwritten. -> the List as last read. One lead failing is counted and
+        the rest carry on."""
+        try:
+            if not plan(existing): return existing
+            existing = lst.read()
+            got = plan(existing)
+            if got:
+                tid, record, what = got
+                task = json.dumps(record | {"dry": _is_dry(record)}, ensure_ascii=False, separators=(",", ":"))
+                lst.write(existing, tid, {"Title": str(record.get("name") or "")[:120], "BoardDate": LEADS, "Task": task})
+                if what: counts[what] += 1
+        except Exception as e:   # the error's text could quote a lead, so only its kind is logged
+            failed[type(e).__name__] += 1
+        return existing
+
+    existing = lst.read()
+    if not dry:
+        waiting = sorted((str(record.get("at") or ""), tid) for tid, (record, _) in _board_leads(existing).items() if _is_dry(record))
+        for _, tid in waiting:
+            existing = save(existing, lambda now: _go_live(now, tid))
+    for fresh in sorted(leads, key=lambda l: (str(l.get("at") or ""), str(l.get("id") or ""))):
+        existing = save(existing, lambda now: _add(now, fresh, dry))
+    for tid in list(existing):
+        existing = save(existing, lambda now: _answered(now, tid, store, own, dry))
+    if failed:
+        log(f"  Leads: {sum(failed.values())} not saved, tried again next run ("
+            + ", ".join(f"{kind} x{n}" for kind, n in sorted(failed.items())) + ")")
+    return counts
