@@ -811,13 +811,13 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
   .ag-form { padding: 12px; }
 }
 
-/* ---------- BanksSign ---------- */
+/* ---------- Banks-E-Sign ---------- */
 .sign > .btn { margin-bottom: 18px; }
 .sign > .ag-form { margin-bottom: 18px; }
 .ag-job { font-weight: 700; color: var(--indigo); }
 .ag-job:hover { color: var(--plum); }
 
-/* ---------- BanksSign: emailing signers from the sender's Outlook ---------- */
+/* ---------- Banks-E-Sign: emailing signers from the sender's Outlook ---------- */
 .ag-notify { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--ground); }
 .ag-notify input[type="checkbox"] { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--indigo); }
 .ag-notify label { font-size: 15px; font-weight: 700; color: var(--plum); line-height: 22px; }
@@ -835,7 +835,7 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .jc-links .in-day { align-self: center; font-size: 16px; }
 .jobs-today .btn { min-height: 34px; padding: 4px 10px; white-space: normal; line-height: 1.2; text-align: center; }
 
-/* ---------- BanksSign: signed PDF saved to the job folder; client filled in from the job card ---------- */
+/* ---------- Banks-E-Sign: signed PDF saved to the job folder; client filled in from the job card ---------- */
 .ag-save { margin: 10px 0 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--ground); color: var(--plum); font-size: 14px; overflow-wrap: anywhere; }
 .ag-save-ok { border-color: var(--ok-line); background: var(--ok-bg); color: var(--ok-strong); font-weight: 700; }
 .ag-save-ok span { font-weight: 400; color: var(--muted); }
@@ -845,7 +845,7 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .ag-pick .ag-label { flex-basis: 100%; }
 .ag-filled { grid-column: 2 / -1; color: var(--tan-dark); font-weight: 700; }
 @media (max-width: 760px) { .ag-filled { grid-column: 2; } }
-/* BanksSign: the template's fields (agreements.js, "the Banks template") */
+/* Banks-E-Sign: the template's fields (agreements.js, "the Banks template") */
 .ag-tpl { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--ground); }
 .ag-radio { display: flex; gap: 8px; align-items: center; font-size: 15px; }
 .ag-radio input { width: 18px; height: 18px; accent-color: var(--primary); }
@@ -907,6 +907,58 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 
 /* one report open: the question comes first, not the page banner */
 .main-col:has(#reports-view:not([hidden]) .back-link) .hello { display: none; }
+
+/* ---------- leads ---------- */
+.leads { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.lead-add { min-width: 160px; }
+.lead-tabs { justify-self: start; max-width: 100%; }
+.lead-tabs button { min-height: 44px; }
+.lead-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.lead { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow); overflow-wrap: anywhere; }
+.lead-open { position: relative; display: grid; gap: 4px; width: 100%; min-height: 44px; text-align: left; background: none; border: 0; padding: 18px 48px 10px 22px; border-radius: inherit; }
+.lead-open::after { content: ""; position: absolute; right: 22px; top: 26px; width: 9px; height: 9px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform var(--fast); }
+.lead-open[aria-expanded="true"]::after { transform: rotate(-135deg); }
+.lead-open:focus-visible { outline-offset: -3px; }
+.lead-name { font-size: 21px; font-weight: 700; color: var(--indigo); }
+.lead-name .check { font-size: 14px; vertical-align: 2px; }
+.lead-name .tag { vertical-align: 2px; }
+.lead-unsure { margin: 0 0 10px; font-weight: 700; color: var(--tan-dark); }
+.leads .stale { margin: 0; }
+.lead-wants { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; white-space: pre-line; }
+.lead-meta { color: var(--muted); font-size: 15px; }
+.lead-lost { margin: 0; padding: 0 22px 10px; color: var(--muted); font-size: 15px; }
+.lead-more { margin: 0 22px; padding: 14px 0; border-top: 1px solid var(--line); }
+.lead-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 18px; align-items: center; margin: 0; }
+.lead-facts dt { color: var(--muted); }
+.lead-facts dd { margin: 0; }
+.lead-tel { display: inline-flex; align-items: center; min-height: 44px; color: var(--indigo); font-weight: 700; }
+.lead-more h3 { margin: 14px 0 6px; font-size: 16px; color: var(--indigo); }
+.lead-touches { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.lead-touches li { display: grid; font-size: 16px; }
+.lead-touches strong { font-size: 15px; color: var(--muted); }
+.lead-touches span { white-space: pre-line; }
+.lead-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 22px 18px; }
+.lead-ask { flex-basis: 100%; font-weight: 700; }
+.lead-form { display: grid; gap: 12px; padding: 20px 22px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.lead-form h2 { margin: 0; font-size: 21px; color: var(--indigo); }
+.lead-field { display: grid; gap: 4px; max-width: 420px; font-weight: 700; }
+.lead-field input { min-height: 46px; width: 100%; padding: 0 14px; border-radius: var(--r-ctl); border: 1px solid var(--line-strong); background: var(--surface); font-weight: 400; }
+.lead-field input:focus { border-color: var(--indigo); box-shadow: 0 0 0 3px var(--focus-glow); }
+.lead-label { margin: 4px 0 -4px; font-weight: 700; }
+.lead-choices, .lead-save { display: flex; flex-wrap: wrap; gap: 8px; }
+.lead-save { margin-top: 6px; }
+.lead-error { margin: 0; color: var(--error); font-weight: 700; }
+@media (max-width: 760px) {
+  .lead-add { width: 100%; }
+  .lead-tabs { justify-self: stretch; display: grid; grid-template-columns: 1fr 1fr; }
+  .lead-open { padding: 16px 44px 8px 16px; }
+  .lead-open::after { right: 18px; top: 24px; }
+  .lead-lost { padding: 0 16px 8px; }
+  .lead-more { margin: 0 16px; }
+  .lead-actions { padding: 6px 16px 14px; }
+  .lead-actions .btn, .lead-save .btn { flex: 1 1 40%; }
+  .lead-form { padding: 16px; }
+}
 
 /* ---------- My day, the lanes, tasks and the Archive (work.js) ---------- */
 .day-bar { margin-bottom: 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }

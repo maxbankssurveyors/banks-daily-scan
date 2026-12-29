@@ -4,7 +4,7 @@
 //
 //   GET  /auth/login       Microsoft sign-in (OpenID Connect, code flow with PKCE), then back to ?next=;
 //                          ?mail=1 also asks for delegated Mail.Send and Files.ReadWrite.All (connects the person's
-//                          Outlook for BanksSign: signing emails, and saving signed PDFs to job folders)
+//                          Outlook for Banks-E-Sign: signing emails, and saving signed PDFs to job folders)
 //   GET  /auth/callback    where Microsoft sends people back; sets the __Host-board_session cookie
 //   GET  /auth/logout      clears the session, then shows /signed-out
 //   GET  /api/board        today's board: {date, built_at, team, me, tasks}
@@ -25,8 +25,12 @@
 //   POST /api/todos/{id}   {action}: done, undone, due, pass
 //   POST /api/tasks/{id}   {action, ...}: claim, unclaim, note, done, undone, snooze, pin, unpin, restore.
 //                          claim and unclaim may send expect: who the page last saw has it (409 if it is someone else now)
+//   GET  /api/leads        {leads: [{...record, id, group, state}]}, "not a lead" ones left out (leads.js). Dry-run
+//                          leads go only to LEADS_CHECKER; to anyone else they do not exist
+//   POST /api/leads        Add lead: {name, phone, service, word_of_mouth} -> 201 {lead}
+//   POST /api/leads/{id}   {action: "lost", reason}, {action: "not_lead"} or {action: "restore"} -> {lead}
 //   GET  /api/agreements   e-signing (desk/sign/README.md): ?job={ref} one job's, ?status=all every one
-//                          (BanksSign), else those out or declined
+//                          (Banks-E-Sign), else those out or declined
 //   POST /api/agreements   send one for signing: form with job, title, file (the PDF), signers (JSON)
 //   GET  /api/agreements/{id}               one agreement, its signatures and its audit trail
 //   GET  /api/agreements/{id}/document.pdf  the original PDF
@@ -38,14 +42,18 @@
 //   GET  /api/mail         {connected, connect_url}: has the signed-in person connected their Outlook
 //   POST /internal/next-signer  from the sign Worker (service binding), X-Internal-Key = LINK_KEY, {id}: emails
 //                          whoever's turn it now is -> {ok, emailed}. No session
+//   POST /internal/leads   from the website Worker (service binding), X-Internal-Key = LEAD_KEY, {data: {form
+//                          fields}}: puts the enquiry on the Leads page -> {ok}. No session
 //   GET  /internal/photos/{id}/{ref}  for the overnight research (GitHub Actions), X-Internal-Key = PHOTO_KEY: a pack
 //                          photo's reading copy. No session. Anything else under /internal, or a wrong key, is 404
 //   anything else          the page's files; "/" and "/index.html" are switched to live mode
 //
 // Everything but sign-in and /internal needs a signed session cookie, and the person must still be on the STAFF list.
 // Who you are comes from the session, never from the request. The Worker never writes the Task column
-// (the morning run owns it), except on the staff-made "<ref>|priority|staff" items. No packages, so the same file runs in Node for desk/worker/test.mjs.
+// (the morning run owns it), except on the staff-made "<ref>|priority|staff" items and on lead items ("_lead|<id>").
+// No packages, so the same file runs in Node for desk/worker/test.mjs.
 
+import { LOST_REASONS, leadGroup, fromForm, fromStaff, sameLead, mergeLead } from "./leads.js";
 import { changeJob, newTodos, changeTodo, EVERYONE, ChangeError } from "../../public/job-state.js";
 
 const G = "https://graph.microsoft.com/v1.0";
@@ -171,6 +179,15 @@ async function handle(request, env) {
   if (path.startsWith("/api/tasks/")) {
     if (request.method !== "POST") throw new HttpError(405, "Use POST to change a task.");
     return changeTask(request, env, me, path.slice("/api/tasks/".length));
+  }
+  if (path === "/api/leads") {
+    if (request.method === "GET") return readLeads(env, me);
+    if (request.method !== "POST") throw new HttpError(405, "Use GET to read the leads, or POST to add one.");
+    return addLead(request, env);
+  }
+  if (path.startsWith("/api/leads/")) {
+    if (request.method !== "POST") throw new HttpError(405, "Use POST to change a lead.");
+    return changeLead(request, env, me, path.slice("/api/leads/".length));
   }
   if (path === "/api/mail") {
     if (request.method !== "GET") throw new HttpError(405, "Use GET to read the Outlook connection.");
@@ -304,7 +321,7 @@ function safeNext(next) {
 }
 
 // What sign-in asks Microsoft for. ?mail=1 (Connect your Outlook) adds offline_access, delegated Mail.Send and
-// delegated Files.ReadWrite.All, so BanksSign can email signers from the person's own mailbox and save signed PDFs
+// delegated Files.ReadWrite.All, so Banks-E-Sign can email signers from the person's own mailbox and save signed PDFs
 // into job folders they can open (desk/sign/README.md, "Emailing signers" and "Saving the signed PDF").
 // Each later refresh asks for one of the two only (MAIL_REFRESH or FILES_REFRESH), so one never breaks the other.
 const SIGNIN_SCOPE = "openid profile email";
@@ -1387,7 +1404,7 @@ async function listAgreements(env, url) {
     if (!job || job.length > 40) throw new HttpError(400, "That job reference is not valid.");
     where = "job_ref = ?"; args = [job];
   } else if (url.searchParams.has("status")) {
-    // BanksSign, the board's e-signing page: every agreement, whatever its state
+    // Banks-E-Sign, the board's e-signing page: every agreement, whatever its state
     if (url.searchParams.get("status") !== "all") throw new HttpError(400, "That list is not one the board knows.");
     where = "1 = 1";
   }
@@ -2001,6 +2018,7 @@ const spRefused = (status) => new SaveError(status === 401 || status === 403 ? "
 async function internal(request, env, path) {
   const nothing = () => json({ error: "There is nothing at that address." }, 404);
   if (path.startsWith("/internal/photos/")) return internalPhoto(request, env, path, nothing);
+  if (path === "/internal/leads") return internalLead(request, env, nothing);
   if (path !== "/internal/next-signer" || request.method !== "POST") return nothing();
   if (!env.DB || !env.FILES || String(env.LINK_KEY || "").length < 32) return nothing();
   if (!(await sameSecret(request.headers.get("X-Internal-Key") || "", env.LINK_KEY))) return nothing();
@@ -2037,6 +2055,141 @@ async function sameSecret(a, b) {
   let diff = 0;
   for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
   return diff === 0;
+}
+
+// ---------------------------------------------------------------- leads: GET, POST /api/leads and /internal/leads
+// One item per lead: TaskId "_lead|<id>", BoardDate "_leads", Title the name, Task the record (leads.js), Notes what
+// staff pressed. Whatever found the lead writes Task; a press writes only Notes, so neither overwrites the other.
+// Never log a name, email or phone number.
+const LEAD = "_lead|";
+const LEADS = "_leads";
+const LEAD_ID = /^[0-9a-f]{24}$/;
+const LEAD_BODY = 64 * 1024;             // a website form: a dozen fields of up to 2,000 characters
+const NO_LEAD = "There is no lead at that address.";
+const LEAD_CHANGED = "Someone else just changed this lead.";
+
+// A lead's List item -> {item, id, lead, state}, or null if its record cannot be read.
+function parseLead(item) {
+  const id = String(item.fields?.TaskId || "").slice(LEAD.length);
+  const lead = obj(parseJson(item.fields?.Task, null));
+  if (!lead) {
+    console.error(`desk worker: lead ${id} has no readable Task JSON; left off the page`);
+    return null;
+  }
+  return { item, id, lead, state: obj(parseJson(item.fields?.Notes, {})) || {} };
+}
+
+const allLeads = async (env) => (await itemsWhere(env, "BoardDate", LEADS))
+  .filter((it) => String(it.fields?.TaskId || "").startsWith(LEAD)).map(parseLead).filter(Boolean);
+
+// A lead with every field set to the type the page expects (as pageTask), so one odd item cannot stop the page.
+function pageLead(record, id, marks) {
+  const auto = obj(record.auto) || {};
+  const lead = { ...record,
+    ...Object.fromEntries(["name", "email", "phone", "postcode", "wants", "service", "way", "source", "at"].map((k) => [k, str(record[k])])),
+    needs_reply: record.needs_reply !== false, check: record.check === true, dry: record.dry === true,
+    auto: { status: auto.status === "replied" ? "replied" : "to_reply", at: str(auto.at) },
+    touches: (Array.isArray(record.touches) ? record.touches : []).filter(obj).map((t) => ({ ...t,
+      id: str(t.id), way: str(t.way), at: str(t.at), wants: str(t.wants),
+      ...Object.fromEntries(["name", "email", "phone"].filter((k) => k in t).map((k) => [k, str(t[k])])) })) };
+  const state = {};
+  if (marks.lost) state.lost = { by: str(marks.lost.by), at: str(marks.lost.at), reason: str(marks.lost.reason) };
+  if (marks.not_lead) state.not_lead = { by: str(marks.not_lead.by), at: str(marks.not_lead.at) };
+  return { ...lead, id, group: leadGroup(lead, state), state };
+}
+
+// Leads found in a dry run of the morning scan are for one person to check (env.LEADS_CHECKER, a STAFF name;
+// unset or blank: nobody).
+const hiddenDry = (env, me, lead) => lead.dry === true && me !== (str(env.LEADS_CHECKER).trim() || null);
+
+async function readLeads(env, me) {
+  const leads = (await allLeads(env)).filter((l) => !hiddenDry(env, me, l.lead))
+    .map((l) => pageLead(l.lead, l.id, l.state)).filter((l) => l.group !== "hidden");
+  return json({ leads });
+}
+
+// Puts a new contact on the board: nothing if it is there already, else into the open lead for the same person,
+// else a new item. Another contact may be saved at the same moment, so If-Match and read again. -> the page's lead.
+async function saveContact(env, fresh) {
+  const { id } = fresh.touches[0];
+  for (let i = 0; i < TRIES; i++) {
+    const leads = await allLeads(env);
+    const seen = leads.find((l) => Array.isArray(l.lead.touches) && l.lead.touches.some((t) => t?.id === id));
+    if (seen) return pageLead(seen.lead, seen.id, seen.state);
+    // a website form or Add lead never joins a dry-run lead: staff could not see it there
+    const old = leads.find((l) => l.lead.dry !== true && ["to_reply", "replied"].includes(leadGroup(l.lead, l.state))
+      && sameLead(l.lead, fresh));
+    if (!old) {
+      const r = await graph(env, "POST", itemsUrl(env), { body: { fields: {
+        TaskId: LEAD + id, BoardDate: LEADS, Title: fresh.name, Task: JSON.stringify(fresh) } } });
+      if (!r.ok && r.status !== 409) throw await graphFailed(r, "create");   // 409: TaskId is unique, it is there
+      return pageLead(fresh, id, {});
+    }
+    const merged = mergeLead(old.lead, fresh);
+    const headers = old.item.eTag ? { "If-Match": old.item.eTag } : {};
+    const r = await graph(env, "PATCH", `${itemsUrl(env)}/${encodeURIComponent(old.item.id)}/fields`,
+      { body: { Title: str(merged.name).slice(0, 255), Task: JSON.stringify(merged) }, headers });
+    if (r.status === 412) continue;
+    if (!r.ok) throw await graphFailed(r, "update");
+    return pageLead(merged, old.id, old.state);
+  }
+  throw new HttpError(409, "Someone else was changing this lead at the same moment. Try again.");
+}
+
+// The website Worker passes each form here (a service binding), X-Internal-Key = LEAD_KEY: {data: {form fields}}.
+async function internalLead(request, env, nothing) {
+  if (request.method !== "POST" || String(env.LEAD_KEY || "").length < 32) return nothing();
+  if (!(await sameSecret(request.headers.get("X-Internal-Key") || "", env.LEAD_KEY))) return nothing();
+  const data = obj((await readBody(request, LEAD_BODY)).data);
+  const lead = data && await fromForm(data, new Date().toISOString());
+  if (!lead || !(lead.name || lead.email || lead.phone)) throw new HttpError(400, "That change could not be read.");
+  await saveContact(env, lead);
+  return json({ ok: true });
+}
+
+// The Add lead button: {name, phone, service, word_of_mouth}.
+async function addLead(request, env) {
+  if (mediaType(request) !== "application/json") throw new HttpError(415, "Send the lead as JSON.");
+  const body = await readBody(request);
+  const lead = fromStaff(body, new Date().toISOString());
+  if (!lead) {
+    const typed = str(body.name).trim() && str(body.phone).trim();
+    throw new HttpError(400, typed ? "That phone number does not look right." : "Add their name and phone number.");
+  }
+  const saved = await saveContact(env, lead);
+  return json({ lead: saved }, 201);
+}
+
+// Lost, Not a lead and their undo: {action: "lost", reason} | {action: "not_lead"} | {action: "restore"}.
+// A lead already marked keeps its mark: it has to be restored before it can be marked again.
+async function changeLead(request, env, me, id) {
+  if (!LEAD_ID.test(id)) throw new HttpError(404, NO_LEAD);
+  if (mediaType(request) !== "application/json") throw new HttpError(415, "Send the change as JSON.");
+  const { action, reason } = await readBody(request);
+  const at = new Date().toISOString();
+  let state;
+  if (action === "lost" && LOST_REASONS.includes(reason)) state = { lost: { by: me, at, reason } };
+  else if (action === "not_lead") state = { not_lead: { by: me, at } };
+  else if (action === "restore") state = {};
+  else throw new HttpError(400, "That change could not be read.");
+  let first;
+  for (let i = 0; i < TRIES; i++) {
+    const item = (await itemsWhere(env, "TaskId", LEAD + id))[0];
+    const now = item && parseLead(item);
+    if (!now || hiddenDry(env, me, now.lead)) throw new HttpError(404, NO_LEAD);
+    first ??= JSON.stringify(now.state);
+    // marked already (perhaps by someone else, since this page was loaded), or marked while we were restoring it
+    if ((now.state.lost || now.state.not_lead) && (action !== "restore" || JSON.stringify(now.state) !== first)) {
+      throw new HttpError(409, LEAD_CHANGED);
+    }
+    const headers = item.eTag ? { "If-Match": item.eTag } : {};
+    const r = await graph(env, "PATCH", `${itemsUrl(env)}/${encodeURIComponent(item.id)}/fields`,
+      { body: { Notes: action === "restore" ? "" : JSON.stringify(state) }, headers });
+    if (r.status === 412) continue;
+    if (!r.ok) throw await graphFailed(r, "update");
+    return json({ lead: pageLead(now.lead, id, state) });
+  }
+  throw new HttpError(409, "Someone else was changing this lead at the same moment. Try again.");
 }
 
 // ---------------------------------------------------------------- the page's files

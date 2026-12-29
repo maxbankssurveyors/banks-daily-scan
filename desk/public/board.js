@@ -9,6 +9,7 @@ import { icon } from "./icons.js";
 import { renderPack, packProgress, drafting, progressMeter } from "./pack.js";
 import { renderJobs, renderJob } from "./jobs.js";
 import { renderDebtors, debtLines } from "./debtors.js";
+import { renderLeads, leadsBusy, closeReasons, countLeads } from "./leads.js";
 import { withState, inArchive, completed, claimer, parked, lookAgain, looseCards, jobItem, cardItem } from "./day.js";
 import { renderDay, daySummary, myDay, holder, claimItem, unclaimItem, keepFocus, renderArchive, manageBox } from "./work.js";
 import { changeJob, newTodos, changeTodo } from "./job-state.js";
@@ -23,11 +24,11 @@ const API = $('meta[name="board-api"]')?.content || (LOCAL && new URLSearchParam
 const POLL_MS = 30_000;
 const KIND = { priority: "Priority", reply: "Reply", chase: "Chase", bill: "Bill", check: "Check", review: "Check a draft", draft: "Write", setup: "Set up", admin: "Admin" };
 
-const state = { board: null, me: "", open: null, undo: null, view: "day", report: null };
+const state = { board: null, me: "", open: null, undo: null, view: "day", report: null, leads: null, leadsError: "" };
 
 // ---------------- data ----------------
 const store = API ? liveStore() : demoStore();
-// e-signing on each job's page and BanksSign (agreements.js); the job lookup fills in the client on the send form
+// e-signing on each job's page and Banks-E-Sign (agreements.js); the job lookup fills in the client on the send form
 const agreements = agreementStore(API, () => state.me, { job: (ref) => store.job(ref), jobs: () => loadJobs() });
 
 const demoCtx = () => ({ me: state.me, now: `${state.board.date}T${new Date().toISOString().slice(11)}`, names: state.board.team.map((p) => p.name) });
@@ -38,6 +39,11 @@ function demoKept(what, put, none = {}) {      // the demo keeps changes in this
 }
 function demoStore() {
   const key = (b) => `banks-board-demo-${b.date}`;
+  // demo leads: the made-up ones plus those added here and what was pressed, all kept in this browser
+  const heldLeads = () => JSON.parse(localStorage.getItem(`${key(state.board)}-leads`) || "null") || structuredClone(state.board.leads || []);
+  const keepLeads = (all) => localStorage.setItem(`${key(state.board)}-leads`, JSON.stringify(all));
+  const shownLead = (l) => ({ ...l, state: l.state || {},
+    group: l.state?.lost ? "lost" : l.state?.not_lead ? "hidden" : !l.needs_reply ? "alerts" : l.auto?.status || "to_reply" });
   return {
     async load() {
       const b = await (await fetch("demo-board.json", { cache: "no-store" })).json();
@@ -65,6 +71,23 @@ function demoStore() {
     async todo(id, body) {
       const all = demoKept("todos", null, []), i = all.findIndex((t) => t.id === id);
       all[i] = { ...all[i], ...changeTodo(all[i], body, demoCtx()) }; demoKept("todos", all); return all[i];
+    },
+    async leads() { return heldLeads().map(shownLead).filter((l) => l.group !== "hidden"); },
+    async addLead({ name, phone, service, word_of_mouth }) {
+      if (!name) throw new Error("Type their name.");
+      if (!/^(\+44|0)\d{9,10}$/.test(phone.replace(/[\s()-]/g, ""))) throw new Error("Type a full UK phone number.");
+      const at = `${state.board.date}T12:00:00Z`, way = "in_person", id = crypto.randomUUID().replaceAll("-", "").slice(0, 24);
+      const lead = { id, name, email: "", phone, postcode: "", wants: "", service, way, source: word_of_mouth ? "word of mouth" : "", at,
+        needs_reply: true, check: false, dry: false, auto: { status: "to_reply", at: "" }, touches: [{ id, way, at, wants: "" }] };
+      keepLeads([...heldLeads(), lead]);
+      return shownLead(lead);
+    },
+    async leadAct(id, action, reason) {
+      const all = heldLeads(), l = all.find((x) => x.id === id), by = state.me || "You", at = new Date().toISOString();
+      if (!l) throw new Error("That lead is not there any more.");
+      l.state = action === "lost" ? { lost: { by, at, reason } } : action === "not_lead" ? { not_lead: { by, at } } : {};
+      keepLeads(all);
+      return shownLead(l);
     },
     async job(ref) {
       const j = (state.board.jobs || []).find((x) => x["Job ref"] === ref);
@@ -108,6 +131,16 @@ function liveStore() {
     location.href = "/auth/login?next=" + encodeURIComponent(location.pathname + location.search);
     throw new Error("Signing you in again.");
   };
+  // the leads addresses: the Worker's own plain message on an error, ours when it cannot be reached at all
+  const leadCall = async (path, send, failed) => {
+    const r = await fetch(`${API}/leads${path}`, { credentials: "include", cache: "no-store",
+      ...(send && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(send) }) })
+      .catch(() => { throw new Error(`${failed} Check your connection and try again.`); });
+    signIn(r);
+    const body = await r.json().catch(() => null);
+    if (!r.ok || !body) throw new Error(body?.error || `${failed} Try again.`);
+    return body;
+  };
   const send = async (path, body) => {
     const r = await fetch(API + path, { credentials: "include", cache: "no-store",
       ...(body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
@@ -117,6 +150,9 @@ function liveStore() {
     return out;
   };
   return {
+    async leads() { return (await leadCall("", null, "The leads could not be loaded.")).leads || []; },
+    async addLead(form) { return (await leadCall("", form, "The lead was not saved.")).lead; },
+    async leadAct(id, action, reason) { return (await leadCall(`/${encodeURIComponent(id)}`, { action, reason }, "That change was not saved.")).lead; },
     async load() {
       const r = await fetch(`${API}/board`, { credentials: "include", cache: "no-store" });
       signIn(r);
@@ -292,25 +328,26 @@ function render() {
   for (const a of document.querySelectorAll(".side-nav a")) {
     if (a.dataset.v === state.view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
-  const onReports = state.view === "reports", onJobs = state.view === "jobs", onSign = state.view === "sign", onDebtors = state.view === "debtors";
+  const onReports = state.view === "reports", onJobs = state.view === "jobs", onSign = state.view === "sign", onDebtors = state.view === "debtors", onLeads = state.view === "leads";
   const onDay = state.view === "day", onArchive = state.view === "archive";
   $("#day-view").hidden = !onDay; $("#archive-view").hidden = !onArchive; $("#reports-view").hidden = !onReports; $("#jobs-view").hidden = !onJobs;
-  $("#sign-view").hidden = !onSign; $("#debtors-view").hidden = !onDebtors;
+  $("#sign-view").hidden = !onSign; $("#debtors-view").hidden = !onDebtors; $("#leads-view").hidden = !onLeads;
   $("#hello-date").textContent = dayName(state.board.date);
-  $("#hello").textContent = onDay ? `${greeting()}, ${state.me}.` : onArchive ? "Archive" : onReports ? "Reports" : onSign ? "BanksSign" : onDebtors ? "Debtors list" : "All jobs";
+  $("#hello").textContent = onDay ? `${greeting()}, ${state.me}.` : onArchive ? "Archive" : onReports ? "Reports" : onSign ? "Banks-E-Sign" : onDebtors ? "Debtors list" : onLeads ? "Leads" : "All jobs";
   $("#hello-sum").textContent = onDay ? (jobsCache ? daySummary(workCtx()) : "Loading your day…")
       : onArchive ? "Finished jobs. Nothing is deleted: open one to see it as it was."
       : onReports
       ? "Answer the questions and add the photos for each report. Once everything is in, press Draft report."
       : onDebtors ? "Every invoice still to be paid, as Xero shows it. Open one to see its job card."
-      : onSign ? "Send any agreement to be signed online. Each person signs in turn: BanksSign emails them their link from your Outlook when it's their turn."
+      : onLeads ? "Everyone who has shown an interest, the longest waiting first. Open one to see how to reach them."
+      : onSign ? "Send any agreement to be signed online. Each person signs in turn: Banks-E-Sign emails them their link from your Outlook when it's their turn."
       : "Every job on the master. Search for anything, then open a job to see its job card.";
   const last = lastWorkday(today()), stale = onDay && !state.board.demo && state.board.date < last;
   $("#stale").hidden = !stale;
   if (stale) $("#stale").textContent = `The list was not refreshed this morning. It is from ${dayName(state.board.date)}. What you change still saves.`;
   $("#me-avatar").textContent = initials(state.me || "?");
   const k = `${state.view}|${state.report}|${state.job}`;
-  if (shownReports !== k) { shownReports = k; onReports ? renderReports() : onSign ? drawSign() : onDebtors ? drawDebtors() : onDay || onArchive ? drawWork() : drawJobs(); }
+  if (shownReports !== k) { shownReports = k; onReports ? renderReports() : onSign ? drawSign() : onDebtors ? drawDebtors() : onLeads ? openLeads() : onDay || onArchive ? drawWork() : drawJobs(); }
   if (state.open) { const t = task(state.open); t ? fillSheet(t) : closeSheet(); }
 }
 
@@ -444,21 +481,34 @@ function countViews() {
   $("#n-day").textContent = jobsCache ? myDay(workCtx()).day.length || "" : "";
   $("#n-debtors").textContent = debtLines(jobsCache || state.board.jobs || []).length || "";
   $("#n-reports").textContent = reports().filter((r) => !drafting(r)).length || "";
+  $("#n-leads").textContent = countLeads(state.leads || [], "to_reply") || "";
+  showCurrentLink();
+}
+// On a phone the menu scrolls sideways: bring the current page's link into it when the page opens, or when the counts
+// change the menu's width. Only the menu moves, and otherwise it stays where the person left it.
+let navShown = "";
+function showCurrentLink() {
+  const nav = $(".side-nav"), link = $(`a[data-v="${state.view}"]`, nav), now = `${state.view}|${nav.scrollWidth}`;
+  if (!link || now === navShown) return;
+  navShown = now;
+  const at = link.getBoundingClientRect(), box = nav.getBoundingClientRect();
+  if (at.left < box.left || at.right > box.right) nav.scrollLeft += at.left - box.left - (box.width - at.width) / 2;
 }
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith("task=")) return;   // a task sheet opens over whichever view is showing
   const m = h.match(/^report=(.+)$/), j = h.match(/^job=(.+)$/);
-  state.view = m ? "reports" : j || h === "jobs" || h === "all" ? "jobs" : h === "reports" ? "reports" : h === "sign" ? "sign" : h === "debtors" ? "debtors" : h === "archive" ? "archive" : "day";
+  state.view = m ? "reports" : j || h === "jobs" || h === "all" ? "jobs" : h === "reports" ? "reports" : h === "sign" ? "sign" : h === "debtors" ? "debtors" : h === "leads" ? "leads" : h === "archive" ? "archive" : "day";
   state.report = m ? m[1] : null;
   state.job = j ? j[1] : null;
+  if (state.view === "leads") closeReasons();   // here, not on a redraw, so saving a task leaves an open one alone
   if (state.board) { render(); scrollTo(0, 0); }
 }
 addEventListener("hashchange", route);
 
-// BanksSign: every agreement, read fresh each time the page is opened; the menu shows how many wait for signatures
+// Banks-E-Sign: every agreement, read fresh each time the page is opened; the menu shows how many wait for signatures
 let signWaiting = "";
-const showSignCount = (n) => { signWaiting = n || ""; $("#n-sign").textContent = signWaiting; };
+const showSignCount = (n) => { signWaiting = n || ""; $("#n-sign").textContent = signWaiting; showCurrentLink(); };
 function drawSign() {
   signPage($("#sign-view"), agreements, { jobs: () => loadJobs(), onCount: showSignCount });
 }
@@ -607,6 +657,73 @@ async function drawDebtors() {
   if (state.view !== "debtors") return;     // moved on while it loaded
   renderDebtors(root, jobs, (ref) => (location.hash = `job=${encodeURIComponent(ref)}`));
 }
+// Leads: read on first load (for the menu count), when the page is opened and with each poll. A read that was
+// overtaken by a button press is dropped, and nothing is redrawn while someone is filling in Add lead or a reason,
+// except after a press was refused (`force`).
+let leadsRead = null, leadsChanges = 0;
+const leadsInUse = () => state.view === "leads" && leadsBusy();
+function refreshLeads(force = false) {
+  const held = () => !force && leadsInUse();
+  if (held()) return Promise.resolve();
+  return (leadsRead ||= (async () => {
+    const before = leadsChanges;
+    try {
+      const got = await store.leads();
+      if (before !== leadsChanges || held()) return;
+      state.leads = got; state.leadsError = "";
+    } catch (err) { state.leadsError = err.message; }   // the rest of the board carries on
+    countViews();
+    if (state.view === "leads" && !held()) drawLeads();
+  })().finally(() => (leadsRead = null)));
+}
+function openLeads() { drawLeads(); refreshLeads(); }
+function drawLeads() {
+  const root = $("#leads-view");
+  if (!state.leads) return root.replaceChildren(el("p", "jobs-count", state.leadsError || "Loading…"));
+  const now = state.board.demo ? `${state.board.date}T12:00:00Z` : undefined;   // the demo keeps its own day
+  renderLeads(root, state.leads, leadActions, now, !!state.leadsError);
+}
+// put one lead as saved into the list, or take it out once it is not a lead
+function keepLead(lead) {
+  state.leads = state.leads.filter((l) => l.id !== lead.id).concat(lead.group === "hidden" ? [] : [lead]);
+  countViews();
+}
+async function saveLead(id, action, reason) {
+  leadsChanges++;
+  try {
+    const lead = await store.leadAct(id, action, reason);
+    keepLead(lead); drawLeads();
+    return true;
+  } catch (err) {
+    toast(err.message);
+    leadsChanges++;   // someone else may have changed it: read the list again, after any read already on its way
+    await leadsRead; await refreshLeads(true);
+    return false;
+  } finally { leadsChanges++; }
+}
+async function pressLead(id, action, reason) {
+  const name = state.leads.find((l) => l.id === id)?.name || "this lead";
+  const was = state.leads.find((l) => l.id === id)?.state?.lost?.reason;
+  if (!(await saveLead(id, action, reason))) return;
+  const said = { lost: "Marked lost", not_lead: "Not a lead", restore: "Put back" }[action];
+  const undo = action !== "restore" ? () => saveLead(id, "restore") : was ? () => saveLead(id, "lost", was) : null;
+  toast(`${said}: ${name}`, undo);
+}
+const leadActions = {
+  lost: (id, reason) => pressLead(id, "lost", reason),
+  notLead: (id) => pressLead(id, "not_lead"),
+  restore: (id) => pressLead(id, "restore"),
+  async add(form) {   // an error goes to the form, which stays open
+    leadsChanges++;
+    const had = new Set(state.leads.map((l) => l.id));
+    try {
+      const lead = await store.addLead(form);
+      keepLead(lead); drawLeads();
+      toast(had.has(lead.id) ? `Already on the list: ${lead.name}. Added to their lead.` : `Lead added: ${lead.name}`);
+      return lead;
+    } finally { leadsChanges++; }
+  },
+};
 async function drawJobs() {
   const root = $("#jobs-view"), want = `${state.job}`;
   const same = state.job && root.dataset.job === want;       // the same job drawn again after a change: keep the place and a half-typed note
@@ -849,7 +966,10 @@ function toast(text, undo) {
 // ---------------- wiring ----------------
 async function load() {
   try { state.board = await store.load(); }
-  catch (err) { $("#stale").hidden = false; $("#stale").textContent = err.message; return; }
+  catch (err) {
+    if (state.board && state.view === "leads") return void refreshLeads();   // the leads read says if that list is out of date
+    $("#stale").hidden = false; $("#stale").textContent = err.message; return;
+  }
   state.me ||= state.board.me;
   $("#demo").hidden = !state.board.demo;
   const me = $("#me");
@@ -862,6 +982,7 @@ async function load() {
     Promise.all([loadTodos(), loadJobs(true)]).then(() => { if (state.view === "day" && !asking()) { shownReports = null; render(); } }).catch(() => {});   // a task someone just gave you, or a claim someone just made
   }
   render();
+  refreshLeads();   // not waited for: the board never waits on the leads
   waitingCount(agreements).then(showSignCount).catch(() => {});   // e-signing may not be set up yet: no count then
   if (!autoSaved) { autoSaved = true; setTimeout(saveSigned, 0); }
 }

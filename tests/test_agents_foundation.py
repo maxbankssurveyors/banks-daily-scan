@@ -46,7 +46,7 @@ done, failed = work_on(b, "job.opened", "planning", boom)
 check("work_on: a failing event is marked failed with the reason", failed == 1 and "no brief" in b.find(job_ref="C12-2")[0].note)
 
 # --- send modes
-check("agents.csv lists all 11 agents", len(agents.load(cfg)) == 11)
+check("agents.csv lists all 12 agents", len(agents.load(cfg)) == 12)
 check("new agents start off", agents.mode("planning", {}, cfg) == "off")
 check("a setting overrides agents.csv", agents.mode("planning", {"agent_planning_mode": "draft"}, cfg) == "draft")
 check("a typo in the mode counts as off", agents.mode("planning", {"agent_planning_mode": "liev"}, cfg) == "off")

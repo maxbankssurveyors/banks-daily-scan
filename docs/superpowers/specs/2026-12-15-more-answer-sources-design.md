@@ -24,7 +24,7 @@ are facts only staff know.
 
 - Every agent answer is a suggestion that staff tick. A [check] is added when the source is unsure.
 - Fees, values and opinions are never filled in (judgement questions, and the NEVER regex).
-- Nothing sends email. The client form link is copied to the clipboard, the same as BanksSign links.
+- Nothing sends email. The client form link is copied to the clipboard, the same as Banks-E-Sign links.
 - Paid sources are not used. EPC and Companies House need free keys (EPC_API_KEY, COMPANIES_HOUSE_KEY). Without a
   key, those topics fail with "no key set", and the question goes to a person.
 - Public lookups have timeouts, cache their results and never block the run. A topic that fails goes in "tried".

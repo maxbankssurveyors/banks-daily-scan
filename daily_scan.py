@@ -708,6 +708,14 @@ def run():
     CM.save_csv(OUT / "calls_to_check.csv", to_chk, ["call_id", "date", "staff", "number", "direction", "summary", "suggested_job", "suggested_client", "why", "confidence"])
     n_calls = sum(1 for k_ in store if k_.startswith(CA.CALL_PREFIX))
     log(f"  calls: {n_calls} calls, {sum(1 for k_, v_ in res['links'].items() if k_.startswith(CA.CALL_PREFIX) and v_[0])} placed on a job, {len(to_chk)} to check on the register")
+    # ---- new enquiries in the mail and calls, for the Job board's Leads page (register/enquiries.py). Nothing happens
+    # while the enquiries agent is off; a problem here never stops the scan ----
+    try:
+        from register import enquiries as EQ
+        EQ.scan(SETTINGS_FOR_AI, store, res["links"], ai_now, CONF["roles"], {e_ for d_ in clients_ml.values() for e_ in d_["emails"]},
+                OWN, OWN_PHONES, TODAY, OUT, log)
+    except Exception as e:   # its text could quote a message, so only its kind is logged
+        log(f"  enquiries: not done, tried again next run ({type(e).__name__})")
     # ---- read the attachments of every job email not read yet (resumes across runs; progress shown) ----
     todo = []
     for mid, (j_, c_, r_, conf_) in res["links"].items():
