@@ -3,7 +3,7 @@
 // kept in Notes: {lost: {by, at, reason}} or {not_lead: {by, at}}.
 
 export const LOST_REASONS = ["price", "no_reply", "elsewhere", "not_for_us"];
-const MAX = { name: 120, email: 200, phone: 40, postcode: 12, wants: 1000, service: 120, form: 120 };
+const MAX = { name: 120, email: 200, phone: 40, postcode: 12, wants: 5000, service: 120, form: 120 };
 const BLANKS = ["name", "email", "phone", "postcode", "wants", "service", "way", "source"];   // filled by a later contact
 
 const WRITTEN = ["website", "email", "portal", "social"];   // ways in where the contact itself needs an answer
@@ -37,9 +37,10 @@ function record({ name, email = "", phone = "", postcode = "", wants = "", servi
 
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
-// What a form asks besides the message and what has its own place on a lead, under the website's field names. No
-// form asks how they heard of us, so a website lead's source stays blank. The page sent from is not an answer.
-const ANSWERS = [["property", "Property"], ["what_happened", "What happened"], ["from", "Company or authority"],
+// What a form asks besides the message and their details, under the website's field names. The service is on the lead
+// too, but a later form may be about another one. No form asks how they heard of us, so a website lead's source stays
+// blank. The page sent from is not an answer.
+const ANSWERS = [["property", "Property"], ["service", "Service"], ["what_happened", "What happened"], ["from", "Company or authority"],
   ["signed", "Signed anything"], ["interest", "Interested in"], ["best_time", "Best time to call"], ["prefer_email", "Prefers email"]];
 
 // Everything the visitor told us: the message, then each answer on its own labelled line. When it is too long,

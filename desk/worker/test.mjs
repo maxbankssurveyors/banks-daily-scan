@@ -1646,23 +1646,25 @@ delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
     name: "Ann Example", phone: "07700 900461", best_time: "Morning", message: "Is it still available?", prefer_email: "yes", email: "ann@example.test" };
   const cb = await fromForm(callback, at);
   check("call-back form: the message first, then each answer on its own labelled line", cb.wants
-    === "Is it still available?\nProperty: Land at Example Lane\nBest time to call: Morning\nPrefers email: yes" && cb.touches[0].wants === cb.wants && cb.source === "");
+    === "Is it still available?\nProperty: Land at Example Lane\nService: Buying, selling or letting land\nBest time to call: Morning\nPrefers email: yes" && cb.touches[0].wants === cb.wants && cb.source === "");
   const fee = await fromForm({ form: "Fee checker", service: "Wayleave or utility works", page: "https://www.example.test/", what_happened: "Works planned on my land",
     from: "Water", signed: "No", name: "Ann Example", phone: "07700 900461", best_time: "Any time", message: "" }, at);
   check("fee checker: every answer, no blank line for the empty message", fee.wants
-    === "What happened: Works planned on my land\nCompany or authority: Water\nSigned anything: No\nBest time to call: Any time");
+    === "Service: Wayleave or utility works\nWhat happened: Works planned on my land\nCompany or authority: Water\nSigned anything: No\nBest time to call: Any time");
   const alerts = await fromForm({ form: "Property alerts", name: "Bob Sample", email: "bob@example.test", interest: "Land, Farms" }, at);
   check("property alerts: what they want to hear about", alerts.wants === "Interested in: Land, Farms" && alerts.needs_reply === false);
+  const second = await fromForm({ form: "Call-back request", service: "Planning", name: "Ann Example", phone: "07700 900461", best_time: "Any time" }, at);
+  check("a second form about another service shows that service", mergeLead(fee, second).touches[1].wants === "Service: Planning\nBest time to call: Any time");
   const other = await fromForm({ ...callback, property: "Barn at Example Farm" }, at);
   check("two properties on one day are two contacts; an exact repeat is the same one", other.touches[0].id !== cb.touches[0].id
     && (await fromForm({ ...callback }, at)).touches[0].id === cb.touches[0].id);
-  const huge = await fromForm({ ...callback, message: "m".repeat(2000) }, at);
-  check("over the limit: the message and property are the last to be cut", huge.wants.length === 1000
+  const huge = await fromForm({ ...callback, message: "m".repeat(6000) }, at);
+  check("over the limit: the message and property are the last to be cut", huge.wants.length === 5000
     && huge.wants.endsWith("m\nProperty: Land at Example Lane"));
-  const nearly = await fromForm({ ...callback, message: "m".repeat(960) }, at);
-  check("over the limit: an answer that does not fit is left out whole", nearly.wants === "m".repeat(960) + "\nProperty: Land at Example Lane");
-  const long = await fromForm({ name: "n".repeat(200), email: "e".repeat(300), message: "m".repeat(3000), service: "s".repeat(200) }, at);
-  check("a form's fields are held to their limits", long.name.length === 120 && long.email.length === 200 && long.wants.length === 1000
+  const nearly = await fromForm({ ...callback, message: "m".repeat(4960) }, at);
+  check("over the limit: an answer that does not fit is left out whole", nearly.wants === "m".repeat(4960) + "\nProperty: Land at Example Lane");
+  const long = await fromForm({ name: "n".repeat(200), email: "e".repeat(300), message: "m".repeat(6000), service: "s".repeat(200) }, at);
+  check("a form's fields are held to their limits", long.name.length === 120 && long.email.length === 200 && long.wants.length === 5000
     && long.service.length === 120);
   check("same name and postcode is one person, the name alone is not", sameLead(a, { name: "ann  example", postcode: "bb71aa" })
     && !sameLead(a, { name: "Ann Example" }) && !sameLead({ name: "A" }, { name: "A" })
@@ -1700,7 +1702,7 @@ delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
   r = await send({ form: "Call-back request", name: "Ann Example", phone: "+44 7700 900461", service: "Planning", message: "Barn conversion" });
   check("a form is accepted, no session needed", r.status === 200 && JSON.stringify(r.json) === '{"ok":true}');
   let l = await leads();
-  check("a form becomes a lead to reply to", l[0].group === "to_reply" && l[0].wants === "Barn conversion" && l[0].way === "website"
+  check("a form becomes a lead to reply to", l[0].group === "to_reply" && l[0].wants === "Barn conversion\nService: Planning" && l[0].way === "website"
     && /^[0-9a-f]{24}$/.test(l[0].id) && JSON.stringify(l[0].state) === "{}");
   const f = leadItems()[0].fields;
   check("a lead's item: TaskId, BoardDate, Title, Task, no Notes", f.TaskId === `_lead|${l[0].id}` && f.BoardDate === "_leads"
@@ -1830,7 +1832,7 @@ delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
   const ctl = await fromForm({ form: "Call-back request", name: "Kit\u0000 \u0007Sample\u009f", phone: "07700\t900468", service: "Plan\u001bning",
     message: "one\r\ntwo\u0001\nthree\tfour" }, at);
   check("control characters are stripped, newlines kept", ctl.name === "Kit Sample" && ctl.phone === "07700 900468" && ctl.service === "Planning"
-    && ctl.wants === "one\ntwo\nthree four" && ctl.touches[0].wants === ctl.wants);
+    && ctl.wants === "one\ntwo\nthree four\nService: Planning" && ctl.touches[0].wants === ctl.wants);
   check("Add lead strips them too", fromStaff({ name: "Kit\u0000 Sample", phone: "07700 900468\u0000" }, at).name === "Kit Sample");
 
   // a shared office number: who actually wrote is kept on the contact
