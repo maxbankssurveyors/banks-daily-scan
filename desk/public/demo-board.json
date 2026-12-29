@@ -832,7 +832,7 @@
    "effort_h": 0.5,
    "due": null,
    "value": null,
-   "why": "Not on today's board yet. The board picks the highest-scoring tasks that fit the team's hours, and this one comes later.",
+   "why": "It is not urgent today. Deadlines, promises and replies come first, so this one is further down the list.",
    "about_task": [],
    "you_need": [],
    "client": {
@@ -873,7 +873,7 @@
    "effort_h": 0.5,
    "due": null,
    "value": null,
-   "why": "Not on today's board yet. The board picks the highest-scoring tasks that fit the team's hours, and this one comes later.",
+   "why": "It is not urgent today. Deadlines, promises and replies come first, so this one is further down the list.",
    "about_task": [],
    "you_need": [],
    "client": {
@@ -914,7 +914,7 @@
    "effort_h": 0.5,
    "due": null,
    "value": null,
-   "why": "Not on today's board yet. The board picks the highest-scoring tasks that fit the team's hours, and this one comes later.",
+   "why": "It is not urgent today. Deadlines, promises and replies come first, so this one is further down the list.",
    "about_task": [],
    "you_need": [],
    "client": {

@@ -135,10 +135,7 @@ svg { flex: none; fill: currentColor; }
 
 /* ---------- the letterhead block: header and greeting ---------- */
 .band { background: var(--navy); color: #fff; border-bottom: 4px solid var(--tan); }
-.top { position: sticky; top: 0; z-index: 10; background: var(--navy); border-bottom: 1px solid var(--navy-line); }
-.top-in { max-width: 880px; margin: 0 auto; display: flex; align-items: center; gap: 14px; padding: 10px 24px; min-height: 64px; }
 .brand img { display: block; height: 40px; width: auto; }
-.top-name { font-weight: 700; font-size: 16px; color: var(--on-navy); padding-left: 14px; border-left: 1px solid var(--navy-line); }
 .demo { font-size: 13px; font-weight: 700; color: var(--navy); background: var(--tan-light); padding: 2px 10px; border-radius: var(--r-round); }
 .me { margin-left: auto; position: relative; display: flex; align-items: center; gap: 8px; border: 1px solid var(--navy-line); border-radius: var(--r-round); padding: 4px 12px 4px 4px; transition: border-color var(--fast), background var(--fast); }
 .me:hover { border-color: var(--tan-light); }
@@ -154,15 +151,6 @@ svg { flex: none; fill: currentColor; }
 .hello-date { margin: 0 0 6px; color: var(--tan-light); font-weight: 700; font-size: 16px; }
 .hello h1 { margin: 0; font-size: clamp(34px, 5.4vw, 50px); line-height: 1.05; font-weight: 400; letter-spacing: -.01em; text-wrap: balance; }
 .hello-sum { margin: 12px 0 0; color: var(--on-navy); font-size: 18px; max-width: 48ch; }
-.ring { position: relative; margin: 0; width: 136px; height: 136px; flex: none; }
-.ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
-.ring circle { fill: none; stroke-width: 9; }
-.ring-track { stroke: var(--navy-line); }
-.ring-claimed { stroke: rgba(163, 149, 128, .45); stroke-dasharray: 0 100; transition: stroke-dasharray 700ms var(--ease-out); }
-.ring-done { stroke: var(--tan-light); stroke-dasharray: 0 100; transition: stroke-dasharray 700ms var(--ease-out); }
-.ring figcaption { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; line-height: 1.05; }
-.ring strong { font-size: 40px; font-weight: 400; color: #fff; }
-.ring figcaption span { font-size: 14px; color: var(--on-navy); margin-top: 2px; }
 
 /* ---------- page ---------- */
 .page { max-width: 880px; margin: 0 auto; padding: 28px 24px 120px; }
@@ -172,70 +160,27 @@ svg { flex: none; fill: currentColor; }
 .pills { display: flex; padding: 4px; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; scrollbar-width: none; }
 .pills button { min-height: 38px; padding: 0 14px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); font-weight: 700; font-size: 15px; white-space: nowrap; transition: background var(--fast), color var(--fast); }
 .pills button:hover { background: var(--soft); color: var(--plum); }
-.pills button[aria-selected="true"] { background: var(--primary); color: #fff; }
+.pills button[aria-selected="true"], .pills button[aria-pressed="true"] { background: var(--primary); color: #fff; }
 .pills .n { margin-left: 6px; font-weight: 400; opacity: .75; }
 .search { position: relative; display: flex; align-items: center; flex: 0 1 300px; }
 .search svg { position: absolute; left: 14px; width: 18px; height: 18px; color: var(--muted); }
 .search input { width: 100%; min-height: 46px; padding: 0 40px 0 42px; border-radius: var(--r-ctl); border: 1px solid var(--line-strong); background: var(--surface); font-size: 16px; transition: border-color var(--fast), box-shadow var(--fast); }
 .search input::placeholder { color: var(--muted); }
 .search input:focus { outline: none; border-color: var(--indigo); box-shadow: 0 0 0 3px var(--focus-glow); }
-.search kbd { position: absolute; right: 12px; font: 700 13px var(--font); color: var(--muted); background: var(--soft); border-radius: 6px; padding: 1px 8px; }
-.search input:focus + kbd, .search input:not(:placeholder-shown) + kbd { display: none; }
 
-/* ---------- cards ---------- */
-.cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.card { position: relative; border-radius: var(--r-card); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); transition: box-shadow var(--mid) var(--ease-out), border-color var(--fast), transform var(--mid) var(--ease-out); }
-.card:hover { box-shadow: var(--shadow-lift); border-color: var(--line-strong); transform: translateY(-1px); }
-.card:active { transform: translateY(0) scale(.997); }
-.card.is-pinned { border-color: var(--tan); }
-.card.is-mine { border-color: var(--indigo); }
-.card-open { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 20px 24px 0; border-radius: inherit; }
-.card-open:focus-visible { outline-offset: -3px; }
-.card-top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding-right: 44px; }
-.rank { font-size: 15px; font-weight: 700; color: var(--muted); }
-.money { margin-left: auto; font-weight: 700; font-size: 17px; color: var(--plum); white-space: nowrap; }
-.money small { font-weight: 400; color: var(--muted); font-size: 15px; margin-left: 5px; }
-.card-title { display: block; font-size: clamp(20px, 2.6vw, 23px); line-height: 1.25; font-weight: 700; color: var(--indigo); text-wrap: pretty; }
-/* the footer sits outside the card's button (so the job ref can be a link); a click on the rest of it opens the task */
-.card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 12px 130px 20px 24px; color: var(--muted); font-size: 16px; cursor: pointer; }
-.card-foot span, .card-foot .ref-link { display: inline-flex; align-items: center; gap: 6px; }
-.ref-link { color: inherit; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; transition: color var(--fast), text-decoration-color var(--fast); }
-.ref-link:hover { color: var(--indigo); text-decoration-color: currentColor; }
-.card-foot svg { width: 17px; height: 17px; }
 .soon { color: var(--tan-dark); font-weight: 700; }
 .late { color: var(--error); font-weight: 700; }
-.card-who { position: absolute; right: 20px; bottom: 16px; display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; color: var(--plum); }
 .avatar { width: 32px; height: 32px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 14px; font-weight: 700; color: #fff; background: var(--navy-block); flex: none; }
 .avatar.me { background: var(--tan); }
-.claim-quick { min-height: 42px; padding: 0 20px; border-radius: var(--r-ctl); border: 0; background: var(--primary); color: #fff; font-weight: 700; font-size: 16px; transition: background var(--fast), transform var(--fast); }
-.claim-quick:hover { background: var(--primary-hover); }
-.claim-quick:active { transform: scale(.97); }
-.pin { position: absolute; top: 12px; right: 12px; width: 44px; height: 44px; border-radius: 50%; border: 0; background: transparent; color: var(--line-strong); display: grid; place-items: center; transition: background var(--fast), color var(--fast); }
-.pin:hover { background: var(--soft); color: var(--muted); }
-.pin svg { width: 21px; height: 21px; transition: transform var(--mid) var(--ease-out); }
-.pin[aria-pressed="true"] { color: var(--tan); }
-.pin[aria-pressed="true"] svg { transform: rotate(-12deg); }
 
 /* type tags: three brand tints. The word carries the meaning; the tint only helps the eye group them */
 .tag { display: inline-flex; align-items: center; height: 26px; padding: 0 11px; border-radius: var(--r-round); font-size: 14px; font-weight: 700; white-space: nowrap; background: var(--soft); color: var(--plum); }
 .t-reply, .t-chase { background: var(--icon-tint); color: var(--indigo); }
 .t-bill, .t-admin { background: var(--note-bg); color: var(--tan-dark); }
 
-.done-head { margin: 36px 0 12px; font-size: 17px; font-weight: 700; color: var(--muted); }
-.cards-done .card { background: transparent; box-shadow: none; border-style: dashed; }
-.cards-done .card:hover { transform: none; background: var(--surface); }
-.cards-done .card-open { padding: 14px 20px 0; }
-.cards-done .card-title { font-size: 18px; color: var(--muted); }
-.cards-done .card-top { margin-bottom: 4px; }
-.cards-done .card-foot { padding: 6px 130px 14px 20px; font-size: 15px; }
-.done-mark { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--navy-block); color: #fff; }
-.done-mark svg { width: 14px; height: 14px; }
 
-.empty { text-align: center; color: var(--muted); padding: 44px 20px; border: 1px dashed var(--line-strong); border-radius: var(--r-card); background: var(--surface); }
 .link-btn { margin: 20px auto 0; display: block; background: none; border: 0; color: var(--indigo); font-weight: 700; text-decoration: underline; text-underline-offset: 4px; min-height: 44px; }
 
-/* first paint only: the cards settle in one after another, in rank order */
-.cards.intro .card { animation: rise 380ms var(--ease-out) both; animation-delay: calc(var(--i) * 40ms); }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 
 /* ---------- the sheet ---------- */
@@ -385,6 +330,7 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 
 /* ---------- toast ---------- */
 .toast { position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 100; display: flex; align-items: center; gap: 14px; max-width: min(640px, calc(100vw - 24px)); padding: 8px 8px 8px 18px; border-radius: 12px; background: var(--navy-block); color: #fff; font-weight: 700; font-size: 16px; border-bottom: 3px solid var(--tan); box-shadow: var(--toast-shadow); animation: toast-in 240ms var(--ease-out); }
+.sheet > .toast { bottom: 96px; }       /* clear of the sheet's own buttons */
 #toast-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } }
 .toast button { min-height: 38px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--tan-light); background: transparent; color: #fff; font-weight: 700; }
@@ -398,28 +344,20 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 
 /* ---------- phones ---------- */
 @media (max-width: 760px) {
-  .top-in { padding: 8px 14px; gap: 10px; min-height: 56px; }
   .brand img { height: 32px; }
-  .top-name { display: none; }
   .hello { padding: 26px 16px 30px; gap: 16px; align-items: flex-start; }
   .hello-sum { font-size: 16px; }
-  .ring { width: 92px; height: 92px; }
-  .ring strong { font-size: 28px; }
-  .ring figcaption span { font-size: 12px; }
   .page { padding: 20px 12px 110px; }
   .search { flex: 1 1 100%; }
   .pills { width: 100%; }
   .pills button { flex: 1; padding: 0 8px; font-size: 14px; }
   .pills .n { margin-left: 4px; }
-  .card-open { padding: 16px 16px 0; }
-  .card-foot { padding: 12px 16px 14px; gap: 4px 14px; font-size: 15px; }
-  .cards-done .card-foot { padding-right: 20px; }
-  .card-who { position: static; padding: 0 16px 14px; }
   .sheet-in { inset: 8px 0 0; border-radius: 16px 16px 0 0; }
   .s-head { padding: 20px 18px 18px; }
   .icon-btn { top: 12px; right: 12px; }
   .s-body { grid-template-columns: 1fr; padding: 22px 16px 32px; gap: 8px; }
   .s-actions { padding: 10px 12px max(10px, env(safe-area-inset-bottom)); }
+  .sheet > .toast { bottom: 132px; }
   .s-buttons { gap: 8px; }
   .s-buttons .btn, .s-buttons .menu-wrap { flex: 1 1 40%; }
   .s-buttons .menu-wrap .btn { width: 100%; }
@@ -430,12 +368,9 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; }
-  .card:hover { transform: none; }
 }
 
 /* ---------- the report pack: questions and photos the drafter needs ---------- */
-.card-foot .pack-ready { color: var(--ok); font-weight: 700; }
-.card-foot .pack-wait { color: var(--tan-dark); font-weight: 700; }
 .pack { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--tan); border-radius: var(--r-card); padding: 20px 22px; }
 .pack-meter { display: grid; gap: 4px; min-width: 120px; font-size: 14px; color: var(--muted); font-weight: 700; }
 .pack-meter .track { display: flex; height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; }
@@ -513,7 +448,7 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
   .pack-drop { width: 88px; height: 72px; }
 }
 
-/* ---------- the left menu: today's board, the full board, reports ---------- */
+/* ---------- the left menu ---------- */
 .app { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100dvh; }
 .side { position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; gap: 18px; padding: 22px 16px; background: var(--navy); color: #fff; border-right: 4px solid var(--tan); }
 .side .brand img { height: 44px; }
@@ -538,9 +473,6 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .main-col .band { border-bottom: 4px solid var(--tan); }
 .main-col .hello { max-width: 960px; }
 .main-col .page { max-width: 960px; }
-/* today's board: one card under another, top to bottom in rank order, in a strip wide enough to read at a glance */
-.main-col:has(#board-view:not([hidden])) .hello, .main-col:has(#board-view:not([hidden])) .page { max-width: 1120px; }
-#board-view .cards { grid-template-columns: minmax(0, 1fr); }
 /* the all jobs table uses the whole window, so a full row fits without scrolling sideways */
 .main-col:has(#jobs-view:not([hidden]) .jobs-table) .hello, .main-col:has(#jobs-view:not([hidden]) .jobs-table) .page { max-width: none; }
 
@@ -879,13 +811,13 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
   .ag-form { padding: 12px; }
 }
 
-/* ---------- BanksSign ---------- */
+/* ---------- Banks-E-Sign ---------- */
 .sign > .btn { margin-bottom: 18px; }
 .sign > .ag-form { margin-bottom: 18px; }
 .ag-job { font-weight: 700; color: var(--indigo); }
 .ag-job:hover { color: var(--plum); }
 
-/* ---------- BanksSign: emailing signers from the sender's Outlook ---------- */
+/* ---------- Banks-E-Sign: emailing signers from the sender's Outlook ---------- */
 .ag-notify { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--ground); }
 .ag-notify input[type="checkbox"] { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--indigo); }
 .ag-notify label { font-size: 15px; font-weight: 700; color: var(--plum); line-height: 22px; }
@@ -896,13 +828,14 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .ag-mail { flex-basis: 100%; font-size: 14px; color: var(--muted); }
 .ag-mail-failed { color: var(--error); }
 
-/* ---------- Today's priority (a job put on today's board from All jobs) ---------- */
+/* ---------- Claim, on All jobs ---------- */
 .t-priority { background: var(--tan-fill); color: #fff; }
-.btn-priority { border-color: var(--tan); color: var(--tan-dark); }
-.btn-priority:hover { background: var(--note-bg); }
+.btn-claim { border-color: var(--primary); color: var(--indigo); }
+.in-day { color: var(--ok); font-weight: 700; font-size: 14px; }
+.jc-links .in-day { align-self: center; font-size: 16px; }
 .jobs-today .btn { min-height: 34px; padding: 4px 10px; white-space: normal; line-height: 1.2; text-align: center; }
 
-/* ---------- BanksSign: signed PDF saved to the job folder; client filled in from the job card ---------- */
+/* ---------- Banks-E-Sign: signed PDF saved to the job folder; client filled in from the job card ---------- */
 .ag-save { margin: 10px 0 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--ground); color: var(--plum); font-size: 14px; overflow-wrap: anywhere; }
 .ag-save-ok { border-color: var(--ok-line); background: var(--ok-bg); color: var(--ok-strong); font-weight: 700; }
 .ag-save-ok span { font-weight: 400; color: var(--muted); }
@@ -912,7 +845,7 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 .ag-pick .ag-label { flex-basis: 100%; }
 .ag-filled { grid-column: 2 / -1; color: var(--tan-dark); font-weight: 700; }
 @media (max-width: 760px) { .ag-filled { grid-column: 2; } }
-/* BanksSign: the template's fields (agreements.js, "the Banks template") */
+/* Banks-E-Sign: the template's fields (agreements.js, "the Banks template") */
 .ag-tpl { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--ground); }
 .ag-radio { display: flex; gap: 8px; align-items: center; font-size: 15px; }
 .ag-radio input { width: 18px; height: 18px; accent-color: var(--primary); }
@@ -1028,9 +961,8 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 }
 
 /* ---------- My day, the lanes, tasks and the Archive (work.js) ---------- */
-.add-task { min-height: 46px; border: 0; border-radius: var(--r-ctl); background: var(--tan); color: #fff; font-weight: 700; font-size: 16px; transition: background var(--fast); }
-.add-task:hover { background: var(--tan-fill); }
-.day-bar { margin-bottom: 18px; display: flex; }
+.day-bar { margin-bottom: 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.day-search { max-width: 420px; margin: 0 0 12px; }
 .day-sec { margin: 0 0 28px; }
 .day-sec h2 { display: inline-flex; align-items: baseline; gap: 10px; margin: 0 0 4px; font-size: 21px; color: var(--indigo); }
 .day-sec h2 .n { font-size: 16px; font-weight: 400; color: var(--muted); }
@@ -1063,7 +995,6 @@ a.day-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 .day-time, .jc-cell select { padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--surface); color: var(--plum); font-size: 15px; }
 .btn-done { background: #1E6B34; border-color: #1E6B34; color: #fff; }
 .btn-done:hover { background: #17552A; border-color: #17552A; }
-.t-fixed { background: var(--error-fill); color: #fff; }
 /* the buttons on a job's page */
 .jc-manage { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px 22px; margin: 0 0 18px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); }
 .jc-cell { display: grid; align-content: start; justify-items: start; gap: 4px; }
@@ -1099,7 +1030,8 @@ a.day-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 .ask-acts { display: flex; gap: 8px; }
 .main-col:has(#day-view:not([hidden])) .hello, .main-col:has(#day-view:not([hidden])) .page { max-width: 1120px; }
 @media (max-width: 760px) {
-  .add-task { order: 2; min-height: 36px; padding: 0 14px; font-size: 14px; }
+  .day-bar .pills { width: auto; flex: 1 1 auto; }
+  .day-search { max-width: none; }
   .day-row { flex-wrap: wrap; gap: 10px 12px; padding: 14px; align-items: flex-start; }
   .day-main { flex: 1 1 calc(100% - 40px); }
   .day-n { width: auto; }

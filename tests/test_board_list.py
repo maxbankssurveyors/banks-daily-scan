@@ -81,7 +81,8 @@ check("done today: off tomorrow's board", t[0] not in ids2)
 check("snoozed: off the board until its date", t[1] not in ids2)
 check("pinned goes first, even with a low score", ids2[0] == tasks[11]["id"] and items[tasks[11]["id"]]["Rank"] == 1)
 check("claims and notes carry over to the next day", t[2] in ids2 and items[t[2]]["ClaimedBy"] == "Ann" and "left a message" in items[t[2]]["Notes"])
-check("tasks not picked keep their old board date", items[t[1]]["BoardDate"] == "2027-01-11" and items[t[2]]["BoardDate"] == "2027-01-12")
+check("tasks not picked keep their old board date", items[t[0]]["BoardDate"] == "2027-01-11" and items[t[2]]["BoardDate"] == "2027-01-12")
+check("a put-off card goes with the new board, so the page can hide its job until the date", items[t[1]]["BoardDate"] == "2027-01-12")
 
 later = dt.date(2027, 1, 19)
 board3 = BL.publish(lst, tasks, later, team, log=lambda s: None)
@@ -292,6 +293,76 @@ check("a step done from My day is back once its own date has come", len(_c[0]) =
 _c = BL.carry_over([dict(_t(1, "respond", "Email Pat"), due_back=True)], {"C1-1|respond|next-step": _row("Email Pat")}, dt.date(2026, 12, 29))
 check("a step ticked on the card and due back today is shown again", len(_c[0]) == 1 and _c[3]["C1-1|respond|next-step"]["Done"] == "")
 check("who has what is read from the board that is up", BL.planned_on({BL.META: {"BoardDate": "2026-12-28"}, "a": {"BoardDate": "2026-12-28", "Task": '{"planned_for": "Luke"}'}, "b": {"BoardDate": "2026-12-24", "Task": '{"planned_for": "Josh"}'}}) == {"a": "Luke"})
+
+# --- jobs claimed on the page ("claim" in the job's state): whose day, which briefs, and carried with the step
+_two = [{"name": "Luke", "hours": 0.3, "role": "surveying"}, {"name": "Josh", "hours": 7.5, "role": "surveying"}]
+_st = lambda name, tid, step="Draw the plan": {"TaskId": "_state|C930-1", "Notes": json.dumps({"claim": {"name": name, "task": tid, "step": step, "by": name or "Luke", "at": "2027-01-10T09:00:00Z"}})}
+_step = lambda kind="build", title="Draw the plan", **kw: dict({"id": f"C930-1|{kind}|next-step", "job": "C930-1", "kind": kind, "task": title, "why": "next", "effort": 1.0, "score": 1, "value": 1, "person": "Surveyor", "owner": "Josh"}, **kw)
+_busy = _mk(40, "review", 0.25, owner="Luke", value=9000)
+_id = "C930-1|build|next-step"
+def _plan(rows, tasks, team=_two):
+    b, ch, used = BL.plan_team(tasks, {r["TaskId"]: r for r in rows}, _day, team)
+    return {t["id"]: t["planned_for"] for t in b}, ch
+w, ch = _plan([_st("Luke", _id)], [_busy, _step()])
+check("job claim: the claimer's day, even when full", w.get(_id) == "Luke" and ch == {})
+w, _ = _plan([_st("Luke", _id)], [_step(owner="Someone Away")], _two[1:])
+check("job claim: claimer not in today: still theirs, still on the board for its brief", w == {_id: "Luke"})
+w, _ = _plan([_st("", _id), {"TaskId": _id, "ClaimedBy": "Luke"}], [_step()])
+check("job claim released: beats the older claim on the card", w == {_id: "Josh"})
+w, _ = _plan([_st("Luke", "C930-1|bill|fee-account", "Raise the fee account")], [_step()])
+check("job claim: only for the step it was made on", w == {_id: "Josh"})
+w, ch = _plan([_st("Luke", _id)], [_step(title="Draw the site plan")])
+check("job claim: the step reworded keeps it", w == {_id: "Luke"} and not ch)
+w, ch = _plan([_st("Luke", "C930-1|admin|next-step")], [_step()])
+check("job claim: same step, new id: kept, and put on the new card for the page", w == {_id: "Luke"} and ch[_id]["ClaimedBy"] == "Luke")
+_up = {"TaskId": BL.META, "BoardDate": "2027-01-08"}
+w, ch = _plan([_up, _st("Luke", "C930-1|admin|next-step"), {"TaskId": _id, "ClaimedBy": "", "BoardDate": "2027-01-08"}], [_step()])
+check("job claim moved once: unclaiming the new card sticks", w == {_id: "Josh"} and not ch)
+for _old in ("Bea", ""):
+    w, ch = _plan([_up, _st("Luke", "C930-1|admin|next-step"), {"TaskId": _id, "ClaimedBy": _old, "BoardDate": "2026-12-01"}], [_step()])
+    check(f"job claim: a new id with a row from long ago still gets the claim (row said {_old or 'nobody'})", w == {_id: "Luke"} and ch[_id]["ClaimedBy"] == "Luke")
+w, ch = _plan([_st("", _id), {"TaskId": _id, "ClaimedBy": "Luke"}], [_step()])
+check("job claim released: taken off the card too, so it stays let go once the job moves to another step", ch == {_id: {"ClaimedBy": ""}})
+w, ch = _plan([_st("Luke", _id), {"TaskId": _id, "ClaimedBy": "Luke"}], [_step()])
+check("job claim the card already shows: nothing to write", w == {_id: "Luke"} and not ch)
+w, ch = _plan([_st("", "C930-1|admin|next-step"), {"TaskId": "C930-1|admin|next-step", "Title": "Draw the plan", "ClaimedBy": "Luke"}], [_step()])
+check("job claim released, then a new id: the old card claim does not come back", w == {_id: "Josh"} and ch[_id]["ClaimedBy"] == "")
+w, ch = _plan([_st("Luke", "C930-1|admin|next-step")], [_step(title="Send the claim form")])
+check("job claim: a different step never takes it", w == {_id: "Josh"} and not ch)
+w, ch = _plan([{"TaskId": "C930-1|admin|next-step", "Title": "Draw the plan", "ClaimedBy": "Luke"}], [_step()])
+check("card claim: moved to a new id, it counts the same morning", w == {_id: "Luke"} and ch[_id]["ClaimedBy"] == "Luke")
+w, _ = _plan([{"TaskId": "_state|C930-1", "Notes": "not json"}, {"TaskId": _id, "ClaimedBy": "Luke"}], [_step()])
+check("job claim: an unreadable state leaves the card's claim", w == {_id: "Luke"})
+b, _ = BL.pick([_step()] + tasks, {"_state|C930-1": _st("Luke", _id)}, today, 2.0)
+check("job claim: carried on a team with no roles too", b[0]["id"] == _id)
+fc = FakeList(); lc = BL.JobBoardList(lambda: "tok", "S", "L", fc); seen_c = []
+fc.items = {"100": _st("Luke", "C930-1|admin|next-step")}
+BL.publish(lc, [_step()], _day, _two, log=lambda s: None, brief_fn=lambda b: seen_c.extend(t["id"] for t in b) or {})
+check("job claim: a brief is written and the new card carries the claim; the job's state is not rewritten",
+      seen_c == [_id] and fc.by_task()[_id]["ClaimedBy"] == "Luke" and fc.by_task()["_state|C930-1"] == _st("Luke", "C930-1|admin|next-step"))
+check("claimed steps, for the job's page", BL.claimed_ids([_step()], {"_state|C930-1": _st("Luke", "C930-1|admin|next-step")}) == {_id}
+      and BL.claimed_ids([_step()], {"_state|C930-1": _st("", _id)}) == set() and BL.claimed_ids([_step()], None) == set())
+
+# --- Not today: a put-off card stays with the page (off the board itself), so its job stays hidden until the date
+def _off(until, extra=None, day=_day, tasks=None):
+    f = FakeList(); f.items = {"100": dict({"TaskId": _id, "Title": "Draw the plan", "BoardDate": "2027-01-08", "Rank": 1, "Task": '{"title": "Draw the plan", "steps": ["old brief"]}', "SnoozedUntil": until}, **(extra or {}))}
+    l = BL.JobBoardList(lambda: "tok", "S", "L", f); seen = []
+    b = BL.publish(l, tasks or [_step()], day, _two, log=lambda s: None, brief_fn=lambda b: seen.extend(t["id"] for t in b) or {})
+    return [t["id"] for t in b], seen, f.by_task(), l
+_iso = _day.isoformat(); _later = (_day + dt.timedelta(days=3)).isoformat()
+b, seen, rows_, l = _off(_later)
+check("put off: not on the board and no brief written, but the page still gets its card, as it was", b == [] and seen == []
+      and rows_[_id]["BoardDate"] == _iso and rows_[_id]["SnoozedUntil"] == _later and "old brief" in rows_[_id]["Task"])
+check("put off: not counted as on the board", _id not in BL.on_board(l.last_read))
+BL.publish(l, [_step()], _day, _two, force=True, log=lambda s: None)
+check("put off: a rebuild the same day keeps it", l.http.by_task()[_id]["BoardDate"] == _iso)
+b, _, rows_, _ = _off(_iso)
+check("put off until today: back on the board", b == [_id])
+b, _, rows_, _ = _off(_later, {"Done": json.dumps({"by": "Luke", "at": f"{_iso}T08:00:00Z", "what": "sent"})})
+check("put off, then done: not sent again", b == [] and rows_[_id]["BoardDate"] == "2027-01-08")
+b, _, rows_, _ = _off(_later, tasks=[_step("admin")])
+check("put off, then the step has a new id: the new card is put off and can be read", b == [] and rows_["C930-1|admin|next-step"]["BoardDate"] == _iso
+      and json.loads(rows_["C930-1|admin|next-step"]["Task"])["title"] == "Draw the plan" and rows_["C930-1|admin|next-step"]["Title"] == "Draw the plan")
 
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

@@ -1,4 +1,4 @@
-// Agreements: e-signing on each job's page and on BanksSign, its own page in the menu. desk/sign/README.md is the contract.
+// Agreements: e-signing on each job's page and on Banks-E-Sign, its own page in the menu. desk/sign/README.md is the contract.
 // Staff send a PDF for signing. Each signer gets a private link. With notify=email (the default) the desk Worker
 // emails each signer their link from the sender's own Outlook when it is their turn; "Copy link" is always there
 // as the fallback. Signers sign in order. When everyone has signed, the board builds the signed copy in a staff
@@ -115,7 +115,7 @@ function liveAgreements(api) {
   const one = (id) => `/${encodeURIComponent(id)}`;
   return {
     demo: false,
-    // one job's agreements, or with no job every agreement (BanksSign)
+    // one job's agreements, or with no job every agreement (Banks-E-Sign)
     async list(ref) { return (await json(await call(ref ? `?job=${encodeURIComponent(ref)}` : "?status=all"), "The agreements could not be loaded")).agreements || []; },
     async detail(id) { return json(await call(one(id)), "The agreement could not be loaded"); },
     async document(id) {
@@ -126,7 +126,7 @@ function liveAgreements(api) {
     async send(form) { return (await json(await call("", { method: "POST", body: form }), "The agreement was not sent")).agreement; },
     async withdraw(id, reason) { return (await json(await post(`${one(id)}/void`, { reason }), "It was not withdrawn")).agreement; },
     async downloaded(id) { await json(await post(`${one(id)}/downloaded`, {}), "The download was not recorded"); },
-    // is this person's Outlook connected, so BanksSign can email signers from it
+    // is this person's Outlook connected, so Banks-E-Sign can email signers from it
     async mail() { return json(await call("", {}, "/mail"), "Could not check your Outlook"); },
     // (re)send the email to the signer whose turn it is
     async email(id, position) { return (await json(await post(`${one(id)}/email/${encodeURIComponent(position)}`, {}), "The email was not sent")).agreement; },
@@ -414,7 +414,7 @@ function envelopeItem(a, store, { replace, say }, fresh, showJob = false) {
   const head = el("div", "ag-env-head");
   head.append(el("h4", null, a.title), el("span", `ag-chip ag-chip-${k}`, CHIP[k]));
   li.append(head);
-  if (showJob && a.job_ref) {   // on BanksSign, which job it is for
+  if (showJob && a.job_ref) {   // on Banks-E-Sign, which job it is for
     const j = el("a", "ag-job", a.job_ref); j.href = `#job=${encodeURIComponent(a.job_ref)}`;
     const p = el("p", "ag-meta"); p.append("Job ", j);
     li.append(p);
@@ -680,7 +680,7 @@ const SIGN_KINDS = [
 ];
 const OTHER_KIND = "Something else";
 function sendForm(ref, store, { sent, cancel }, jobs = null) {
-  const formKey = ref || "sign";   // for element ids; BanksSign has no job until one is picked
+  const formKey = ref || "sign";   // for element ids; Banks-E-Sign has no job until one is picked
   const f = el("form", "ag-form");
   f.append(el("h4", null, "Send an agreement for signing"));
   let file = null, rows = [{ name: "", role: "", email: "" }];
@@ -733,7 +733,7 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
     drawRows();
   }
 
-  // which job, on BanksSign (on a job's page it is that job)
+  // which job, on Banks-E-Sign (on a job's page it is that job)
   let jobIn = null;
   if (!ref) {
     const jId = "ag-job-sign", listId = "ag-job-list";
@@ -976,7 +976,7 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
     mailNote.hidden = !(notify.checked && lastMail && lastMail.connected === false);
     if (!mailNote.hidden) mailNote.append(`${NOT_CONNECTED} `, connectLink(lastMail.connect_url), ". You can still send it and copy each link yourself.");
   };
-  // ask whether this person's Outlook is connected: on opening the form, and on BanksSign load
+  // ask whether this person's Outlook is connected: on opening the form, and on Banks-E-Sign load
   f.checkMail = async () => {
     try { if (store.mail) lastMail = await store.mail(); } catch { /* not known: say nothing */ }
     showMailNote();
@@ -1067,7 +1067,7 @@ function sendForm(ref, store, { sent, cancel }, jobs = null) {
   f.append(row, msg);
   const reset = () => {
     f.reset(); file = null; pick.value = ""; rows = [{ name: "", role: "", email: "" }]; showFile(); drawRows(); showMailNote(); fileErr.textContent = ""; msg.textContent = "";
-    fillFrom(ref);   // a job's page starts again with its client filled in; BanksSign's empty job field clears the pick list
+    fillFrom(ref);   // a job's page starts again with its client filled in; Banks-E-Sign's empty job field clears the pick list
   };
   back.onclick = () => { reset(); cancel(); };
 
@@ -1122,7 +1122,7 @@ async function badPdf(file) {
   return "";
 }
 
-// ---------------- BanksSign: every agreement on one page ----------------
+// ---------------- Banks-E-Sign: every agreement on one page ----------------
 // Filters: waiting for signatures (out, in date), signed, needs a look (declined or expired), withdrawn, all.
 const PAGE_FILTERS = [
   ["waiting", "Waiting", (a) => chipKey(a) === "out"],
@@ -1158,7 +1158,7 @@ export function signPage(root, store, { jobs, onCount } = {}) {
   openBtn.onclick = () => { form.hidden = false; openBtn.hidden = true; openBtn.setAttribute("aria-expanded", "true"); form.querySelector("input")?.focus(); showPageNote(); form.checkMail(); };
   form.checkMail().then(showPageNote);   // on load: is this person's Outlook connected?
 
-  // filters and search, like Today's board
+  // filters and search, like All jobs
   const bar = el("nav", "filters"); bar.setAttribute("aria-label", "Show");
   const pills = el("div", "pills"); pills.setAttribute("role", "tablist");
   const search = el("label", "search");

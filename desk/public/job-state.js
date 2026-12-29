@@ -4,10 +4,13 @@
 // A job's state (kept in its "_state|<ref>" List item; the morning run reads it, shared/board_list.job_states):
 //   stage {value, was, by, at}    deadline {date, fixed, was, by, at}    owner "Luke"    hours 0.5, hours_task    today "2026-12-29"
 //   step_done {by, at, task, step, chase, took, before}    parked {task id: look-again date}    help {by, at, why}
+//   claim {name, task, step, by, at, was}: who is doing that step; name "" once let go or done, so it beats an older claim on the
+//     card. was: who it was taken over from, so Undo can give it back
 //   completed {by, at, sent, invoiced, paid, n, owed}      log [{by, at, text}], the newest 60
-// A task someone added ("_todo|<id>"): {title, who, due, job, by, at, done {by, at, took}, history [{by, at, text}]}
+// A task someone added ("_todo|<id>"): {title, who, due, job, by, at, done {by, at, took}, history [{by, at, text}],
+//   group: the same on every copy of a task given to everyone}
 
-import { withState, owes } from "./day.js";
+import { withState, owes, claimFor, parked } from "./day.js";
 export class ChangeError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const bad = (m) => { throw new ChangeError(400, m); };
 
@@ -22,12 +25,31 @@ const minutes = (v) => (Number.isFinite(v) && v >= 1 && v <= 600 ? Math.round(v)
 export const timeText = (h) => { const m = Math.round(h * 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ""}`; };
 
 // -> the job's new state. body {action, ...}; ctx {me, now (ISO time), names (staff), row (the job as the morning run wrote
-// it)}. "was" is the run's own stage or date at the time, so a new one it finds later is not hidden (day.js withState).
-export function changeJob(state, body, { me, now, names, row = {} }) {
+// it), card (who the board's card for this step is claimed by; undefined when not known)}. "was" is the run's own stage or date at the time, so a new one it finds later is not hidden (day.js withState).
+export function changeJob(state, body, { me, now, names, row = {}, card }) {
   const s = { ...state }, today = now.slice(0, 10), stamp = { by: me, at: now };
   const log = (text) => { s.log = [...(Array.isArray(state.log) ? state.log : []), { ...stamp, text }].slice(-60); };
   const unpark = () => { if (s.parked && s.step_done) { const { [s.step_done.task]: _, ...rest } = s.parked; s.parked = rest; } };
+  const plan = { task: row.Plan?.task || "", step: row.Plan?.step || "" }, claim = claimFor(state, row.Plan) || (card ? { ...plan, name: card, by: card, at: now } : null), has = claim?.name || "";
+  const setClaim = (name, was) => { s.claim = { name, ...plan, ...stamp, ...(was && { was }) }; };
+  const isStep = (body.task || "") === plan.task && (!!plan.task || line(body.step, 300) === line(plan.step, 300));
+  const sameStep = () => { if (!isStep) throw new ChangeError(409, "This job has moved on to a new step. Refresh the page to see it."); };
   switch (body.action) {
+    case "claim": {
+      sameStep();
+      if (state.completed) throw new ChangeError(409, "This job is completed. Reopen it first.");
+      const done = parked({ ...row, _st: state }, today);
+      if (done) throw new ChangeError(409, `${done.by} has ticked this off. Put it back first if it still needs doing.`);
+      if (has && has !== me && has !== (body.expect || "")) throw new ChangeError(409, `${has} claimed this a moment ago.`);
+      setClaim(me, has === me ? claim.was : has); if (has !== me) log("Claimed");
+      break;
+    }
+    case "unclaim": {               // back: Undo of a take-over, to whoever had it before
+      sameStep();
+      if (has !== me) throw new ChangeError(409, has ? `${has} has this now, so it was not changed.` : "Nobody has claimed this now.");
+      const to = body.back === true && names.includes(claim.was) ? claim.was : "";
+      setClaim(to); log(to ? `Unclaimed: back with ${to}` : "Unclaimed"); break;
+    }
     case "stage": {
       const value = line(body.value, 120) || bad("Write the stage first.");
       s.stage = { value, was: row.Stage || "", ...stamp }; log(value === state.stage?.value ? `Stage confirmed: ${value}` : `Stage set to: ${value}`);
@@ -42,7 +64,7 @@ export function changeJob(state, body, { me, now, names, row = {} }) {
     }
     case "owner":
       if (body.name && !names.includes(body.name)) bad("Choose someone from the team.");
-      s.owner = body.name || ""; log(s.owner ? `Given to ${s.owner}` : "Owner removed");
+      s.owner = body.name || ""; setClaim(""); log(s.owner ? `Given to ${s.owner}` : "Owner removed");
       break;
     case "hours":
       if (!Number.isFinite(body.value) || body.value < 5 / 60 - 1e-6 || body.value > 4) bad("Choose a time from 5 minutes to 4 hours.");
@@ -55,19 +77,22 @@ export function changeJob(state, body, { me, now, names, row = {} }) {
       const step = line(body.step, 300), task = line(body.task, 255), now_ = withState(row, state, today);
       const fixed = now_["Deadline kind"] === "fixed" && now_.Deadline >= today ? now_.Deadline : "";
       if (fixed && body.chase > fixed && body.met !== true) bad(`There is a fixed deadline on ${uk(fixed)}. Choose that day or sooner, or tick that it has been met.`);
-      s.step_done = { ...stamp, step, task, chase: body.chase, took: minutes(body.took), before: { deadline: state.deadline, today: state.today, hours: state.hours, hours_task: state.hours_task } };
+      s.step_done = { ...stamp, step, task, chase: body.chase, took: minutes(body.took), before: { deadline: state.deadline, today: state.today, hours: state.hours, hours_task: state.hours_task, claim: (isStep && claim) || undefined } };
       s.parked = Object.fromEntries(Object.entries(state.parked || {}).filter(([, d]) => d > today));
       if (task) s.parked[task] = body.chase;
       if (fixed && body.met === true) s.deadline = { date: "", fixed: false, was: row.Deadline || "", ...stamp };
-      delete s.today; delete s.hours; delete s.hours_task;
+      delete s.today; delete s.hours; delete s.hours_task; if (isStep) setClaim("");
       if (fixed && body.met === true) log(`Deadline of ${uk(fixed)} met`);
       log(`Done: ${step || "the next step"}. Waiting until ${uk(body.chase)}${s.step_done.took ? `. Took ${s.step_done.took} min` : ""}`);
       break;
     }
     case "step_undo":
       if (!state.step_done) throw new ChangeError(409, "That has already been put back.");
-      for (const [k, v] of Object.entries(state.step_done.before || {})) if (k !== "deadline" && v && !s[k]) s[k] = v;
+      for (const [k, v] of Object.entries(state.step_done.before || {})) if (k !== "deadline" && k !== "claim" && v && !s[k]) s[k] = v;
       if (state.deadline?.at === state.step_done.at) { if (state.step_done.before?.deadline) s.deadline = state.step_done.before.deadline; else delete s.deadline; }   // it was cleared as met
+      if (state.claim?.at === state.step_done.at) {      // no one has claimed it since. With none before, ticking the card off put a name on it, so it stays let go
+        if (state.step_done.before?.claim) s.claim = state.step_done.before.claim; else if (card === undefined) delete s.claim;
+      }
       unpark(); delete s.step_done; log("Put back: the step was not done after all"); break;
     case "help": {
       const why = line(body.why, 200) || bad("Say in one line what you need help with.");
@@ -78,7 +103,7 @@ export function changeJob(state, body, { me, now, names, row = {} }) {
       if (typeof body.sent !== "boolean" || !["yes", "no", "none"].includes(body.invoiced) || typeof body.paid !== "boolean") bad("Answer all three questions first.");
       if (body.paid && body.invoiced === "no") bad("It can't be paid if no invoice has been raised.");
       s.completed = { ...stamp, sent: body.sent, invoiced: body.invoiced, paid: body.paid, n: row["Xero n"] || 0, owed: owes(row) };
-      delete s.today; delete s.step_done; delete s.parked; delete s.help;
+      delete s.today; delete s.step_done; delete s.parked; delete s.help; setClaim("");
       log(`Completed. Sent to the client: ${body.sent ? "yes" : "no"}. Invoice raised: ${{ yes: "yes", no: "no", none: "nothing to bill" }[body.invoiced]}. Paid: ${body.paid ? "yes" : "no"}`);
       break;
     }
@@ -101,6 +126,16 @@ export function newTodo(body, { me, now, names }) {
   return { title, who, due: body.due, job, by: me, at: now, done: null, history: who === me ? [] : [{ by: me, at: now, text: `Given to ${who}` }] };
 }
 
+// -> the task, or a copy for each person when it is for everyone, so each ticks off their own
+export const EVERYONE = "Everyone";
+export function newTodos(body, ctx) {
+  if (body.private != null && typeof body.private !== "boolean") bad("Tick or untick Private first.");      // never shared by mistake
+  if (body.who !== EVERYONE) return [newTodo(body, ctx)];
+  if (body.private === true) bad("A private task is only for you. Untick Private to give it to everyone.");
+  const group = crypto.randomUUID();
+  return ctx.names.map((who) => ({ ...newTodo({ ...body, who }, ctx), group }));
+}
+
 export function changeTodo(t, body, { me, now, names }) {
   const stamp = { by: me, at: now };
   switch (body.action) {
@@ -108,6 +143,7 @@ export function changeTodo(t, body, { me, now, names }) {
     case "undone": return { ...t, done: null };
     case "due": return isDay(body.due) ? { ...t, due: body.due } : bad("Choose a date.");
     case "pass": {
+      if (t.group) bad("Everyone has their own copy of this task, so it can't be passed on.");
       if (!names.includes(body.who)) bad("Choose who to pass it to.");
       const note = line(body.note, 300);
       return { ...t, who: body.who, history: [...(t.history || []), { ...stamp, text: `Passed to ${body.who}${note ? `: ${note}` : ""}` }].slice(-30) };

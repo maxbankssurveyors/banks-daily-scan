@@ -6,7 +6,7 @@ export const asking = () => !!document.querySelector("dialog.ask[open]");
 // save(values): saves and may throw; its message is shown in the form, which stays open with what was typed
 export function ask({ title, intro, fields, submit = "Save", go = false, save }) {
   return new Promise((resolve) => {
-    const d = el("dialog", "ask"), form = el("form"), id = `ask-${++n}`, get = {};
+    const from = document.activeElement?.dataset?.k, d = el("dialog", "ask"), form = el("form"), id = `ask-${++n}`, get = {};
     const h = el("h2", null, title); h.id = id; d.setAttribute("aria-labelledby", id);
     form.append(h); if (intro) form.append(el("p", "ask-intro", intro));
     for (const f of fields) {
@@ -46,7 +46,9 @@ export function ask({ title, intro, fields, submit = "Save", go = false, save })
       try { if (save) await save(values); out = values; d.close(); } catch (err) { msg.textContent = err.message; ok.disabled = false; }
     };
     d.onclick = (e) => { if (e.target === d) d.close(); };
-    d.onclose = () => { d.remove(); resolve(out); };
+    // the page may have been drawn again underneath: back to the same button, or one like it
+    const refocus = () => { if (from && document.activeElement === document.body) (document.querySelector(`[data-k="${CSS.escape(from)}"]`) || document.querySelector(`[data-k^="${from.split("|")[0]}|"]`))?.focus({ preventScroll: true }); };
+    d.onclose = () => { d.remove(); resolve(out); setTimeout(refocus); };
     d.showModal();
   });
 }

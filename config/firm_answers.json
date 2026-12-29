@@ -50,8 +50,8 @@
       "source": "Firm standard: terms_of_business kit (playbook.md: box sent blank in all six tested cases; failsafe 3 treat as blank)"
     },
     "route": {
-      "answer": "E-signature: admin sends it for signing from BanksSign on the job board, to the client only.",
-      "source": "Firm standard: BanksSign replaced GetSign/DocuSign for agreements on 14 Dec 2026 (terms_of_business kit route lines)"
+      "answer": "E-signature: admin sends it for signing from Banks-E-Sign on the job board, to the client only.",
+      "source": "Firm standard: Banks-E-Sign replaced GetSign/DocuSign for agreements on 14 Dec 2026 (terms_of_business kit route lines)"
     },
     "companions": {
       "answer": "Conditions of Engagement with a valuation; Form of Appointment with compulsory purchase or statutory compensation work where the acquiring body pays fees; conflict of interest letter when the firm acts for neighbours on the same scheme.",
