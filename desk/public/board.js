@@ -720,7 +720,8 @@ async function saveLead(id, action, reason) {
     return true;
   } catch (err) {
     toast(err.message);
-    leadsChanges++; await refreshLeads();   // someone else may have changed it
+    leadsChanges++;   // someone else may have changed it: read the list again, after any read already on its way
+    await leadsRead; await refreshLeads();
     return false;
   } finally { leadsChanges++; }
 }

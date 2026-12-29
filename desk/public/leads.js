@@ -122,6 +122,9 @@ function details(l) {
     const li = el("li");
     li.append(el("strong", null, [when(t.at), wayName(t.way)].filter(Boolean).join(" · ")));
     if (t.wants) li.append(el("span", null, t.wants));
+    // a touch carries its own name, phone or email only when they differ from the lead's
+    const from = [t.name, t.phone, t.email].filter(Boolean).join(" · ");
+    if (from) li.append(el("span", "lead-from", `From ${from}`));
     touches.append(li);
   }
   box.append(dl, el("h3", null, "Every time they got in touch"), touches);

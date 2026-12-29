@@ -2178,7 +2178,8 @@
      "id": "demo-1b",
      "way": "phone",
      "at": "2026-12-06T14:02:00Z",
-     "wants": "Rang to ask when someone could visit."
+     "wants": "Rang to ask when someone could visit.",
+     "phone": "07700 900733"
     }
    ]
   },
