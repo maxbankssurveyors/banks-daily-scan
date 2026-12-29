@@ -1,7 +1,7 @@
 // My day (each person's jobs and tasks, in order, filled by time), the lanes, tasks people add, the Archive, and the
 // buttons on a job's page. The sums are in day.js; what may be changed is in job-state.js.
 import { ask } from "./ask.js";
-import { LANES, laneOf, whose, dayFor, jobItem, todoItem, ranked, tier, parked, completed, archived, owes, stepHours, lookAgain } from "./day.js";
+import { LANES, laneOf, whose, dayFor, jobItem, todoItem, ranked, tier, parked, completed, archived, inArchive, finishedOn, owes, stepHours, lookAgain } from "./day.js";
 import { timeText } from "./job-state.js";
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const uk = (s) => (/^\d{4}-\d{2}-\d{2}/.test(String(s || "")) ? new Date(`${String(s).slice(0, 10)}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : String(s || ""));
@@ -198,19 +198,21 @@ export function manageBox(r, c) {
 // ---------------- the Archive ----------------
 let q = "";
 export function renderArchive(root, c) {
-  const all = c.jobs.filter(archived).sort((a, b) => completed(b).at.localeCompare(completed(a).at));
+  const all = c.jobs.filter(inArchive).sort((a, b) => finishedOn(b).localeCompare(finishedOn(a)));
   const s = el("label", "search jobs-search"), i = el("input"), count = el("p", "jobs-count"), list = el("ol", "day-list");
   i.type = "search"; i.placeholder = "Search ref, client, address, type of work or year"; i.value = q; i.autocomplete = "off"; s.append(el("span", "sr", "Search the Archive"), i);
   const draw = () => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const rows = all.filter((r) => { const hay = [r["Job ref"], r.Client, r.Address, r.Service, r["Job in short"], r.find, completed(r).at, completed(r).by].join(" ").toLowerCase(); return words.every((w) => hay.includes(w)); });
-    count.textContent = all.length ? `${rows.length} of ${all.length} completed jobs, newest first` : "No jobs have been completed on the board yet. Completed and paid jobs come here.";
+    const rows = all.filter((r) => { const hay = [r["Job ref"], r.Client, r.Address, r.Service, r["Job in short"], r.find, finishedOn(r), completed(r)?.by].join(" ").toLowerCase(); return words.every((w) => hay.includes(w)); });
+    count.textContent = all.length ? `${rows.length} of ${all.length} finished jobs, newest first` : "No finished jobs yet.";
     list.replaceChildren(...rows.map((r) => {
       const ref = r["Job ref"], d = completed(r), li = line(""), main = el("div", "day-main"), a = el("a", "day-title", `${ref} · ${r["Job in short"] || r.Service || ""}`); a.href = `#job=${encodeURIComponent(ref)}`;
       main.append(a, el("p", "day-facts", [r.Client, r.Address, r.Service].filter(Boolean).join(" · ")));
-      const chips = el("p", "day-chips"); chips.append(chip(`Completed ${uk(d.at)} by ${d.by}`));
-      if (/^Email in/.test(r["Latest update"] || "") && String(r.Updated) > d.at.slice(0, 10)) chips.append(chip(`New email since, ${uk(r.Updated)}: reopen it?`, "is-late"));
-      main.append(chips); const acts = el("div", "day-acts"); acts.append(btn("Reopen", "", () => c.change(ref, { action: "reopen" }), `Reopen ${ref}`)); li.append(main, acts); return li;
+      const chips = el("p", "day-chips"); const last = finishedOn(r);
+      if (d) chips.append(chip(`Completed ${uk(d.at)} by ${d.by}`));
+      else chips.append(chip(`Finished${last ? `, last activity ${uk(last)}` : ""}`), String(r["Job status"]).toLowerCase() === "complete" ? chip("Paid") : chip("Payment not confirmed", "is-late"));
+      if (d && /^Email in/.test(r["Latest update"] || "") && String(r.Updated) > d.at.slice(0, 10)) chips.append(chip(`New email since, ${uk(r.Updated)}: reopen it?`, "is-late"));
+      main.append(chips); const acts = el("div", "day-acts"); acts.append(d ? btn("Reopen", "", () => c.change(ref, { action: "reopen" }), `Reopen ${ref}`) : btn("Mark completed", "", () => completeJob(r, c), `Mark ${ref} completed`)); li.append(main, acts); return li;
     }));
   };
   i.oninput = () => { q = i.value.trim(); draw(); };

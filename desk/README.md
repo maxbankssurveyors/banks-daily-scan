@@ -202,6 +202,9 @@ all lanes and the jobs with nobody's name against them. An unpaid invoice is a s
 | `GET /api/todos`, `POST /api/todos`, `POST /api/todos/{id}` | tasks people add: done, undone, due, pass. In "_todo|<id>" items |
 
 A completed job is on the Debtors list until Xero shows it paid, then in the Archive. Xero wins over the person's answer.
+The Archive also lists jobs the morning run found finished that nobody has pressed Completed on (`inArchive` in `day.js`):
+"Complete", and "Payment not confirmed" (work done, billed before Xero). The second kind is labelled, and stays on the
+Debtors list until someone presses Completed and says it was paid.
 Private tasks are in D1 (`private_tasks`), not the List, because staff can open the List. Every query is limited to the
 signed-in email. Whoever manages the Cloudflare account could still read them in the database.
 

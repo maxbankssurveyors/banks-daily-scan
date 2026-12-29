@@ -2236,6 +2236,20 @@
    "Card updated": "2026-08-20",
    "Confidence": "low",
    "folder": "https://bankschartered.sharepoint.com/sites/Clients/Shared%20Documents/Clients"
+  },
+  {
+   "Job ref": "C188-2",
+   "Client": "Mrs B Fernhill",
+   "Job in short": "Barn conversion: prior approval",
+   "Service": "Planning - Prior approval / Class Q",
+   "Job status": "Payment not confirmed",
+   "Stage": "Raise the fee account",
+   "Surveyor": "Josh",
+   "Fee £": 1200,
+   "Deadline": null,
+   "Last activity": "2025-06-30",
+   "In plain English": "Permission to turn a barn into a house. The council said yes.",
+   "Confidence": "high"
   }
  ],
  "leads": [
