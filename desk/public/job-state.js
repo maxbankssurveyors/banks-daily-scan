@@ -4,13 +4,13 @@
 // A job's state (kept in its "_state|<ref>" List item; the morning run reads it, shared/board_list.job_states):
 //   stage {value, was, by, at}    deadline {date, fixed, was, by, at}    owner "Luke"    hours 0.5, hours_task    today "2026-12-29"
 //   step_done {by, at, task, step, chase, took, before}    parked {task id: look-again date}    help {by, at, why}
-//   claim {name, task, step, by, at, was}: who is doing that step; name "" once let go or done, so it beats an older claim on the
-//     card. was: who it was taken over from, so Undo can give it back
+//   claim {name, task, step, by, at, was}: who has the job, and the step it was claimed at. It lasts until the job is completed;
+//     name "" once let go, so it beats an older claim on the card. was: who it was taken over from, so Undo can give it back
 //   completed {by, at, sent, invoiced, paid, n, owed}      log [{by, at, text}], the newest 60
 // A task someone added ("_todo|<id>"): {title, who, due, job, by, at, done {by, at, took}, history [{by, at, text}],
 //   group: the same on every copy of a task given to everyone}
 
-import { withState, owes, claimFor, parked } from "./day.js";
+import { withState, owes, heldBy, parked } from "./day.js";
 export class ChangeError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const bad = (m) => { throw new ChangeError(400, m); };
 
@@ -30,7 +30,7 @@ export function changeJob(state, body, { me, now, names, row = {}, card }) {
   const s = { ...state }, today = now.slice(0, 10), stamp = { by: me, at: now };
   const log = (text) => { s.log = [...(Array.isArray(state.log) ? state.log : []), { ...stamp, text }].slice(-60); };
   const unpark = () => { if (s.parked && s.step_done) { const { [s.step_done.task]: _, ...rest } = s.parked; s.parked = rest; } };
-  const plan = { task: row.Plan?.task || "", step: row.Plan?.step || "" }, claim = claimFor(state, row.Plan) || (card ? { ...plan, name: card, by: card, at: now } : null), has = claim?.name || "";
+  const plan = { task: row.Plan?.task || "", step: row.Plan?.step || "" }, claim = heldBy(state, row.Plan, card), has = claim?.name || "";
   const setClaim = (name, was) => { s.claim = { name, ...plan, ...stamp, ...(was && { was }) }; };
   const isStep = (body.task || "") === plan.task && (!!plan.task || line(body.step, 300) === line(plan.step, 300));
   const sameStep = () => { if (!isStep) throw new ChangeError(409, "This job has moved on to a new step. Refresh the page to see it."); };
@@ -64,7 +64,7 @@ export function changeJob(state, body, { me, now, names, row = {}, card }) {
     }
     case "owner":
       if (body.name && !names.includes(body.name)) bad("Choose someone from the team.");
-      s.owner = body.name || ""; setClaim(""); log(s.owner ? `Given to ${s.owner}` : "Owner removed");
+      s.owner = body.name || ""; log(s.owner ? `Owner set to ${s.owner}` : "Owner removed");       // a label: whoever claimed the job keeps it
       break;
     case "hours":
       if (!Number.isFinite(body.value) || body.value < 5 / 60 - 1e-6 || body.value > 4) bad("Choose a time from 5 minutes to 4 hours.");
@@ -77,11 +77,12 @@ export function changeJob(state, body, { me, now, names, row = {}, card }) {
       const step = line(body.step, 300), task = line(body.task, 255), now_ = withState(row, state, today);
       const fixed = now_["Deadline kind"] === "fixed" && now_.Deadline >= today ? now_.Deadline : "";
       if (fixed && body.chase > fixed && body.met !== true) bad(`There is a fixed deadline on ${uk(fixed)}. Choose that day or sooner, or tick that it has been met.`);
-      s.step_done = { ...stamp, step, task, chase: body.chase, took: minutes(body.took), before: { deadline: state.deadline, today: state.today, hours: state.hours, hours_task: state.hours_task, claim: (isStep && claim) || undefined } };
+      s.step_done = { ...stamp, step, task, chase: body.chase, took: minutes(body.took), before: { deadline: state.deadline, today: state.today, hours: state.hours, hours_task: state.hours_task, claim: (isStep && claim && { ...plan, ...claim }) || undefined } };
       s.parked = Object.fromEntries(Object.entries(state.parked || {}).filter(([, d]) => d > today));
       if (task) s.parked[task] = body.chase;
       if (fixed && body.met === true) s.deadline = { date: "", fixed: false, was: row.Deadline || "", ...stamp };
-      delete s.today; delete s.hours; delete s.hours_task; if (isStep) setClaim("");
+      delete s.today; delete s.hours; delete s.hours_task;
+      if (isStep && !state.claim?.name) setClaim(has);      // a name on the card only is kept on the job; ticking off a step nobody claimed gives it to no one
       if (fixed && body.met === true) log(`Deadline of ${uk(fixed)} met`);
       log(`Done: ${step || "the next step"}. Waiting until ${uk(body.chase)}${s.step_done.took ? `. Took ${s.step_done.took} min` : ""}`);
       break;
