@@ -671,6 +671,17 @@ function countViews() {
   $("#n-debtors").textContent = debtLines(jobsCache || state.board.jobs || []).length || "";
   $("#n-reports").textContent = reports().filter((r) => !drafting(r)).length || "";
   $("#n-leads").textContent = countLeads(state.leads || [], "to_reply") || "";
+  showCurrentLink();
+}
+// On a phone the menu scrolls sideways: bring the current page's link into it when the page opens, or when the counts
+// change the menu's width. Only the menu moves, and otherwise it stays where the person left it.
+let navShown = "";
+function showCurrentLink() {
+  const nav = $(".side-nav"), link = $(`a[data-v="${state.view}"]`, nav), now = `${state.view}|${nav.scrollWidth}`;
+  if (!link || now === navShown) return;
+  navShown = now;
+  const at = link.getBoundingClientRect(), box = nav.getBoundingClientRect();
+  if (at.left < box.left || at.right > box.right) nav.scrollLeft += at.left - box.left - (box.width - at.width) / 2;
 }
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
@@ -679,13 +690,14 @@ function route() {
   state.view = m ? "reports" : j || h === "jobs" || h === "all" ? "jobs" : h === "reports" ? "reports" : h === "sign" ? "sign" : h === "debtors" ? "debtors" : h === "leads" ? "leads" : h === "archive" ? "archive" : h === "today" ? "today" : "day";
   state.report = m ? m[1] : null;
   state.job = j ? j[1] : null;
+  if (state.view === "leads") closeReasons();   // here, not on a redraw, so saving a task leaves an open one alone
   if (state.board) { render(); scrollTo(0, 0); }
 }
 addEventListener("hashchange", route);
 
 // BanksSign: every agreement, read fresh each time the page is opened; the menu shows how many wait for signatures
 let signWaiting = "";
-const showSignCount = (n) => { signWaiting = n || ""; $("#n-sign").textContent = signWaiting; };
+const showSignCount = (n) => { signWaiting = n || ""; $("#n-sign").textContent = signWaiting; showCurrentLink(); };
 function drawSign() {
   signPage($("#sign-view"), agreements, { jobs: () => loadJobs(), onCount: showSignCount });
 }
@@ -811,7 +823,7 @@ function refreshLeads(force = false) {
     if (state.view === "leads" && !held()) drawLeads();
   })().finally(() => (leadsRead = null)));
 }
-function openLeads() { closeReasons(); drawLeads(); refreshLeads(); }
+function openLeads() { drawLeads(); refreshLeads(); }
 function drawLeads() {
   const root = $("#leads-view");
   if (!state.leads) return root.replaceChildren(el("p", "jobs-count", state.leadsError || "Loading…"));
@@ -1091,7 +1103,11 @@ function toast(text, undo) {
 // ---------------- wiring ----------------
 async function load() {
   try { state.board = await store.load(); }
-  catch (err) { $("#empty").hidden = false; $("#empty").textContent = err.message; return; }
+  catch (err) {
+    $("#empty").hidden = false; $("#empty").textContent = err.message;   // on Today's board, so hidden on Leads:
+    if (state.board && state.view === "leads") refreshLeads();           // the leads read says if that list is out of date
+    return;
+  }
   state.me ||= state.board.me;
   $("#demo").hidden = !state.board.demo;
   const me = $("#me");
