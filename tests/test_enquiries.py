@@ -764,6 +764,47 @@ reply_with(says_not); out = fresh()
 scan_run(out, old)
 check(EQ_leads() == {}, "none for a message Claude judged not a lead")
 
+# a message that has failed is asked on its own, so it cannot hold others back
+def bad_one(got):
+    if "m020" in got: raise ValueError("refused")
+    return all_leads(got)
+reply_with(bad_one); out = fresh()
+store = store_of(*[mail(f"m{i:03}", f"p{i}@example.test", "Can you help?", time=f"09:{i:02}:00") for i in range(21)])
+def read_ids(out): return {k for k, v in load(out / "enquiry_ai.json").items() if "result" in v}
+scan_run(out, store)
+check(len(read_ids(out)) == 13, "the first run: the bad message holds back its batch")
+asked.clear()
+scan_run(out, store)
+check(len(read_ids(out)) == 20 and all(len(b) == 1 for b in asked) and len(asked) == 8, "the second run asks each on its own: all 20 good ones are read")
+reply_with(all_leads); out = fresh()
+(out / "enquiry_ai.json").write_text(json.dumps({x["cache_key"]: dict(at=x["at"], tries=1 + int(x["id"][1:]) % 2) for x in found(people(40))}), encoding="utf-8")
+asked.clear()
+scan_run(out, people(40))
+left = [v["tries"] for v in load(out / "enquiry_ai.json").values() if "result" not in v]
+check(len(asked) == 16 and all(len(b) == 1 for b in asked), "at most 16 single calls: the rest wait")
+check(len(left) == 24 and left.count(2) == 20, "those with fewest tries go first")
+reply_with(lambda got: "not json")
+E.ask([dict(found(people(1))[0])], {}, lambda s: None, runner=fake_runner)
+check(len(asked) == 1, "one message on its own with an unreadable reply is not asked twice")
+
+# a first run over a full window: nobody is marked to check unseen until their last day
+spread = store_of(*[mail(f"s{i:03}", f"s{i}@example.test", "Can you help?", day=(TODAY - dt.timedelta(days=i % 31)).isoformat()) for i in range(300)])
+def unseen_checks(out, **cfg):
+    """-> (ages of the messages Claude never saw that are marked to check, ages of all it never saw)"""
+    asked.clear()
+    scan_run(out, spread, cfg)
+    seen = {i for b in asked for i in b}
+    checked = {l["email"] for l in load(out / "enquiries.json")["leads"] if l["check"]}
+    ages = {m["id"]: (TODAY - dt.date.fromisoformat(m["sent"][:10])).days for m in spread.values() if m["id"] not in seen}
+    return [a for i, a in ages.items() if spread[i]["frm"] in checked], list(ages.values())
+reply_with(all_leads)
+checked, ages = unseen_checks(fresh())
+check(len(ages) == 100 and checked == [] and max(ages) < 20, "300 messages: the old ones are read first, none marked to check unseen")
+checked, ages = unseen_checks(fresh(), ENQUIRIES_PER_RUN="40")
+check(20 <= max(ages) < 29 and checked == [], "a small cap: the oldest are read first; old ones not reached are not marked")
+checked, ages = unseen_checks(fresh(), ENQUIRIES_PER_RUN="5")
+check(checked and checked == [a for a in ages if a == 30], "one never seen is marked to check only on its last day")
+
 # one that cannot be made into a lead
 reply_with(all_leads); out = fresh()
 kept_to_lead = E.to_lead

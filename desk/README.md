@@ -207,10 +207,11 @@ Set it back to `off` to stop. So that it never holds up the morning run, the ste
 (`ENQUIRIES_MINUTES`; under 2 means no calls), 120 seconds a call, 60 calls, and 200 messages (`ENQUIRIES_PER_RUN`).
 Both settings go in `settings.env`. It stops early if Claude cannot be reached twice running.
 
-**The first days.** With more than 200 messages in the last 30 days, or if the time runs out, the newest are read
-first and the rest wait for later mornings. Check the dry run against Teams only once the log shows `0 waiting`.
-A message still not judged after 25 days becomes a lead marked to check, so a person decides: on the first days this
-includes any of the oldest ones not reached yet. Messages that have failed go to the back of the queue.
+**The first days.** With more than 200 messages in the last 30 days, or if the time runs out, the rest wait for
+later mornings. Those 20 or more days old are read first, then the newest. Check the dry run against Teams only once
+the log shows `0 waiting`. A message that has failed goes to the back of the queue and is then asked on its own (16
+such calls a run); if it is still not judged at 25 days old it becomes a lead marked to check, so a person decides.
+One never tried becomes a check lead only on its last day of the 30.
 
 Each message is read once (`output/enquiry_ai.json`); `output/enquiries.json` holds the leads and when we last wrote
 to or rang people. Both travel in the run's saved state, never in git. The logs hold counts only:
