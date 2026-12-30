@@ -602,7 +602,7 @@ check(len(items) == 2 and BL.timeline_rows(items, "") == [] and BT.events(items,
       "a lead item, lost or not, gives no Timeline row and no job note")
 
 # 20 the send mode
-check(AG.mode("enquiries") == "dry-run" and AG.load()["enquiries"]["posts"] == ["agent.run"], "agents.csv has enquiries, dry-run: only the checker sees its leads on the page")
+check(AG.mode("enquiries") == "live" and AG.load()["enquiries"]["posts"] == ["agent.run"], "agents.csv has enquiries, live: everyone sees its leads on the page")
 
 # 21 the same answers as the board's own leads.js
 JS = """
@@ -649,7 +649,7 @@ else:
     check(len(js["merged"][11]["touches"]) < 701 and len(js["merged"][10]["touches"]) == 31, "the pairs reach the size cap")
 
 # 22 the morning run: the hook in daily_scan.py and the one in register/tasks.publish_board, run as written
-import tempfile, textwrap, types
+import re, tempfile, textwrap, types
 from register import tasks as TK
 import calls_match as CM
 
@@ -701,8 +701,8 @@ def scan_run(out, store, cfg=None):
 
 def cfg_dir(tab=""):
     d = Path(tempfile.mkdtemp())
-    (d / "agents.csv").write_text((R / "config" / "agents.csv").read_text(encoding="utf-8").replace(
-        "enquiries,Gatekeeper,dry-run,", "enquiries,Gatekeeper,off,"), encoding="utf-8")   # off unless a test turns it on
+    (d / "agents.csv").write_text(re.sub(r"(?m)^(enquiries,Gatekeeper),[^,]*,", r"\1,off,",
+        (R / "config" / "agents.csv").read_text(encoding="utf-8")), encoding="utf-8")   # off unless a test turns it on
     if tab: (d / "settings.csv").write_text("setting,value\nagent_enquiries_mode," + tab + "\n", encoding="utf-8")
     return d
 
