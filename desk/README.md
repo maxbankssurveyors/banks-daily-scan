@@ -260,7 +260,7 @@ The morning scan reads the mail and calls it already holds for new enquiries (`r
 them, with the prompt in `config/enquiry_prompt.md`). The board step then puts them on the Leads page and moves those
 we have answered to Replied.
 
-It is on **dry-run** since 30 Dec 2026 (`config/agents.csv`). A row `agent_enquiries_mode` on the master's yellow Settings tab overrides that:
+It is **live** from the 31 Dec 2026 morning run (`config/agents.csv`). A row `agent_enquiries_mode` on the master's yellow Settings tab overrides that:
 
 | value | what happens |
 |---|---|
