@@ -82,7 +82,7 @@ export function laneOf(r, today) {
   if (parked(r, today)) return "waiting";
   const left = r.Deadline && day10(r.Deadline) ? daysTo(r.Deadline, today) : null, k = r["Deadline kind"];
   if (left != null && k === "fixed" && left <= SOON && left >= -STALE) return "now";
-  if (r._st?.today === today || onStep(r)) return "ours";       // someone said they are doing this step
+  if (r._st?.today === today || claimer(r)) return "ours";       // someone said they are doing this step
   if (r.Hold > today) return "waiting";                         // the step itself says to wait until that day
   if (status(r) === "complete") return "close";
   if (billing(r) && !onUs(r)) return "money";
@@ -93,18 +93,16 @@ export function laneOf(r, today) {
 }
 const day10 = (s) => /^\d{4}-\d{2}-\d{2}/.test(String(s || ""));
 
-// Who has a job. Nobody is ever given one: a person claims it, and it stays theirs through every step until it is completed,
-// they let it go or someone takes it over (Maxwell, 29 Dec 2026). In order: a claim made (or let go, kept with no name) at the
-// step the job is at now; the board's card for that step (card: who claimed it); a claim made at an earlier step.
+// Who has a job's next task. Nobody is ever given one: a person claims the task, not the whole job, and it is theirs until it
+// is done, they let it go or someone takes it over; the job's next task is then anyone's to claim (Maxwell, 30 Dec 2026).
+// In order: a claim made on the job at the step it is at now (or let go, kept with no name); the board's card for that step
+// (card: who claimed it).
 const atStep = (c, p) => (c.task || "") === (p?.task || "") && (p?.task || (c.step || "") === (p?.step || ""));
 export function heldBy(st, p, card) {
   const c = st?.claim;
-  if (c && atStep(c, p)) return c;
-  return card ? { name: card, by: card } : c?.name ? c : null;
+  return c && atStep(c, p) ? c : card ? { name: card, by: card } : null;
 }
 export const claimer = (r) => heldBy(r._st, r.Plan, r._card_claim)?.name || "";
-// claimed at the step it is at now, so it is wanted now even if it could wait
-const onStep = (r) => !!r._card_claim && !(r._st?.claim && atStep(r._st.claim, r.Plan)) || !!(r._st?.claim?.name && atStep(r._st.claim, r.Plan));
 
 // time staff set is for the step they set it on, not the ones after it
 export const stepHours = (r) => (r._st?.hours && (r._st.hours_task || "") === (r.Plan?.task || "") ? r._st.hours : r.Plan?.hours || 0.25);
@@ -139,7 +137,7 @@ export function looseCards(tasks, jobs, today) {
 // a task someone was given: its due date is a promise, so it goes up the list as the day nears
 export const todoItem = (t) => ({ id: `todo|${t.id}`, todo: t, hours: 0.25, value: 0, date: t.due, date_kind: "promise" });
 
-// one person's day: the jobs they claimed that need something from us, the cards they claimed, and their tasks due today or late
+// one person's day: the jobs whose next task they claimed that need something from us, the cards they claimed, and their tasks due today or late
 export function dayFor(name, jobs, todos, team, today, cards = []) {
   const mine = [...jobs.filter((r) => needsUs(r, today) && claimer(r) === name).map((r) => jobItem(r, today)), ...cards.filter((t) => t.claimed_by === name).map(cardItem)];
   const tasks = todos.filter((t) => t.who === name && t.due <= today).map(todoItem);

@@ -84,7 +84,8 @@ function draw(root, c) {
   for (const [k, name, hint] of LANES) {
     if (["now", "ours"].includes(k)) continue;            // in someone's day or in To claim, above
     // finished work nobody has claimed shows for everyone, so an invoice or a job to close is never missed
-    const own = jobs.filter((r) => all || claimer(r) === c.me || (k !== "waiting" && !claimer(r)));
+    // Waiting is what the person ticked off themselves: it comes back to To claim on its date
+    const own = jobs.filter((r) => all || (k === "waiting" ? parked(r, c.today)?.by === c.me : !claimer(r) || claimer(r) === c.me));
     put(name, hint, ranked(rest(own).filter((r) => laneOf(r, c.today) === k && (k === "close" || !carded.has(r["Job ref"]))).map((r) => jobItem(r, c.today)), c.today), { key: `lane-${k}`, fold: true, cap: 25, always: all });
   }
   section(root, "Done today", "", done, c, { key: "done", fold: true });
@@ -116,7 +117,7 @@ function claimSection(root, items, c) {
   const box = el("label", "search day-search"), i = key(el("input"), "claim-q"), body = el("div");
   i.type = "search"; i.placeholder = "Search clients, jobs, tasks"; i.value = dayUI.q; i.autocomplete = "off";
   box.innerHTML = icon("search"); box.append(el("span", "sr", "Search the work to claim"), i);
-  s.append(el("p", "day-hint", "Nobody has these yet. Claim what you want to do: a job stays yours until it is completed."), box, body);
+  s.append(el("p", "day-hint", "Nobody has these yet. Claim what you want to do: a task is yours until it is done, then the job's next task comes back here."), box, body);
   const list = () => {
     const words = dayUI.q.toLowerCase().split(/\s+/).filter(Boolean);
     const hits = items.filter((t) => { const hay = textOf(t, c).toLowerCase(); return words.every((w) => hay.includes(w)); });
@@ -163,7 +164,7 @@ export async function claimItem(t, c, from = "") {
   t = onJob(t, c);
   const r = t.job, had = r ? claimer(r) : t.card.claimed_by || "";
   from ||= had;                  // claimed by someone who has no day here
-  if (from && from !== c.me && !(await ask({ title: `Take this over from ${from}?`, submit: "Take over", intro: `${titleOf(t)}. It moves from ${from}'s jobs to yours.`, fields: [] }))) return null;
+  if (from && from !== c.me && !(await ask({ title: `Take this over from ${from}?`, submit: "Take over", intro: `${titleOf(t)}. It moves from ${from}'s day to yours.`, fields: [] }))) return null;
   const off = c.putOff.find((x) => x.id === (r ? r.Plan?.task : t.card.id)), until = off?.snoozed_until;
   if (off && !(await c.card(off.id, "snooze", { until: c.today }))) return null;      // claimed, so it is wanted today after all
   const again = off && (() => c.card(off.id, "snooze", { until }));      // Undo puts it off again
@@ -208,7 +209,6 @@ function jobRow(t, c, n, mode) {
   } else if (ours) acts.append(claimBtn(t, c, mode));
   else if (wait) acts.append(btn("Put back", "", () => c.change(ref, { action: "step_undo" })));
   else if (l === "close") acts.append(btn("Completed", "btn-done", () => completeJob(r, c)));
-  if (!mode && who === c.me) acts.append(unclaimBtn(t, c));       // theirs, but waiting or finished: it can still be let go
   li.append(main, acts); return li;
 }
 // a card that is no job's next step
@@ -284,7 +284,7 @@ const doneCard = (k, c) => ask({ title: `Done: ${k.title}`, submit: "Done", go: 
   save: async (v) => { if (!(await c.card(k.id, "done", v))) throw new Error("That was not saved. Try again."); } });
 function doneStep(r, c) {
   const fixed = r["Deadline kind"] === "fixed" && r.Deadline >= c.today;
-  return ask({ title: `Done: ${stepOf(r)}`, submit: "Done", go: true, intro: `${r["Job ref"]} waits until the date below, then comes back to be chased.`, fields: [
+  return ask({ title: `Done: ${stepOf(r)}`, submit: "Done", go: true, intro: `${r["Job ref"]} waits until the date below, then goes back in To claim.`, fields: [
     { key: "chase", label: "Look at it again on", type: "date", value: lookAgain(r, c.today), min: plus(c.today, 1) },
     ...(fixed ? [{ key: "met", label: `The fixed deadline of ${uk(r.Deadline)} has been met`, type: "check" }] : []),
     { key: "took", label: "How long it took, in minutes", type: "number", optional: true, min: 1, max: 600, hint: "Helps the board suggest better times" }],

@@ -805,7 +805,7 @@ def publish_board(tasks, today, opened, force=False, wb=None, jobs_only=False):
                 print(f"Job board: leads not published ({type(e).__name__})")
         if wb is not None:                          # every job for "All jobs"; a problem here never stops the board
             try:
-                claimed = BL.claimed_ids(tasks, lst.last_read, today)
+                claimed = BL.claimed_ids(tasks, lst.last_read)
                 BL.publish_jobs(lst, *job_cards(wb, today=today, plans=job_plans(tasks, today, up, claimed)))
             except Exception as e:                  # noqa: BLE001
                 print(f"Job board: all jobs not written ({type(e).__name__}: {str(e)[:200]})")
