@@ -260,11 +260,11 @@ The morning scan reads the mail and calls it already holds for new enquiries (`r
 them, with the prompt in `config/enquiry_prompt.md`). The board step then puts them on the Leads page and moves those
 we have answered to Replied.
 
-It is **off** as shipped. Turn it on with a row `agent_enquiries_mode` on the master's yellow Settings tab:
+It is on **dry-run** since 30 Dec 2026 (`config/agents.csv`). A row `agent_enquiries_mode` on the master's yellow Settings tab overrides that:
 
 | value | what happens |
 |---|---|
-| `off` (or no row) | nothing: no Claude call, leads are not read or written |
+| `off` | nothing: no Claude call, leads are not read or written |
 | `dry-run` | leads are written, tagged Dry run, and only the checker sees them. It starts with the last 30 days |
 | `live` | leads everyone sees; the dry-run ones become real ones |
 

@@ -602,7 +602,7 @@ check(len(items) == 2 and BL.timeline_rows(items, "") == [] and BT.events(items,
       "a lead item, lost or not, gives no Timeline row and no job note")
 
 # 20 the send mode
-check(AG.mode("enquiries") == "off" and AG.load()["enquiries"]["posts"] == ["agent.run"], "agents.csv has enquiries, off")
+check(AG.mode("enquiries") == "dry-run" and AG.load()["enquiries"]["posts"] == ["agent.run"], "agents.csv has enquiries, dry-run: only the checker sees its leads on the page")
 
 # 21 the same answers as the board's own leads.js
 JS = """
