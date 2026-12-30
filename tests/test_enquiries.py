@@ -701,7 +701,8 @@ def scan_run(out, store, cfg=None):
 
 def cfg_dir(tab=""):
     d = Path(tempfile.mkdtemp())
-    (d / "agents.csv").write_text((R / "config" / "agents.csv").read_text(encoding="utf-8"), encoding="utf-8")
+    (d / "agents.csv").write_text((R / "config" / "agents.csv").read_text(encoding="utf-8").replace(
+        "enquiries,Gatekeeper,dry-run,", "enquiries,Gatekeeper,off,"), encoding="utf-8")   # off unless a test turns it on
     if tab: (d / "settings.csv").write_text("setting,value\nagent_enquiries_mode," + tab + "\n", encoding="utf-8")
     return d
 
