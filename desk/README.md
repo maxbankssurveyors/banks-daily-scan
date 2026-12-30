@@ -193,21 +193,22 @@ It prints PASS or FAIL for each check and ends with ALL PASS.
 
 The page is one list, "My day" ("Today's board" was folded into it on 29 Dec; old `#today` links open it):
 
-Nobody is ever given work automatically (Maxwell, 29 Dec 2026). People claim what they want to do that day.
+Nobody is ever given work automatically (Maxwell, 29 Dec 2026). People claim what they want to do that day,
+one task at a time, never the whole job (30 Dec 2026).
 
-- **Today**: the jobs and cards the person claimed that need something from us, and tasks someone gave them with Add
+- **Today**: the tasks the person claimed, and tasks someone gave them with Add
   task, in priority order (`public/day.js`).
-- **To claim**: all the other work needing us, fixed deadlines first. Claim puts it in your jobs, with Undo. The job's
+- **To claim**: all the other work needing us, fixed deadlines first. Claim puts it in your day, with Undo. The job's
   owner is shown, but only as a label: changing it moves the job onto nobody's list.
-- Then the lanes Waiting (the person's own), To invoice / unpaid and Ready to close (their own and any nobody has claimed), and **Done today**. "Not today" on a task hides it
+- Then the lanes Waiting (what the person ticked off, until its date), To invoice / unpaid and Ready to close (their own and any nobody has claimed), and **Done today**. "Not today" on a task hides it
   until a date; a link at the bottom shows what is hidden.
 
 "Everyone" shows each person's day; taking work from someone asks first. Nothing is shown twice in one view. "Add task" is
 at the top: for one person, or for everyone, when each gets their own copy to tick off. An unpaid invoice is a small marker,
 never a job's main colour.
 
-A claim on a job is kept in the job's state as `claim {name, task, step, by, at}` and lasts until the job is completed, let
-go or taken over. Done sends the job to Waiting, still theirs, and it is back in their day on its date or at its next step.
+A claim on a job's next task is kept in the job's state as `claim {name, task, step, by, at}` and counts for that task only.
+Done ends it: the job goes to Waiting, and on its date, or when the morning run finds the next task, it is back in To claim.
 One let go is kept with no name, so it beats an older claim on the step's card. A claim on a card that is no job's next step lasts until that card is done. In My day the page reads the claims again
 every 30 seconds.
 

@@ -26,9 +26,9 @@ Rules when the board is picked (the plan, section F1):
 - Pinned tasks go on first, in score order, while they fit in the team's hours (at least one always goes on).
 - Then tasks someone has claimed and not finished, in score order, while they fit in the hours left, so a claimed
   task stays on the page.
-- Nobody is ever given work: people claim it (Maxwell, 29 Dec 2026). A claim made on a job ("claim" in its "_state|<ref>"
-  item) lasts until the job is completed. At the step it was made on it beats the card's claim, and so does a released one
-  (name ""); at a later step it goes on the job's first task, unless someone has claimed that card themselves.
+- Nobody is ever given work: people claim it, one task at a time, not the whole job (Maxwell, 29 and 30 Dec 2026). A claim
+  made on a job ("claim" in its "_state|<ref>" item) counts for that step only, and beats the card's claim; so does a released
+  one (name ""). A claim ends when its task is ticked off: if the task comes back, it is anyone's.
   It is put on the card as well, on the new card when the step gets a new id.
 - A card put off with Not today goes to the page with today's date, as it was and with no new brief: the page hides it
   and its job until the date.
@@ -261,31 +261,24 @@ def _same_step(a, b):
     return bool(a and b) and (a.startswith(b) or b.startswith(a))
 
 
-def job_claims(tasks, existing, today):
+def job_claims(tasks, existing):
     """Claims made on jobs -> {task id: (name, or "" when released; True when the step has a new id since)}.
-    First for the step it was made on: the same id, or the job's next step with the same title. When that step is behind it,
-    the job is still theirs: the claim goes on the job's first task, the one job_plans makes its step (desk/public/day.js heldBy)."""
-    out, later = {}, {}
+    A claim is for the step it was made on: the same id, or the job's next step with the same title (desk/public/day.js heldBy)."""
+    out = {}
     for t in tasks:
         c = (_json((existing or {}).get(f"{STATE_ITEM}{t['job']}", {}).get("Notes"), {}) or {}).get("claim")
         if not c: continue
         old = str(c.get("task") or "")
         moved = old != t["id"]
         if moved and not (old.endswith("|next-step") and t["id"].endswith("|next-step") and old not in {x["id"] for x in tasks}
-                          and _same_step(c.get("step"), t["task"])):
-            if c.get("name"): later.setdefault(t["job"], (str(c["name"]), []))[1].append(t)
-            continue
+                          and _same_step(c.get("step"), t["task"])): continue
         out[t["id"]] = (str(c.get("name") or ""), moved)
-    matched = {t["job"] for t in tasks if t["id"] in out}
-    for job, (name, ts) in later.items():
-        first = min(ts, key=lambda t: PLAN.first_key(t, today))
-        if job not in matched and not (existing.get(first["id"]) or {}).get("ClaimedBy"): out[first["id"]] = (name, False)
     return out
 
 
-def claimed_ids(tasks, existing, today):
+def claimed_ids(tasks, existing):
     """The steps someone has claimed on their job's page (register/tasks.job_plans keeps each as its job's step)."""
-    return {tid for tid, (name, _) in job_claims(tasks, existing, today).items() if name}
+    return {tid for tid, (name, _) in job_claims(tasks, existing).items() if name}
 
 
 def carry_over(tasks, existing, today):
@@ -297,7 +290,7 @@ def carry_over(tasks, existing, today):
     such task), or of the job's next step when only its kind changed. That state is moved: written to the new id, and the old row cleared with a note, so it carries nothing
     on the next run."""
     cands, pinned, claimed, changes = [], [], [], {}
-    claims, up = job_claims(tasks, existing, today), existing.get(META, {}).get("BoardDate")
+    claims, up = job_claims(tasks, existing), existing.get(META, {}).get("BoardDate")
     now_ids = {t["id"] for t in tasks}
     old = {}                                       # "job|kind" -> old-format rows with state, not yet moved
     for tid, f in existing.items():
@@ -337,6 +330,8 @@ def carry_over(tasks, existing, today):
                 text = "Marked done, but the done mark could not be read and the master still shows it open: check."
             note = {"by": "Board", "at": now_iso(), "text": text}
             changes.setdefault(tid, {}).update({"Done": "", "Notes": json.dumps(st["notes"] + [note], ensure_ascii=False)})
+        if done and claimer and not claims.get(tid, ("",))[0]:       # the claim was for the task that was ticked off
+            claimer = None; changes[tid]["ClaimedBy"] = ""
         snooze = _day(st["snoozed_until"]) if st["snoozed_until"] else None
         if snooze and snooze > today: continue
         if claimer: t = dict(t, claimer=claimer)
