@@ -331,7 +331,7 @@ mark.check { background: var(--note-bg); color: var(--tan-dark); font-weight: 70
 /* ---------- toast ---------- */
 .toast { position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 100; display: flex; align-items: center; gap: 14px; max-width: min(640px, calc(100vw - 24px)); padding: 8px 8px 8px 18px; border-radius: 12px; background: var(--navy-block); color: #fff; font-weight: 700; font-size: 16px; border-bottom: 3px solid var(--tan); box-shadow: var(--toast-shadow); animation: toast-in 240ms var(--ease-out); }
 .sheet > .toast { bottom: 96px; }       /* clear of the sheet's own buttons */
-#toast-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#toast-text { overflow-wrap: anywhere; line-height: 1.35; padding: 6px 0; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } }
 .toast button { min-height: 38px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--tan-light); background: transparent; color: #fff; font-weight: 700; }
 .toast button:hover { background: var(--navy-line); }
@@ -1038,3 +1038,22 @@ a.day-title:hover { text-decoration: underline; text-underline-offset: 3px; }
   .day-acts { flex: 1 1 100%; justify-content: flex-start; }
   .jc-manage-acts .btn-done { margin-left: 0; }
 }
+
+/* ---------- Speak: talk into a typed box (speech.js) ---------- */
+.speak { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.speak-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 120px; }
+.speak-btn svg { width: 20px; height: 20px; flex: none; fill: currentColor; }
+.speak-btn:disabled { opacity: .6; cursor: progress; transform: none; }
+.speak-small .speak-btn { min-width: 0; min-height: 36px; padding: 0 10px; border-color: var(--line); }
+.speak-small .speak-btn svg { width: 17px; height: 17px; }
+.speak-dot { width: 10px; height: 10px; border-radius: var(--r-round); background: var(--error); animation: speak-dot 1.2s ease-in-out infinite; }
+@keyframes speak-dot { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .speak-dot { animation: none; } }
+.speak-status { font-size: 15px; color: var(--muted); }
+.speak-status.is-error { flex: 1 1 100%; color: var(--error); font-weight: 700; }
+.speak-fail { display: flex; flex-wrap: wrap; gap: 6px; }
+.speak-fail .btn { min-height: 44px; }
+.pq-card .speak { justify-content: center; text-align: center; }
+.pack-visit .speak { margin-top: 8px; }
+.btn.pq-pile:disabled, .pq-view:disabled { opacity: .45; }
+@media (pointer: coarse) { .speak-small .speak-btn { min-height: 44px; } }

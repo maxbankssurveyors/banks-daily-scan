@@ -2054,6 +2054,157 @@ delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
   delete env.DB;
 }
 
+// ---------------------------------------------------------------- speech (the Speak button)
+{
+  const HEARD = "WORDS-SPOKEN by the surveyor";
+  const ai = { calls: [], text: HEARD, body: undefined, fail: null };
+  const AI = { run: async (...args) => {
+    ai.calls.push(args);
+    if (ai.fail) return ai.fail();
+    return ai.body !== undefined ? ai.body : { text: ai.text, word_count: 1, segments: [] };
+  } };
+  const said = [];
+  const real = { log: console.log, warn: console.warn, info: console.info };
+  console.warn = console.info = (...a) => said.push(a.join(" "));
+  console.log = (...a) => { said.push(a.join(" ")); real.log(...a); };
+
+  // A WAV as the page sends it; each part can be bent to make a bad one.
+  const chunk = (id, data, size = data.length) => { const h = Buffer.alloc(8); h.write(id, "latin1"); h.writeUInt32LE(size >>> 0, 4); return Buffer.concat([h, data, Buffer.alloc(data.length & 1)]); };
+  const fmt = ({ format = 1, channels = 1, rate = 16000, bits = 16, size = 16 } = {}) => {
+    const b = Buffer.alloc(size);
+    if (size >= 16) { b.writeUInt16LE(format, 0); b.writeUInt16LE(channels, 2); b.writeUInt32LE(rate, 4); b.writeUInt32LE(rate * channels * bits / 8, 8); b.writeUInt16LE(channels * bits / 8, 12); b.writeUInt16LE(bits, 14); }
+    return chunk("fmt ", b);
+  };
+  const riff = (...chunks) => { const body = Buffer.concat([Buffer.from("WAVE"), ...chunks]); return chunk("RIFF", body); };
+  const AUDIO = Buffer.from("AUDIOMARK".repeat(400));
+  const WAV = riff(fmt(), chunk("data", AUDIO));
+  const answers = [];
+  const speak = async (bytes = WAV, opts = {}) => { const x = await call("/api/speech", { method: "POST", raw: bytes, type: "audio/wav", ...opts }); answers.push(x); return x; };
+  const state = async () => (await call("/api/speech")).json;
+
+  delete env.AI;
+  r = await call("/api/speech");
+  check("speech: not set up says off, not stored by the browser", r.status === 200 && r.json.on === false && r.headers.get("cache-control") === "no-store" && secure(r));
+  r = await speak();
+  check("speech: not set up, speaking is 503 in plain words", r.status === 503 && r.json.error === "Speaking is not set up yet. Ask Maxwell.");
+  check("speech: the rest of the board still answers", (await call("/api/todos")).status === 200);
+  env.AI = AI;
+  r = await call("/api/speech");
+  check("speech: set up says on, and nothing else", r.status === 200 && JSON.stringify(r.json) === '{"on":true}');
+
+  check("speech: signed out, 401", (await call("/api/speech", { session: null })).status === 401 && (await speak(WAV, { session: null })).status === 401);
+  const CARA2 = (await signIn({ email: "cara@example.test" })).session;
+  env.STAFF = JSON.stringify({ "ann@example.test": "Ann", "bob@example.test": "Bob" });
+  check("speech: not on STAFF, 403", (await call("/api/speech", { session: CARA2 })).status === 403 && (await speak(WAV, { session: CARA2 })).status === 403);
+  env.STAFF = JSON.stringify(STAFF);
+  check("speech: from another site, 403", (await speak(WAV, { origin: "https://evil.example" })).status === 403);
+  check("speech: other methods, 405", (await call("/api/speech", { method: "PUT", raw: WAV, type: "audio/wav" })).status === 405
+    && (await call("/api/speech", { method: "DELETE" })).status === 405);
+  check("speech: none of those reached the speech service", ai.calls.length === 0);
+
+  ai.text = "  The   barn is\nlisted.  Ask about overage. ";
+  r = await speak(WAV, { origin: ORIGIN });
+  check("speech: words come back tidied", r.status === 200 && r.json.text === "The barn is listed. Ask about overage." && r.headers.get("cache-control") === "no-store" && secure(r));
+  const [model, ask, ...extra] = ai.calls[0];
+  check("speech: one request, to Cloudflare's Whisper, with the whole WAV", ai.calls.length === 1 && !extra.length
+    && model === "@cf/openai/whisper-large-v3-turbo" && Buffer.from(ask.audio, "base64").equals(WAV));
+  check("speech: English, quiet stretches left out, the hint of surveying words, nothing else", ask.language === "en" && ask.vad_filter === true
+    && ["Clitheroe", "Ribble Valley", "curtilage", "Class Q", "wayleave", "Dutch barn"].every((p) => ask.initial_prompt.includes(p))
+    && Object.keys(ask).sort().join() === "audio,initial_prompt,language,vad_filter");
+
+  ai.text = "";
+  r = await speak();
+  check("speech: nothing heard is empty text", r.status === 200 && r.json.text === "");
+  ai.text = "   ";
+  check("speech: only spaces is empty text", (await speak()).json.text === "");
+  ai.text = HEARD;
+  check("speech: a content type with extras is accepted", (await speak(WAV, { type: "Audio/WAV; rate=16000" })).status === 200);
+  check("speech: other chunks before the sound are stepped over, odd sizes padded", (await speak(riff(chunk("LIST", Buffer.from("abc")), fmt({ size: 18 }), chunk("JUNK", Buffer.from("x")), chunk("data", AUDIO)))).status === 200);
+  const sized = (n) => riff(fmt(), chunk("data", Buffer.alloc(n)));
+  check("speech: a full 55 seconds is accepted", (await speak(sized(55 * 32000))).status === 200);
+
+  let before = ai.calls.length;
+  for (const type of ["audio/webm", "application/json", "text/plain", "multipart/form-data; boundary=x", null]) {
+    r = await speak(WAV, { type });
+    check(`speech: content type ${type} is 415`, r.status === 415 && r.json.error === "Send the recording as a WAV sound file.");
+  }
+  r = await speak(sized(57 * 32000));
+  check("speech: too long is 413 in plain words", r.status === 413 && r.json.error === "That recording is too long. Press Stop sooner and try again.");
+  let pulls = 0;
+  const flood = new ReadableStream({ pull(ctl) { if (++pulls > 2000) ctl.close(); else ctl.enqueue(new Uint8Array(65536)); } });
+  r = await worker.fetch(new Request(`${ORIGIN}/api/speech`, { method: "POST", body: flood, duplex: "half", headers: { "Content-Type": "audio/wav", Cookie: `__Host-board_session=${ANN}` } }), env);
+  check("speech: an endless upload is cut off", r.status === 413 && pulls < 100);
+
+  const patch = (at, text) => { const b = Buffer.from(WAV); b.write(text, at, "latin1"); return b; };
+  const bad = {
+    "empty body": Buffer.alloc(0),
+    "too short to be a WAV": Buffer.from("RIFF"),
+    "not a WAV at all": Buffer.from("x".repeat(100)),
+    "no RIFF": patch(0, "RIFX"),
+    "not WAVE": patch(8, "AVI "),
+    "header only": riff(),
+    "no fmt": riff(chunk("data", AUDIO)),
+    "no data": riff(fmt()),
+    "data before fmt": riff(chunk("data", AUDIO), fmt()),
+    "empty data": riff(fmt(), chunk("data", Buffer.alloc(0))),
+    "half a sample": riff(fmt(), chunk("data", Buffer.alloc(3))),
+    "short fmt": riff(fmt({ size: 8 }), chunk("data", AUDIO)),
+    "two fmt": riff(fmt(), fmt({ rate: 8000 }), chunk("data", AUDIO)),
+    "not PCM": riff(fmt({ format: 3 }), chunk("data", AUDIO)),
+    "stereo": riff(fmt({ channels: 2 }), chunk("data", AUDIO)),
+    "8 kHz": riff(fmt({ rate: 8000 }), chunk("data", AUDIO)),
+    "48 kHz": riff(fmt({ rate: 48000 }), chunk("data", AUDIO)),
+    "8 bit": riff(fmt({ bits: 8 }), chunk("data", AUDIO)),
+    "data longer than the file": riff(fmt(), chunk("data", AUDIO, AUDIO.length + 2)),
+    "huge chunk size": riff(fmt(), chunk("JUNK", Buffer.alloc(4), 0xffffffff), chunk("data", AUDIO)),
+    "chunk size that wraps backwards": riff(fmt(), chunk("JUNK", Buffer.alloc(4), 0xfffffff8), chunk("data", AUDIO)),
+    "cut off inside fmt": WAV.subarray(0, 30),
+    "cut off inside a chunk header": WAV.subarray(0, 40),
+  };
+  for (const [name, bytes] of Object.entries(bad)) {
+    r = await speak(bytes);
+    check(`speech: bad WAV (${name}) is a plain 400`, r.status === 400 && r.json.error === "That recording could not be read. Try again.");
+  }
+  check("speech: nothing refused reached the speech service", ai.calls.length === before);
+
+  const AGAIN = "Your words could not be typed up. Try again.", USED = "Today's free speaking time is used up. It starts again tomorrow. Please type this one.";
+  const aiError = (message) => () => { throw Object.assign(new Error(message), { name: "AiError" }); };
+  for (const [name, message, out, text, log] of [["free time used up", "4006: you have used up your daily free allocation of 10,000 neurons SERVICE-DETAIL", 429, USED, "(AiError 4006)"],
+    ["free time used up, worded only", "used up your daily free allocation SERVICE-DETAIL", 429, USED, "(AiError )"],
+    ["out of room", "3040: Capacity temporarily exceeded SERVICE-DETAIL", 502, AGAIN, "(AiError 3040)"],
+    ["any other failure", `network down SERVICE-DETAIL ${HEARD}`, 502, AGAIN, "(AiError )"]]) {
+    ai.fail = aiError(message); logs.length = 0;
+    r = await speak();
+    check(`speech: ${name} is ${out} in plain words, only the name and number logged`, r.status === out && r.json.error === text
+      && logs.length === 1 && logs[0] === `desk worker: speech: no answer from Workers AI ${log}`);
+  }
+  const realTimer = globalThis.setTimeout;
+  let waited = 0;
+  globalThis.setTimeout = (fn, ms, ...a) => { if (ms >= 1000) { waited = ms; ms = 10; } return realTimer(fn, ms, ...a); };
+  ai.fail = () => new Promise(() => {});
+  r = await speak();
+  globalThis.setTimeout = realTimer;
+  check("speech: the service is given 25 seconds, then asked to try again", waited === 25000 && r.status === 502 && r.json.error === AGAIN);
+  ai.fail = null;
+  for (const [name, body] of [["not an object", "oops"], ["without text", { word_count: 1 }], ["null", null]]) {
+    ai.body = body;
+    r = await speak();
+    check(`speech: an answer that is ${name} asks to try again`, r.status === 502 && r.json.error === AGAIN);
+  }
+  ai.body = undefined;
+  await speak();
+
+  const everything = [...logs, ...said.filter((l) => !/^(PASS|FAIL) /.test(l))].join("\n");
+  const errors = answers.filter((a) => a.status !== 200).map((a) => a.text).join("\n");
+  const secrets = [HEARD, "AUDIOMARK", Buffer.from("AUDIOMARK").toString("base64"), "SERVICE-DETAIL"];
+  check("speech: words, audio and the service's own message are never logged", secrets.every((x) => !everything.includes(x)));
+  check("speech: nor sent back in an error", errors.length > 0 && secrets.every((x) => !errors.includes(x)));
+  check("speech: nothing was saved in the List", ![...world.items.values()].some((it) => JSON.stringify(it).includes("WORDS-SPOKEN")));
+
+  Object.assign(console, real);
+  delete env.AI;
+}
+
 const saveKey = env.SESSION_KEY; env.SESSION_KEY = "too-short";
 check("SESSION_KEY missing or short: every request refused", (await call("/", { w: await load() })).status === 500);
 env.SESSION_KEY = saveKey;

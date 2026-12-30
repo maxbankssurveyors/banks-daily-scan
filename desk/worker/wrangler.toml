@@ -72,3 +72,8 @@ database_id = "a49ecfc1-c2d7-441d-9e1f-3e0e22714d85"
 [[kv_namespaces]]
 binding = "FILES"
 id = "2c1b56ead5ff4713b8abd6c158c09e1b"
+
+# The Speak button (desk/README.md): Cloudflare's own speech service. No key. Without this binding there is no Speak
+# button, POST /api/speech answers 503 and the rest of the board works.
+[ai]
+binding = "AI"

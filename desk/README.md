@@ -100,6 +100,7 @@ are plain settings.
 | `GET /api/jobs` | every job's short row for "All jobs", from the `_jobs|n` items (BoardDate `_jobs`). 503 before the first morning run writes them |
 | `GET /api/jobs/{ref}` | one job's card (what its "00 Job card" PDF shows), from the `_job|<ref>` item |
 | `POST /api/jobs/{ref}/priority` | "make this job today's priority"; JSON `{}`, see below. The page no longer uses it: All jobs has Claim |
+| `GET /api/speech`, `POST /api/speech` | the Speak button, see "Speak button" below |
 | `POST /api/tasks/{id}` | the actions in the table above. It reads the task with its eTag and saves with `If-Match`. If someone else saved the task at the same moment, it reads again and retries, up to 3 times |
 | anything else | the page's files from `public/`. `/` and `/index.html` are switched to live mode |
 
@@ -188,6 +189,30 @@ To make a `SESSION_KEY`: `openssl rand -base64 32`, or in PowerShell
 
 No network and no packages: it fakes Microsoft's sign-in, the SharePoint List and the page's files.
 It prints PASS or FAIL for each check and ends with ALL PASS.
+
+## Speak button
+
+Staff can press Speak by a typed box on a report pack, talk, and press Stop: the words are added to the box to check
+and save as usual. It is optional. The Worker sends each clip to Cloudflare's own speech service
+(Workers AI, Whisper large v3 turbo) with a short hint of rural surveying words and place names
+(`worker/src/speech.js`; no people or clients) and hands back the text.
+
+| request | what happens |
+|---|---|
+| `GET /api/speech` | `{"on": true}` when the `AI` binding is there, else `{"on": false}` and the page shows no Speak button |
+| `POST /api/speech` | staff session, same site, body `audio/wav` (16 kHz, mono, 16-bit, 55 seconds at most) -> `{"text": "..."}`, `""` when nothing was heard. The service is given 25 seconds. Errors are a plain sentence |
+
+**What is stored: nothing.** No audio or words go to KV, D1, SharePoint or the logs (only an error's name and number
+are logged). Cloudflare says it keeps neither once it has answered, and does not train on them. It does not say which
+country they are processed in.
+
+**Cost:** 10,000 neurons a day are free, about 214 minutes of sound (46.63 a minute, Dec 2026), shared with anything
+else on the account that uses Workers AI. On the Workers Free plan, Speak then stops until midnight UTC and says so. On
+Workers Paid, more is charged at about $0.0005 a minute. The page stops a recording after 10 minutes.
+
+Set-up: none beyond the `[ai]` binding in `worker/wrangler.toml`. Deploy the desk Worker after Maxwell's OK.
+
+Test: `node desk/worker/test.mjs` (a pretend speech service; nothing is sent anywhere).
 
 ## My day, tasks, Completed and the Archive (28 Dec 2026)
 

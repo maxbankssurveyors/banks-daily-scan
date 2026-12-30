@@ -9,6 +9,7 @@
 //   live: GET/POST {api}/agreements..., the desk Worker
 //   demo: made-up agreements for job C150-4, kept in this browser only (localStorage)
 
+import { speechBusy, SIGNED_OUT } from "./speech.js";
 import { buildSignedPdf, loadPdfLib } from "./signed-pdf.js";
 import { renderTemplate, longDate } from "./template-pdf.js";
 import { icon } from "./icons.js";
@@ -101,6 +102,7 @@ function liveAgreements(api) {
   const call = async (path, init = {}, base = "/agreements") => {
     const r = await fetch(`${api}${base}${path}`, { credentials: "include", cache: "no-store", ...init });
     if (r.status === 401) {   // the sign-in ran out: go through Microsoft sign-in and come back, as the board does
+      if (speechBusy("")) throw new Error(SIGNED_OUT);
       location.href = "/auth/login?next=" + encodeURIComponent(location.pathname + location.search);
       throw new Error("Signing you in again.");
     }

@@ -25,6 +25,8 @@
 // task.client_form: {status, created_by, created_at, submitted_at, closed_at, questions, answered} or null: the
 //                  newest client form (a private link staff copy and send; POST /api/reports/{id}/form)
 
+import { speakControl, speechBusy, speechWaiting, sweepSpeech } from "./speech.js";
+
 // The three blocks of the full list. Planned packs say who answers; old packs keep their old office wording.
 const BLOCKS = [
   ["found", "Found by the agent: check and tick", "The agent found these in the job's files and public records. Check each one; correct it if it's wrong, then tick."],
@@ -246,14 +248,26 @@ async function photoFrom(file, visit, upload = null) {
 let picked = null;   // a tray photo chosen by click or keyboard, waiting to be placed in a slot
 let uncopied = null; // {id, link}: a client form link the browser would not copy, shown in a box to copy by hand
 
+// A Speak button for one typed box (speech.js). id names the answer within this report, so words still being typed
+// up follow it to the box that replaces this one. null on a locked pack, or where the board cannot do speech.
+const speechKey = (t, id) => `${t.id || t.job_ref}|${id}`;
+const named = (q) => `“${q.q.length > 48 ? `${q.q.slice(0, 45).trim()}…` : q.q}”`;   // a question, short, for messages
+const speak = (t, actions, id, box, opts) => (actions.speech && !packState(t).draft
+  ? speakControl({ key: speechKey(t, id), box, send: actions.speech, on: actions.speechOn?.(), ...opts }) : null);
+
 // save() saves the pack (and may answer a promise of true/false once saved); actions.clientForm(t, action) makes,
-// reuses ("open") or closes ("close") the client form -> {form, link}
+// reuses ("open") or closes ("close") the client form -> {form, link}; actions.speech(wav) -> the words, and
+// actions.speechOn() -> whether the board can do speech
 export function renderPack(t, root, saveIt, toast, me = "", actions = {}) {
   if (!spec(t)) { root.hidden = true; root.replaceChildren(); return; }
   const again = () => renderPack(t, root, saveIt, toast, me, actions);
   // a save that fails says so at the top, and stays there until one works (the page keeps the answers meanwhile)
   const unsaved = el("div", "pack-unsaved"); unsaved.setAttribute("role", "alert");
-  const save = () => Promise.resolve(saveIt()).then((ok) => {
+  const count = () => {   // the Questions tab's count, without a redraw: typing or speaking unticks an answer
+    const n = root.querySelector(".pack-tabs .n"), p = n && packProgress(t);
+    if (n) n.textContent = `${p.qDone}/${p.qAll}`;
+  };
+  const save = () => (count(), Promise.resolve(saveIt())).then((ok) => {
     uiFor(t).unsaved = ok === false;
     root.querySelectorAll(".pack-unsaved").forEach((x) => (x.hidden = ok !== false));
     root.querySelectorAll(".pq-saved").forEach((x) => (x.textContent = ok === false ? "Not saved yet" : "✓ Saved"));
@@ -266,6 +280,7 @@ export function renderPack(t, root, saveIt, toast, me = "", actions = {}) {
   unsaved.append(el("p", null, "Your last answers are not saved yet. Keep this page open."), retry);
   unsaved.hidden = !ui.unsaved;
   root.replaceChildren(unsaved);
+  sweepSpeech();   // a recording whose box has just gone stops; what it heard is still typed up
   picked = picked && s.tray.some((p) => p.key === picked) ? picked : null;
 
   const pr = packProgress(t);
@@ -293,17 +308,17 @@ export function renderPack(t, root, saveIt, toast, me = "", actions = {}) {
   };
   if (tab === "photos") body.append(photos(t, redraw, toast, actions));
   else if (ui.full) { root.append(view(false, "Back to one at a time")); body.append(questions(t, redraw, save, toast, again, actions)); }
-  else { root.append(piles(t, ui, again)); body.append(oneAtATime(t, ui, redraw, toast, again, actions)); }
+  else { root.append(piles(t, ui, again)); body.append(oneAtATime(t, ui, redraw, toast, again, actions, root)); }
   root.append(body);
   if (tab !== "photos" && !ui.full) root.append(view(true, "See all questions"));
   if (!pr.ready && !s.draft) root.append(draft);
-  root.append(more(t, ui, save, toast, me));
+  root.append(more(t, ui, save, toast, me, actions));
   if (ui.focus) { ui.focus = false; requestAnimationFrame(() => root.querySelector(ui.mode && root.querySelector(".pq-text") ? ".pq-text" : ".pq-heading")?.focus()); }
 }
 
 // ---------------- the Questions tab: one question at a time ----------------
 const uis = new Map();   // report id -> where this person is in it (kept in the page only)
-const fresh = () => ({ mode: null, text: null, chosen: null, also: null, addPoint: false });   // mode: null | "change" | "other"
+const fresh = () => ({ mode: null, text: null, chosen: null, also: null, addPoint: false, from: null });   // mode: null | "change" | "other"
 function uiFor(t) {
   const key = t.id || t.job_ref;
   if (!uis.has(key)) uis.set(key, { current: null, revisit: false, history: [], skipped: [], full: false, more: false, focus: false, ...fresh() });
@@ -336,7 +351,7 @@ function piles(t, ui, again) {
 
 const bigButton = (label, onclick, cls = "") => { const b = el("button", `btn pq-big ${cls}`.trim(), label); b.type = "button"; b.onclick = onclick; return b; };
 
-function oneAtATime(t, ui, redraw, toast, again, actions) {
+function oneAtATime(t, ui, redraw, toast, again, actions, root) {
   const which = currentPile(), list = askable(t, which), todo = queue(t, which, ui.skipped);
   let q = list.find((x) => x.id === ui.current);
   if (!q || (!ui.revisit && !isOpen(t, q))) { q = todo[0]; Object.assign(ui, fresh(), { current: q?.id ?? null, revisit: false }); }
@@ -352,6 +367,11 @@ function oneAtATime(t, ui, redraw, toast, again, actions) {
     again();
   });
   const seconds = el("div", "pq-seconds");
+  // while spoken words are still to come, nothing here that would leave the question (or lose them) can be pressed
+  const hold = (on) => {
+    for (const b of seconds.children) b.disabled = on || (b === back && !ui.mode && !ui.history.length);
+    for (const b of root.querySelectorAll(".pq-pile, .pq-view")) b.disabled = on;
+  };
 
   if (!q) {
     const [other, label] = PILES.find(([k]) => k !== which);
@@ -376,12 +396,22 @@ function oneAtATime(t, ui, redraw, toast, again, actions) {
     if (a.na) card.append(el("p", "pq-note", "Marked as doesn't apply."));
     else if (!isOpen(t, q)) card.append(el("p", "pq-note pq-saved", ui.unsaved ? "Not saved yet" : "✓ Saved"));
 
+    // the saved answer has changed since this card was drawn (in the full list, say): start again from the new one
+    if (ui.from !== null && ui.from !== answer) Object.assign(ui, fresh());
+    ui.from = answer;
+    // words still on their way to this question: open the box they go in
+    if (reasoned) ui.addPoint ||= speechWaiting(speechKey(t, `p:${q.id}`));
+    else if (speechWaiting(speechKey(t, `q:${q.id}`)) && (options.length ? ui.mode !== "other" : ui.mode === null)) {
+      ui.mode = answer && !options.length ? "change" : "other";   // with buttons, only "other" shows a box
+    }
+
     const found = !!answer && ui.mode === null && !reasoned;
     const typing = !reasoned && (ui.mode === "other" || (!options.length && !found));
     if (reasoned) {
       if (q.hint && !answer) card.append(el("p", "pq-from", q.hint));
       if (q.status === "check" && isOpen(t, q)) card.append(el("p", "pq-note", "Please check this one."));
-      reasonParts(card, q, options, answer, ui, keep);
+      reasonParts(card, q, options, answer, ui, keep, (input, busyChange) => speak(t, actions, `p:${q.id}`, input,
+        { toast, label: named(q), busyChange: (on) => { busyChange(on); hold(on); } }));
     } else if (found) {
       card.append(el("p", "pq-answer", answer));
       const saved = packState(t).answers[q.id];
@@ -398,11 +428,13 @@ function oneAtATime(t, ui, redraw, toast, again, actions) {
         const box = el("textarea", "pq-text"); box.rows = 3; box.setAttribute("aria-labelledby", "pq-heading");
         box.value = ui.text ?? (ui.mode === "change" ? answer : "");
         box.oninput = () => { ui.text = box.value; box.removeAttribute("aria-invalid"); };
-        card.append(box, bigButton("Save", () => {
+        const ok = bigButton("Save", () => {
           const value = box.value.trim();
           if (!value) { box.setAttribute("aria-invalid", "true"); box.focus(); return toast("Type an answer first."); }
           keep(value);
-        }, "btn-primary"));
+        }, "btn-primary");
+        const mic = speak(t, actions, `q:${q.id}`, box, { toast, label: named(q), busyChange: (on) => { ok.disabled = on; hold(on); } });
+        card.append(box, ...(mic ? [mic] : []), ok);
       } else if (many) {
         ui.chosen ||= chosenIn(options, answer);
         const done = bigButton("Done", () => keep(joinChosen(options, ui.chosen)), "btn-primary");
@@ -449,13 +481,14 @@ function oneAtATime(t, ui, redraw, toast, again, actions) {
 }
 
 // a reasoning question: the reasons with something in the job's files first, then the rest, one short point, Done
-function reasonParts(card, q, options, answer, ui, keep) {
+function reasonParts(card, q, options, answer, ui, keep, mic) {
   const saved = splitReason(options, answer);
   ui.chosen ||= saved.chosen;
   ui.also ??= saved.also;
   const facts = (o) => (Array.isArray(q.evidence) ? q.evidence : []).filter((e) => e && e.o === o && typeof e.fact === "string" && e.fact.trim());
   const done = bigButton("Done", () => keep(joinReason(options, ui.chosen, ui.also)), "btn-primary");
-  const check = () => { done.disabled = !joinReason(options, ui.chosen, ui.also); };
+  let waiting = false;   // spoken words still to come
+  const check = () => { done.disabled = waiting || !joinReason(options, ui.chosen, ui.also); };
   const option = (o) => {
     const b = bigButton("", () => {
       ui.chosen = ui.chosen.includes(o) ? ui.chosen.filter((x) => x !== o) : [...ui.chosen, o];
@@ -484,7 +517,8 @@ function reasonParts(card, q, options, answer, ui, keep) {
     const input = el("input"); input.id = "pq-point"; input.type = "text"; input.maxLength = 200; input.value = ui.also;
     input.oninput = () => { ui.also = input.value; check(); };
     input.onkeydown = (e) => { if (e.key === "Enter" && !done.disabled) { e.preventDefault(); done.click(); } };
-    wrap.append(lab, input);
+    const speakHere = mic(input, (on) => { waiting = on; check(); });
+    wrap.append(lab, input, ...(speakHere ? [speakHere] : []));
     return { wrap, input };
   };
   if (ui.also) ui.addPoint = true;
@@ -500,9 +534,9 @@ function reasonParts(card, q, options, answer, ui, keep) {
 
 // ---------------- tucked away: the surveyor's site visit notes (read by the agent overnight) and "Not needed" ----------------
 export const MAX_VISIT_NOTES = 20000;
-function more(t, ui, save, toast, me) {
+function more(t, ui, save, toast, me, actions) {
   const d = el("details", "pack-more"); d.open = ui.more;
-  d.append(el("summary", null, "More"), visitNotes(t, save));
+  d.append(el("summary", null, "More"), visitNotes(t, save, toast, actions));
   d.ontoggle = () => { ui.more = d.open; if (d.open) d.querySelector("textarea").dispatchEvent(new Event("grow")); };
   // already written, or not needed for this job: it leaves the Reports page (the morning run will not bring it back)
   const s = packState(t);
@@ -517,7 +551,7 @@ function more(t, ui, save, toast, me) {
   }
   return d;
 }
-function visitNotes(t, save) {
+function visitNotes(t, save, toast, actions) {
   const s = packState(t);
   const box = el("section", "pack-visit");
   const head = el("div", "pack-visit-head");
@@ -542,6 +576,8 @@ function visitNotes(t, save) {
     });
   };
   box.append(head, help, ta);
+  const mic = speak(t, actions, "visit", ta, { toast, label: "Site visit notes" });
+  if (mic) box.append(mic);
   return box;
 }
 
@@ -578,7 +614,13 @@ function draftBar(t, pr, save, again, toast, me) {
 
   btn.onclick = () => { if (!pr.ready) return; confirmBox.hidden = false; btn.hidden = true; yes.focus(); };
   no.onclick = () => { confirmBox.hidden = true; btn.hidden = false; btn.focus(); };
-  yes.onclick = () => { s.draft = { by: me, at: new Date().toISOString(), status: "asked" }; save(); again(); toast(`Drafting asked for: ${spec(t).report}, ${t.job_ref}.`); };
+  yes.onclick = () => {
+    const ids = ["visit", ...live(t).flatMap((q) => [`q:${q.id}`, `p:${q.id}`])];   // a question no longer asked cannot hold this up
+    const waiting = ids.map((id) => speechBusy(speechKey(t, id))).find(Boolean);
+    if (waiting) return toast(`What you said for ${waiting} is not in its box yet. Finish that first.`);
+    if (!packProgress(t).ready) { again(); return toast("Something has changed. Check the answers, then draft."); }
+    s.draft = { by: me, at: new Date().toISOString(), status: "asked" }; save(); again(); toast(`Drafting asked for: ${spec(t).report}, ${t.job_ref}.`);
+  };
   wrap.append(text, btn, confirmBox);
   return wrap;
 }
@@ -616,7 +658,7 @@ function questions(t, redraw, save, toast, again, actions = {}) {
       if (line) sec.append(line);
     }
     const list = el("ol", "pack-list");
-    for (const q of qs) list.append(questionRow(t, q, redraw, save));
+    for (const q of qs) list.append(questionRow(t, q, redraw, save, toast, actions));
     sec.append(list);
     wrap.append(sec);
   }
@@ -707,7 +749,7 @@ function formLine(t, toast, again, actions) {
   return p;
 }
 
-function questionRow(t, q, redraw, save) {
+function questionRow(t, q, redraw, save, toast, actions) {
   const s = packState(t), a = answerOf(t, q);
   const set = (patch) => setAnswer(t, q, patch);
   const li = el("li", "pack-row" + (a.na ? " is-na" : a.ticked && a.answer.trim() ? " is-done" : ""));
@@ -720,7 +762,6 @@ function questionRow(t, q, redraw, save) {
   const grow = () => { input.style.height = "auto"; input.style.height = `${input.scrollHeight}px`; };
   requestAnimationFrame(grow);
   input.oninput = () => { set({ answer: input.value, ticked: false }); box.checked = false; li.classList.remove("is-done"); grow(); save(); };
-  input.onchange = () => redraw();
   body.append(lab, input);
   const meta = el("div", "pack-row-meta");
   if (q.later) meta.append(el("span", "pack-who", "Asked later"));
@@ -734,6 +775,11 @@ function questionRow(t, q, redraw, save) {
   const na = el("button", "link-btn", a.na ? "Needed after all" : "Not applicable"); na.type = "button";
   na.onclick = () => { set({ na: !a.na, ticked: false }); redraw(); };
   meta.append(na);
+  const mic = !a.na && speak(t, actions, `q:${q.id}`, input,
+    { toast, label: named(q), small: true, busyChange: (on) => { box.disabled = on; na.disabled = on; } });
+  // leaving an edited box redraws the list, but not on the way to its own Speak button, which would be replaced
+  input.onchange = !mic ? () => redraw() : () => setTimeout(() => { if (!mic.contains(document.activeElement)) redraw(); });
+  if (mic) body.append(mic);
   body.append(meta);
   // the agent's research note is for staff only (the client form never gets it); older packs had it in the hint
   if (typeof q.note === "string" && q.note.trim()) body.append(el("p", "pack-tried pack-note", `Agent note: ${q.note.trim()}`));

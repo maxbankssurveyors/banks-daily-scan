@@ -39,6 +39,8 @@
 //                          job's SharePoint folder with a staff member's own Microsoft token -> {agreement}
 //   POST /api/agreements/{id}/email/{n}     {}: (re)send signer n's signing email, only when it is their turn
 //                          (agreements are sent with notify email or none; signer rows carry emailed_at, email_error)
+//   GET  /api/speech       {on}: is the Speak button set up (speech.js). POST body audio/wav (16 kHz mono 16-bit, 55
+//                          seconds at most) -> {text}, typed up by Cloudflare's Workers AI. Neither is saved or logged
 //   GET  /api/mail         {connected, connect_url}: has the signed-in person connected their Outlook
 //   POST /internal/next-signer  from the sign Worker (service binding), X-Internal-Key = LINK_KEY, {id}: emails
 //                          whoever's turn it now is -> {ok, emailed}. No session
@@ -55,6 +57,7 @@
 
 import { LOST_REASONS, leadGroup, fromForm, fromStaff, sameLead, mergeLead } from "./leads.js";
 import { changeJob, newTodos, changeTodo, EVERYONE, ChangeError } from "../../public/job-state.js";
+import { MAX_WAV, isSpeechWav, speechOn, transcribe } from "./speech.js";
 
 const G = "https://graph.microsoft.com/v1.0";
 const MS = "https://login.microsoftonline.com";
@@ -188,6 +191,11 @@ async function handle(request, env) {
   if (path.startsWith("/api/leads/")) {
     if (request.method !== "POST") throw new HttpError(405, "Use POST to change a lead.");
     return changeLead(request, env, me, path.slice("/api/leads/".length));
+  }
+  if (path === "/api/speech") {
+    if (request.method === "GET") return json({ on: speechOn(env) });
+    if (request.method !== "POST") throw new HttpError(405, "Use POST to type up speech.");
+    return speech(request, env);
   }
   if (path === "/api/mail") {
     if (request.method !== "GET") throw new HttpError(405, "Use GET to read the Outlook connection.");
@@ -1173,6 +1181,17 @@ function priorityTask(id, ref, card, short, me) {
     done_looks_like: "", links, email: null, ask: "Surveyor", person: me, detail: "",
     on_board: true,
   });
+}
+
+// ---------------------------------------------------------------- POST /api/speech (the Speak button)
+async function speech(request, env) {
+  if (!speechOn(env)) throw new HttpError(503, "Speaking is not set up yet. Ask Maxwell.");
+  if ((request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase() !== "audio/wav") throw new HttpError(415, "Send the recording as a WAV sound file.");
+  const wav = await readBytes(request, MAX_WAV, "That recording is too long. Press Stop sooner and try again.");
+  if (!isSpeechWav(wav)) throw new HttpError(400, "That recording could not be read. Try again.");
+  const said = await transcribe(env, wav);
+  if (said.error) throw new HttpError(said.status, said.error);
+  return json({ text: said.text });
 }
 
 // Reads at most MAX_BODY bytes, whatever Content-Length says (or if it is missing), then stops.

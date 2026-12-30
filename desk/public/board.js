@@ -7,6 +7,7 @@
 
 import { icon } from "./icons.js";
 import { renderPack, packProgress, drafting, progressMeter } from "./pack.js";
+import { speechBusy, SIGNED_OUT } from "./speech.js";
 import { renderJobs, renderJob } from "./jobs.js";
 import { renderDebtors, debtLines } from "./debtors.js";
 import { renderLeads, leadsBusy, closeReasons, countLeads } from "./leads.js";
@@ -38,6 +39,20 @@ function demoKept(what, put, none = {}) {      // the demo keeps changes in this
   return JSON.parse(localStorage.getItem(k) || JSON.stringify(none));
 }
 function demoStore() {
+  // on this computer only, to try Speak in the demo. ?speech=demo: a real recording, made-up words back.
+  // ?speech=live: the real words, from a speech service run beside the page at /api/speech
+  const how = LOCAL && new URLSearchParams(location.search).get("speech");
+  const pretend = ["demo", "live"].includes(how) && {
+    async speechOn() { return true; },
+    async speech(wav) {
+      if (how === "live") {
+        const r = await fetch("/api/speech", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav }), b = await r.json().catch(() => null);
+        if (typeof b?.text !== "string") throw new Error(b?.error || "That could not be typed up.");
+        return b.text;
+      }
+      await new Promise((done) => setTimeout(done, 1500)); return "Barn in good order, roof replaced in 2019.";
+    },
+  };
   const key = (b) => `banks-board-demo-${b.date}`;
   // demo leads: the made-up ones plus those added here and what was pressed, all kept in this browser
   const heldLeads = () => JSON.parse(localStorage.getItem(`${key(state.board)}-leads`) || "null") || structuredClone(state.board.leads || []);
@@ -45,6 +60,7 @@ function demoStore() {
   const shownLead = (l) => ({ ...l, state: l.state || {},
     group: l.state?.lost ? "lost" : l.state?.not_lead ? "hidden" : !l.needs_reply ? "alerts" : l.auto?.status || "to_reply" });
   return {
+    ...pretend,
     async load() {
       const b = await (await fetch("demo-board.json", { cache: "no-store" })).json();
       const saved = JSON.parse(localStorage.getItem(key(b)) || "{}");
@@ -128,6 +144,7 @@ function liveStore() {
   // signed out (the 12-hour sign-in ran out): go through Microsoft sign-in and come back here
   const signIn = (r) => {
     if (r.status !== 401) return;
+    if (speechBusy("")) throw new Error(SIGNED_OUT);   // leaving the page now would lose what was said
     location.href = "/auth/login?next=" + encodeURIComponent(location.pathname + location.search);
     throw new Error("Signing you in again.");
   };
@@ -149,7 +166,22 @@ function liveStore() {
     if (!r.ok || !out) throw Object.assign(new Error(out?.error || `That was not saved (${r.status}). Try again.`), { status: r.status });
     return out;
   };
+  let speechIs;   // asked once: whether the Worker has the speech service set up
   return {
+    async speechOn() {
+      // only a real answer is remembered: after a failure it is asked again
+      return (speechIs ||= fetch(`${API}/speech`, { credentials: "include", cache: "no-store" })
+        .then(async (r) => { const b = await r.json(); if (!r.ok || typeof b.on !== "boolean") throw new Error(); return b.on; })
+        .catch(() => { speechIs = null; return false; }));
+    },
+    async speech(wav) {   // one clip -> the words ("" when nothing was heard); the sound is not kept anywhere
+      const r = await fetch(`${API}/speech`, { method: "POST", credentials: "include", headers: { "Content-Type": "audio/wav" }, body: wav,
+        signal: AbortSignal.timeout?.(60_000) }).catch(() => { throw new Error("The connection was lost. Check it, then press Try again."); });
+      if (r.status === 401) throw new Error(SIGNED_OUT);   // the clip is kept for Try again
+      const body = await r.json().catch(() => null);
+      if (!r.ok || typeof body?.text !== "string") throw new Error(body?.error || `That could not be typed up (${r.status}).`);
+      return body.text;
+    },
     async leads() { return (await leadCall("", null, "The leads could not be loaded.")).leads || []; },
     async addLead(form) { return (await leadCall("", form, "The lead was not saved.")).lead; },
     async leadAct(id, action, reason) { return (await leadCall(`/${encodeURIComponent(id)}`, { action, reason }, "That change was not saved.")).lead; },
@@ -450,7 +482,8 @@ function renderReports() {
     const pk = el("section", "pack");
     root.append(head, pk);
     renderPack(r, pk, () => savePack(r), toast, state.me, { clientForm: (x, action) => store.clientForm(x, action),
-      ...(store.uploadPhoto ? { uploadPhoto: (...a) => store.uploadPhoto(...a), photoUrl: (...a) => store.photoUrl(...a) } : {}) });
+      ...(store.uploadPhoto ? { uploadPhoto: (...a) => store.uploadPhoto(...a), photoUrl: (...a) => store.photoUrl(...a) } : {}),
+      ...(store.speech ? { speech: (wav) => store.speech(wav), speechOn: () => store.speechOn() } : {}) });
     return;
   }
   const list = el("ul", "rep-list");
