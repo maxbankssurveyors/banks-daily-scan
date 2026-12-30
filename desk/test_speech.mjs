@@ -48,9 +48,11 @@ check("talk resets the 60 s", run([[50, 0], [1, 0.3], [50, 0]]).stoppedAt, 0);
 check("says it was silence", clipper(100).push(new Float32Array(6000)).stop, "silence");
 check("hard stop at 10 minutes", run([[700, 0.3]]).stoppedAt, 600);
 {
-  const long = new Float32Array(48000 * 28).fill(0.1), from = performance.now();
-  resample(long, 48000);
-  check("a 28 s clip does not freeze the page", performance.now() - from < 1500, true);
+  // the best of five, so a busy machine cannot fail it by chance
+  const long = new Float32Array(48000 * 28).fill(0.1);
+  let best = Infinity;
+  for (let i = 0; i < 5 && best >= 1000; i++) { const from = performance.now(); resample(long, 48000); best = Math.min(best, performance.now() - from); }
+  check("a 28 s clip does not freeze the page", best < 1000, true);
 }
 
 // ---- after what is there
