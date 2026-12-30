@@ -4,8 +4,8 @@
 // A job's state (kept in its "_state|<ref>" List item; the morning run reads it, shared/board_list.job_states):
 //   stage {value, was, by, at}    deadline {date, fixed, was, by, at}    owner "Luke"    hours 0.5, hours_task    today "2026-12-29"
 //   step_done {by, at, task, step, chase, took, before}    parked {task id: look-again date}    help {by, at, why}
-//   claim {name, task, step, by, at, was}: who has the job, and the step it was claimed at. It lasts until the job is completed;
-//     name "" once let go, so it beats an older claim on the card. was: who it was taken over from, so Undo can give it back
+//   claim {name, task, step, by, at, was}: who is doing that step. It ends when the step is done;
+//     name "" once let go or done, so it beats an older claim on the card. was: who it was taken over from, so Undo can give it back
 //   completed {by, at, sent, invoiced, paid, n, owed}      log [{by, at, text}], the newest 60
 // A task someone added ("_todo|<id>"): {title, who, due, job, by, at, done {by, at, took}, history [{by, at, text}],
 //   group: the same on every copy of a task given to everyone}
@@ -64,7 +64,7 @@ export function changeJob(state, body, { me, now, names, row = {}, card }) {
     }
     case "owner":
       if (body.name && !names.includes(body.name)) bad("Choose someone from the team.");
-      s.owner = body.name || ""; log(s.owner ? `Owner set to ${s.owner}` : "Owner removed");       // a label: whoever claimed the job keeps it
+      s.owner = body.name || ""; log(s.owner ? `Owner set to ${s.owner}` : "Owner removed");       // a label: whoever claimed the task keeps it
       break;
     case "hours":
       if (!Number.isFinite(body.value) || body.value < 5 / 60 - 1e-6 || body.value > 4) bad("Choose a time from 5 minutes to 4 hours.");
@@ -82,7 +82,7 @@ export function changeJob(state, body, { me, now, names, row = {}, card }) {
       if (task) s.parked[task] = body.chase;
       if (fixed && body.met === true) s.deadline = { date: "", fixed: false, was: row.Deadline || "", ...stamp };
       delete s.today; delete s.hours; delete s.hours_task;
-      if (isStep && !state.claim?.name) setClaim(has);      // a name on the card only is kept on the job; ticking off a step nobody claimed gives it to no one
+      if (isStep) setClaim("");      // a claim is for one task: done, it is over, and the job's next task is anyone's
       if (fixed && body.met === true) log(`Deadline of ${uk(fixed)} met`);
       log(`Done: ${step || "the next step"}. Waiting until ${uk(body.chase)}${s.step_done.took ? `. Took ${s.step_done.took} min` : ""}`);
       break;

@@ -309,12 +309,13 @@ check("job claim: claimer not in today: still theirs, still on the board for its
 w, _ = _plan([_st("", _id), {"TaskId": _id, "ClaimedBy": "Luke"}], [_step()])
 check("job claim released: beats the older claim on the card, and it is nobody's", w == {_id: None})
 w, _ = _plan([_st("Luke", "C930-1|bill|fee-account", "Raise the fee account")], [_step()])
-check("job claim: still theirs at a later step", w == {_id: "Luke"})
-_bill = _step("bill", "Raise the fee account", id="C930-1|bill|fee-account", value=0)
-w, ch = _plan([_st("Luke", "C930-1|old|gone", "Something finished")], [_bill, _step(value=500)])
-check("job claim: at a later step, only the job's first task is theirs", w == {_id: "Luke", _bill["id"]: None} and BL.claimed_ids([_bill, _step(value=500)], {"_state|C930-1": _st("Luke", "C930-1|old|gone", "x")}, _day) == {_id})
+check("job claim: only for the task it was made on, so the job's next task is nobody's", w == {_id: None} and BL.claimed_ids([_step()], {"_state|C930-1": _st("Luke", "C930-1|bill|fee-account", "x")}) == set())
 w, ch = _plan([_st("Luke", "C930-1|old|gone", "x"), {"TaskId": _id, "ClaimedBy": "Josh"}], [_step()])
-check("job claim: at a later step it never takes a card someone else claimed", w == {_id: "Josh"} and not ch)
+check("job claim: the next task's own card claim counts", w == {_id: "Josh"} and not ch)
+_ticked = lambda at, what="sent": {"TaskId": _id, "Title": "Draw the plan", "ClaimedBy": "Luke", "Done": json.dumps({"by": "Luke", "at": at, "what": what})}
+for _why, _row1, _kw in (("due back", _ticked("2027-01-10T09:00:00Z"), {"due_back": True}), ("ticked on My day", _ticked("2027-01-10T09:00:00Z", "Done from My day"), {}), ("still open a week later", _ticked("2027-01-01T09:00:00Z"), {})):
+    w, ch = _plan([_row1], [_step(**_kw)])
+    check(f"card claim: ends when the task is ticked off, so it comes back as nobody's ({_why})", w == {_id: None} and ch[_id]["ClaimedBy"] == "" and ch[_id]["Done"] == "")
 w, _ = _plan([_st("", "C930-1|old|gone", "x")], [_step()])
 check("job claim let go at an earlier step: nobody's", w == {_id: None})
 w, ch = _plan([_st("Luke", _id)], [_step(title="Draw the site plan")])
@@ -334,7 +335,7 @@ check("job claim the card already shows: nothing to write", w == {_id: "Luke"} a
 w, ch = _plan([_st("", "C930-1|admin|next-step"), {"TaskId": "C930-1|admin|next-step", "Title": "Draw the plan", "ClaimedBy": "Luke"}], [_step()])
 check("job claim released, then a new id: the old card claim does not come back", w == {_id: None} and ch[_id]["ClaimedBy"] == "")
 w, ch = _plan([_st("Luke", "C930-1|admin|next-step")], [_step(title="Send the claim form")])
-check("job claim: a different step is still theirs, as it is the same job", w == {_id: "Luke"} and not ch)
+check("job claim: a different task never takes it", w == {_id: None} and not ch)
 w, ch = _plan([{"TaskId": "C930-1|admin|next-step", "Title": "Draw the plan", "ClaimedBy": "Luke"}], [_step()])
 check("card claim: moved to a new id, it counts the same morning", w == {_id: "Luke"} and ch[_id]["ClaimedBy"] == "Luke")
 w, _ = _plan([{"TaskId": "_state|C930-1", "Notes": "not json"}, {"TaskId": _id, "ClaimedBy": "Luke"}], [_step()])
@@ -346,8 +347,8 @@ fc.items = {"100": _st("Luke", "C930-1|admin|next-step")}
 BL.publish(lc, [_step()], _day, _two, log=lambda s: None, brief_fn=lambda b: seen_c.extend(t["id"] for t in b) or {})
 check("job claim: a brief is written and the new card carries the claim; the job's state is not rewritten",
       seen_c == [_id] and fc.by_task()[_id]["ClaimedBy"] == "Luke" and fc.by_task()["_state|C930-1"] == _st("Luke", "C930-1|admin|next-step"))
-check("claimed steps, for the job's page", BL.claimed_ids([_step()], {"_state|C930-1": _st("Luke", "C930-1|admin|next-step")}, _day) == {_id}
-      and BL.claimed_ids([_step()], {"_state|C930-1": _st("", _id)}, _day) == set() and BL.claimed_ids([_step()], None, _day) == set())
+check("claimed steps, for the job's page", BL.claimed_ids([_step()], {"_state|C930-1": _st("Luke", "C930-1|admin|next-step")}) == {_id}
+      and BL.claimed_ids([_step()], {"_state|C930-1": _st("", _id)}) == set() and BL.claimed_ids([_step()], None) == set())
 
 # --- Not today: a put-off card stays with the page (off the board itself), so its job stays hidden until the date
 def _off(until, extra=None, day=_day, tasks=None):
