@@ -239,7 +239,7 @@ every 30 seconds.
 
 | request | what happens |
 |---|---|
-| `POST /api/jobs/{ref}/state` | `{action, ...}`: stage, deadline, owner, hours, claim, unclaim, today, not_today, step_done, step_undo, help, help_done, complete, reopen. Rules in `public/job-state.js`, shared with the demo. Kept in the "_state|<ref>" List item (Notes), with who and when |
+| `POST /api/jobs/{ref}/state` | `{action, ...}`: stage, confirm_stage, confirm_undo, deadline, owner, hours, claim, unclaim, today, not_today, step_done, step_undo, help, help_done, complete, reopen, director. Rules in `public/job-state.js`, shared with the demo. Kept in the "_state|<ref>" List item (Notes), with who and when |
 | `GET /api/jobs` | also returns `states`, laid over the morning's rows by the page |
 | `GET /api/todos`, `POST /api/todos`, `POST /api/todos/{id}` | tasks people add: done, undone, due, pass. In "_todo|<id>" items. `who: "Everyone"` makes a copy each, sharing a `group`, and answers `{todos}` |
 
@@ -253,6 +253,34 @@ signed-in email. Whoever manages the Cloudflare account could still read them in
 To deploy, from `desk/sign`: `npx wrangler d1 execute banks-sign --remote --file migrations/0005_private_tasks.sql`,
 then from `desk/worker`: `npx wrangler deploy`. Without the first step everything but the Private tick works.
 Tests: `node desk/test_day.mjs`, `node desk/worker/test.mjs`, `python tests/test_plan.py`.
+
+## Stage last confirmed (1 Jan 2027)
+
+A job's page shows "Stage last confirmed 12 Dec 2026": the latest of the morning run's `Stage checked` date on the job
+(may be absent), a staff change of stage, and the Still right button (`confirm_stage`, kept as `stage_ok {by, at}`; the
+toast's Undo sends `confirm_undo`). On a live job (Job status Active, not completed) that is over 14 days old, or never
+confirmed, it is a warning ("Not confirmed for 23 days" / "Not confirmed yet") with Still right. List rows carry no
+warning.
+
+## Director only (1 Jan 2027)
+
+A director can press "Director only" on a job's page, and "Show to everyone" to reverse it (`{action: "director",
+on}`; anyone else gets 403). Who is a director: `DIRECTORS` in `worker/wrangler.toml`, names as in `STAFF`. Unset:
+nobody is, the button is not offered, and jobs already marked stay hidden.
+
+For everyone else the Worker leaves the job out of the board's cards (and other cards' "other jobs"), the jobs list and
+states, report packs and their count, and agreement lists; its page, and every address that takes its ref, a card, a
+pack, a photo or an agreement of it, answers 404 as for one that does not exist. A new agreement for it is refused.
+A task someone added for it is seen only by the person it is for and the person who added it. Search, debtors and
+counts are built by the page from what is sent, so they follow. If the states cannot be read, nothing is sent; a state
+that cannot be understood counts as hidden. The overnight research, the sign Worker and clients' signing links are
+unaffected.
+
+It hides the job **on the board only**. The master, the SharePoint folders and job card, the "Job board" List and the
+morning run's files still show it to whoever can open them, and free text on another job may still name it.
+
+`GET /api/board` returns `director` (is the signed-in person one). The demo has `directors` and one hidden job
+(C288-3) in `demo-board.json`: switch "You are" to Sam to see it go.
 
 ## Leads found by the morning run
 

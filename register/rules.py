@@ -39,6 +39,20 @@ GRANT_SUBMIT = ("Review and submit on Rural Payments", "surveyor",
 CLAIM_PAID = ("Wait for the RPA to pay the claim", "RPA",
               ["in RPA: payment|remittance|paid|claim (has been )?approved", "file: remittance"])
 
+# ---------------- what proves a planning application was sent
+# Not an invitation to submit, a request for more, a pre-application, a neighbour's application or an account email
+_NOT_SENT = (r"^(?!.*(pre[- ]?app|invit|request|requir|further|more information|incomplete|\binvalid|not (yet |been )?(valid|received|"
+             r"registered|submitted)|unable|cannot|please|how to|consult|neighbour|comment|quer|draft|before|account|password|newsletter))")
+SENT_TO_COUNCIL = ("out council: " + _NOT_SENT + r".*(submission of .*(application|notification|discharge)|"
+                   r"(application|notification|conditions?) submission|submitting .*application)")
+COUNCIL_HAS_IT = ("in council: " + _NOT_SENT + r".*(acknowledg.*application|application.*(acknowledg|received|registered|validated)|"
+                  r"received your (\w+ )?application|\bvalid application)")
+PORTAL_HAS_IT = ("in any: " + _NOT_SENT + r".*((planning portal|pp-\d).*(submi|received|receipt|confirmation)|"
+                 r"(submi(tted|ssion)|receipt).*(planning portal|pp-\d)|submission (received|confirmation)|application (has been )?submitted)")
+SUBMITTED = [PORTAL_HAS_IT, SENT_TO_COUNCIL, COUNCIL_HAS_IT, "file: portal receipt, planning portal, pp-"]
+# a council acknowledgement names the permission or approval applied for: it is not the decision
+_DECIDED = r"in council: ^(?!.*(acknowledg|application.*(received|registered|validated)|received your|pre[- ]?app|submission)).*"
+
 STEPS = {
 'Grants - Countryside Stewardship Capital': [
  ("Request the SBI, field numbers, item list and photos from the client", "admin",
@@ -134,10 +148,9 @@ STEPS = {
  ("Write the planning statement", "surveyor", ["file: planning statement, design and access, planning report"]),
  ("Send the drafts to the client for approval", "surveyor", ["out client: draft"]),
  ("Complete the forms and ownership certificate", "surveyor", ["file: notice 1, ownership certificate, application form"]),
- ("Pay the fee and submit on the Planning Portal", "surveyor",
-  ["in any: planning portal|pp-\\d|submission (received|confirmation)", "file: portal receipt, planning portal, pp-"]),
- ("Wait for the council to validate the application", "council", ["in council: valid"]),
- ("Wait for the council's decision", "council", ["in council: decision|approv|granted|refus|permission", "file: decision notice"]),
+ ("Pay the fee and submit on the Planning Portal", "surveyor", SUBMITTED),
+ ("Wait for the council to validate the application", "council", ["in council: " + _NOT_SENT + r".*(\bvalid|application.*\bregistered)"]),
+ ("Wait for the council's decision", "council", [_DECIDED + r"(decision|(?<!prior )(?<!for )approv|granted|refus)", "file: decision notice"]),
  ("Send the decision and advice to the client", "surveyor", ["out client: decision|approv|granted|refus|permission"]),
  ("Raise the fee account", "admin", ["invoice"]),
 ],
@@ -146,9 +159,8 @@ STEPS = {
  ("Draw the existing and proposed plans and elevations", "surveyor", ["file: elevation, floor plan, floorplan, site plan"]),
  ("Write the prior approval report", "surveyor", ["file: prior approval, class q+report"]),
  ("Send the draft to the client for approval", "surveyor", ["out client: draft"]),
- ("Submit the notification and pay the fee", "surveyor",
-  ["in any: planning portal|pp-\\d|acknowledg|submission (received|confirmation)", "file: portal receipt, planning portal, pp-"]),
- ("Wait for the 56-day determination", "council", ["in council: decision|determin|approv|granted|refus|not required"]),
+ ("Submit the notification and pay the fee", "surveyor", SUBMITTED),
+ ("Wait for the 56-day determination", "council", [_DECIDED + r"(decision|determin|(?<!prior )(?<!for )approv|granted|refus|not required)"]),
  ("Send the decision and advice to the client", "surveyor", ["out client: decision|determin|approv|granted|refus"]),
  ("Raise the fee account", "admin", ["invoice"]),
 ],
@@ -156,17 +168,15 @@ STEPS = {
  ("Gather the evidence of use (photos, records, aerial images, witnesses)", "surveyor", ["file: evidence, aerial, witness"]),
  ("Wait for the client to sign the statutory declaration", "client", ["file: statutory declaration+signed, signed+statutory declaration"]),
  ("Write the CLEUD report", "surveyor", ["file: cleud, lawful development"]),
- ("Submit the application and pay the fee", "surveyor",
-  ["in any: planning portal|pp-\\d|acknowledg|submission (received|confirmation)", "file: portal receipt, planning portal, pp-"]),
- ("Wait for the decision", "council", ["in council: decision|certificate|granted|refus"]),
+ ("Submit the application and pay the fee", "surveyor", SUBMITTED),
+ ("Wait for the decision", "council", [_DECIDED + r"(decision|certificate|granted|refus)"]),
  ("Send the decision and advice to the client", "surveyor", ["out client: decision|certificate|granted|refus"]),
  ("Raise the fee account", "admin", ["invoice"]),
 ],
 'Planning - Discharge of conditions': [
  ("Prepare the details or reports for each condition", "surveyor", ["file: discharge, condition+details"]),
- ("Submit the discharge application", "surveyor",
-  ["in any: planning portal|pp-\\d|acknowledg|submission (received|confirmation)", "file: portal receipt, planning portal, pp-"]),
- ("Wait for the decision", "council", ["in council: decision|discharg|approv|refus"]),
+ ("Submit the discharge application", "surveyor", SUBMITTED),
+ ("Wait for the decision", "council", [_DECIDED + r"(decision|discharg|(?<!for )approv|refus)"]),
  ("Send the decision to the client", "surveyor", ["out client: decision|discharg|approv|refus"]),
  ("Raise the fee account", "admin", ["invoice"]),
 ],

@@ -1,5 +1,7 @@
 {
  "demo": true,
+ "directors": ["Luke", "Maxwell"],
+ "states": {"C288-3": {"director": {"by": "Luke", "at": "2026-12-01T09:00:00Z"}}},
  "date": "2026-12-07",
  "built_at": "2026-12-07T06:24:00Z",
  "team": [
@@ -1797,6 +1799,7 @@
   {
    "Job ref": "C150-4",
    "Client": "Bleasdale Farm Foods",
+   "Stage checked": "2026-12-04",
    "Job in short": "Lambing shed to farm shop and café",
    "Service": "Planning",
    "Job status": "Active",

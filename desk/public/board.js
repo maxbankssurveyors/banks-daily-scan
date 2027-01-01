@@ -32,7 +32,7 @@ const store = API ? liveStore() : demoStore();
 // e-signing on each job's page and Banks-E-Sign (agreements.js); the job lookup fills in the client on the send form
 const agreements = agreementStore(API, () => state.me, { job: (ref) => store.job(ref), jobs: () => loadJobs() });
 
-const demoCtx = () => ({ me: state.me, now: `${state.board.date}T${new Date().toISOString().slice(11)}`, names: state.board.team.map((p) => p.name) });
+const demoCtx = () => ({ me: state.me, now: `${state.board.date}T${new Date().toISOString().slice(11)}`, names: state.board.team.map((p) => p.name), director: state.board.director });
 function demoKept(what, put, none = {}) {      // the demo keeps changes in this browser only
   const k = `banks-board-demo-${state.board.date}-${what}`;
   if (put) localStorage.setItem(k, JSON.stringify(put));
@@ -59,6 +59,8 @@ function demoStore() {
   const keepLeads = (all) => localStorage.setItem(`${key(state.board)}-leads`, JSON.stringify(all));
   const shownLead = (l) => ({ ...l, state: l.state || {},
     group: l.state?.lost ? "lost" : l.state?.not_lead ? "hidden" : !l.needs_reply ? "alerts" : l.auto?.status || "to_reply" });
+  // the demo's job states: the made-up ones, with what was changed here laid over them
+  const heldStates = (b) => ({ ...b.states, ...JSON.parse(localStorage.getItem(`${key(b)}-states`) || "{}") });
   return {
     ...pretend,
     async load() {
@@ -71,15 +73,22 @@ function demoStore() {
       for (const r of b.reports || []) if (forms[r.id]) r.client_form = forms[r.id];
       b.reports_planning ||= 0;   // packs still being prepared, not on the page yet
       b.me = localStorage.getItem("banks-board-me") || b.team[0]?.name || "";
+      // as the Worker does: a Director only job is left out for anyone who is not a director
+      b.director = (b.directors || []).includes(b.me);
+      const states = heldStates(b), hidden = new Set(b.director ? [] : Object.keys(states).filter((ref) => states[ref].director));
+      b.tasks = b.tasks.filter((t) => !hidden.has(t.job_ref));
+      b.reports = (b.reports || []).filter((r) => !hidden.has(r.job_ref));
+      b.jobs = (b.jobs || []).filter((r) => !hidden.has(r["Job ref"]));
+      b.hidden = [...hidden];
       return b;
     },
-    async jobs() { return { jobs: state.board.jobs || [], states: demoKept("states") }; },
+    async jobs() { return { jobs: state.board.jobs || [], states: heldStates(state.board) }; },
     async change(ref, body) {
       const all = demoKept("states"), row = (state.board.jobs || []).find((x) => x["Job ref"] === ref);
-      all[ref] = changeJob(all[ref] || {}, body, { ...demoCtx(), row, card: task(row?.Plan?.task)?.claimed_by || "" });
+      all[ref] = changeJob(heldStates(state.board)[ref] || {}, body, { ...demoCtx(), row, card: task(row?.Plan?.task)?.claimed_by || "" });
       demoKept("states", all); return all[ref];
     },
-    async todos() { const all = demoKept("todos", null, []).filter((t) => !t.done); return { todos: all.filter((t) => !t.private), mine_private: all.filter((t) => t.private && t.by === state.me) }; },
+    async todos() { const all = demoKept("todos", null, []).filter((t) => !t.done && (!state.board.hidden.includes(t.job) || t.who === state.me || t.by === state.me)); return { todos: all.filter((t) => !t.private), mine_private: all.filter((t) => t.private && t.by === state.me) }; },
     async addTodo(body) {
       const ts = newTodos(body, demoCtx()).map((t) => ({ ...t, id: crypto.randomUUID(), private: body.private === true }));
       demoKept("todos", [...demoKept("todos", null, []), ...ts]); return ts;
@@ -107,7 +116,7 @@ function demoStore() {
     },
     async job(ref) {
       const j = (state.board.jobs || []).find((x) => x["Job ref"] === ref);
-      return j ? { ...j, _notes: demoNotes[ref] || [], _state: demoKept("states")[ref] || {} } : null;
+      return j ? { ...j, _notes: demoNotes[ref] || [], _state: heldStates(state.board)[ref] || {} } : null;
     },
     async addNote(ref, text) {   // the demo keeps notes in this tab only
       (demoNotes[ref] ||= []).push({ by: state.board.me || "You", at: new Date().toISOString(), text: text.trim() });
@@ -614,7 +623,7 @@ function workCtx() {
   // a card whose job's claim was let go is nobody's, whatever the card itself says
   const cards = looseCards(tasks, jobs, day0()).map((t) => { const r = stepJob(t); return r ? { ...t, claimed_by: claimer(r) || null } : t; });
   return {
-    jobs, tasks, cards, putOff: tasks.filter((t) => isSnoozed(t) && (onToday(t) || stepJob(t))), done: doneToday(jobs), todos: todos.shared, secret: todos.secret, team: state.board.team, people: people(), me: state.me, today: day0(), toast, redraw,
+    jobs, tasks, cards, putOff: tasks.filter((t) => isSnoozed(t) && (onToday(t) || stepJob(t))), done: doneToday(jobs), todos: todos.shared, secret: todos.secret, team: state.board.team, people: people(), me: state.me, director: state.board.director, today: day0(), toast, redraw,
     head: () => { $("#hello-sum").textContent = daySummary(workCtx()); }, brief: (id) => !!id && !!task(id),
     card: async (id, action, extra, undone) => {
       const t = task(id), r = t && stepJob(t);
@@ -636,10 +645,11 @@ function workCtx() {
       ctxJobs.delete(ref); redraw();
       const has = claimer(jobsNow().find((j) => j["Job ref"] === ref) || {});
       toast({ stage: "Stage saved", deadline: "Deadline saved", owner: body.name ? `Owner: ${body.name}` : "Owner removed", hours: "Time saved", step_done: `Done. It comes back on ${shortDay(body.chase || day0())}`,
-        complete: "Completed", reopen: "Reopened", help: "Flagged for help", claim: `Claimed: it is in your day until it is done`, unclaim: has ? `Back with ${has}` : "Unclaimed", step_undo: "Put back" }[body.action] || "Saved",
+        complete: "Completed", reopen: "Reopened", help: "Flagged for help", claim: `Claimed: it is in your day until it is done`, unclaim: has ? `Back with ${has}` : "Unclaimed", step_undo: "Put back", confirm_stage: "Stage confirmed", confirm_undo: "Put back", director: body.on ? "Director only: only directors see it now" : "Everyone can see it now" }[body.action] || "Saved",
         { step_done: () => workCtx().change(ref, { action: "step_undo" }), complete: () => workCtx().change(ref, { action: "reopen" }),
           claim: async () => { if (await workCtx().change(ref, { ...body, action: "unclaim", back: true })) await undone?.(); },
-          unclaim: () => workCtx().change(ref, { ...body, action: "claim", expect: has }) }[body.action]);
+          unclaim: () => workCtx().change(ref, { ...body, action: "claim", expect: has }),
+          confirm_stage: () => workCtx().change(ref, { action: "confirm_undo" }), director: () => workCtx().change(ref, { action: "director", on: !body.on }) }[body.action]);
       return jobsCache;
     }, quiet),
     todo: (id, body, quiet) => tried(async () => {
@@ -1032,6 +1042,7 @@ function saveSigned() {
 $("#me").onchange = (e) => {
   state.me = e.target.value; localStorage.setItem("banks-board-me", state.me);
   todosLoaded = null; shownReports = null;
+  if (!API) { jobsCache = null; ctxJobs.clear(); ctxKey = ctxRef = null; return void load(); }      // demo: who sees which jobs changes with the person
   render();
 };
 $("#toast-undo").onclick = () => { $("#toast").hidden = true; state.undo?.(); };

@@ -48,7 +48,7 @@ const refKey = (r) => { const m = String(r["Job ref"]).match(/^C(\d+)-(\d+)/); r
 export const jobsUI = { q: "", status: "Active", service: "", who: "", phase: "", sort: "phase", dir: 1 };
 
 // the search reads what staff can see, not the fields that plan the day
-const HIDDEN = new Set(["Plan", "Court", "Deadline kind", "Deadline what", "Xero paid", "Xero n", "Hold", "_st", "_card_claim"]);
+const HIDDEN = new Set(["Plan", "Court", "Deadline kind", "Deadline what", "Xero paid", "Xero n", "Hold", "Stage checked", "_st", "_card_claim"]);
 const seen = (k, v) => (HIDDEN.has(k) ? undefined : v);
 
 // opts.note(ref): why there is nothing to claim ("In my day"), or ""; opts.claim(ref): claim its next step for them

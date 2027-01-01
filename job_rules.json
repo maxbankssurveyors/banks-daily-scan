@@ -1211,7 +1211,9 @@
     "stage": "Pay the fee and submit on the Planning Portal",
     "role": "surveyor",
     "proofs": [
-     "in any: planning portal|pp-\\d|submission (received|confirmation)",
+     "in any: ^(?!.*(pre[- ]?app|invit|request|requir|further|more information|incomplete|\\binvalid|not (yet |been )?(valid|received|registered|submitted)|unable|cannot|please|how to|consult|neighbour|comment|quer|draft|before|account|password|newsletter)).*((planning portal|pp-\\d).*(submi|received|receipt|confirmation)|(submi(tted|ssion)|receipt).*(planning portal|pp-\\d)|submission (received|confirmation)|application (has been )?submitted)",
+     "out council: ^(?!.*(pre[- ]?app|invit|request|requir|further|more information|incomplete|\\binvalid|not (yet |been )?(valid|received|registered|submitted)|unable|cannot|please|how to|consult|neighbour|comment|quer|draft|before|account|password|newsletter)).*(submission of .*(application|notification|discharge)|(application|notification|conditions?) submission|submitting .*application)",
+     "in council: ^(?!.*(pre[- ]?app|invit|request|requir|further|more information|incomplete|\\binvalid|not (yet |been )?(valid|received|registered|submitted)|unable|cannot|please|how to|consult|neighbour|comment|quer|draft|before|account|password|newsletter)).*(acknowledg.*application|application.*(acknowledg|received|registered|validated)|received your (\\w+ )?application|\\bvalid application)",
      "file: portal receipt, planning portal, pp-"
     ],
     "action": "Wait for the council to validate the application",
@@ -1222,7 +1224,7 @@
     "stage": "Wait for the council to validate the application",
     "role": "council",
     "proofs": [
-     "in council: valid"
+     "in council: ^(?!.*(pre[- ]?app|invit|request|requir|further|more information|incomplete|\\binvalid|not (yet |been )?(valid|received|registered|submitted)|unable|cannot|please|how to|consult|neighbour|comment|quer|draft|before|account|password|newsletter)).*(\\bvalid|application.*\\bregistered)"
     ],
     "action": "Wait for the council's decision",
     "wait": "wait:council"
@@ -1232,7 +1234,7 @@
     "stage": "Wait for the council's decision",
     "role": "council",
     "proofs": [
-     "in council: decision|approv|granted|refus|permission",
+     "in council: ^(?!.*(acknowledg|application.*(received|registered|validated)|received your|pre[- ]?app|submission)).*(decision|(?<!prior )(?<!for )approv|granted|refus)",
      "file: decision notice"
     ],
     "action": "Send the decision and advice to the client",
@@ -1338,7 +1340,9 @@
     "stage": "Submit the notification and pay the fee",
     "role": "surveyor",
     "proofs": [
-     "in any: planning portal|pp-\\d|acknowledg|submission (received|confirmation)",
+     "in any: ^(?!.*(pre[- ]?app|invit|request|requir|further|more information|incomplete|\\binvalid|not (yet |been )?(valid|received|registered|submitted)|unable|cannot|please|how to|consult|neighbour|comment|quer|draft|before|account|password|newsletter)).*((planning portal|pp-\\d).*(submi|received|receipt|confirmation)|(submi(tted|ssion)|receipt).*(planning portal|pp-\\d)|submission (received|confirmation)|application (has been )?submitted)",
+     "out council: ^(?!.*(pre[- ]?app|invit|request|requir|further|more information|incomplete|\\binvalid|not (yet |been )?(valid|received|registered|submitted)|unable|cannot|please|how to|consult|neighbour|comment|quer|draft|before|account|password|newsletter)).*(submission of .*(application|notification|discharge)|(application|notification|conditions?) submission|submitting .*application)",
+     "in council: ^(?!.*(pre[- ]?app|invit|request|requir|further|more information|incomplete|\\binvalid|not (yet |been )?(valid|received|registered|submitted)|unable|cannot|please|how to|consult|neighbour|comment|quer|draft|before|account|password|newsletter)).*(acknowledg.*application|application.*(acknowledg|received|registered|validated)|received your (\\w+ )?application|\\bvalid application)",
      "file: portal receipt, planning portal, pp-"
     ],
     "action": "Wait for the 56-day determination",
@@ -1349,7 +1353,7 @@
     "stage": "Wait for the 56-day determination",
     "role": "council",
     "proofs": [
-     "in council: decision|determin|approv|granted|refus|not required"
+     "in council: ^(?!.*(acknowledg|application.*(received|registered|validated)|received your|pre[- ]?app|submission)).*(decision|determin|(?<!prior )(?<!for )approv|granted|refus|not required)"
     ],
     "action": "Send the decision and advice to the client",
     "wait": "wait:council"
@@ -1443,7 +1447,9 @@
     "stage": "Submit the application and pay the fee",
     "role": "surveyor",
     "proofs": [
-     "in any: planning portal|pp-\\d|acknowledg|submission (received|confirmation)",
+     "in any: ^(?!.*(pre[- ]?app|invit|request|requir|further|more information|incomplete|\\binvalid|not (yet |been )?(valid|received|registered|submitted)|unable|cannot|please|how to|consult|neighbour|comment|quer|draft|before|account|password|newsletter)).*((planning portal|pp-\\d).*(submi|received|receipt|confirmation)|(submi(tted|ssion)|receipt).*(planning portal|pp-\\d)|submission (received|confirmation)|application (has been )?submitted)",
+     "out council: ^(?!.*(pre[- ]?app|invit|request|requir|further|more information|incomplete|\\binvalid|not (yet |been )?(valid|received|registered|submitted)|unable|cannot|please|how to|consult|neighbour|comment|quer|draft|before|account|password|newsletter)).*(submission of .*(application|notification|discharge)|(application|notification|conditions?) submission|submitting .*application)",
+     "in council: ^(?!.*(pre[- ]?app|invit|request|requir|further|more information|incomplete|\\binvalid|not (yet |been )?(valid|received|registered|submitted)|unable|cannot|please|how to|consult|neighbour|comment|quer|draft|before|account|password|newsletter)).*(acknowledg.*application|application.*(acknowledg|received|registered|validated)|received your (\\w+ )?application|\\bvalid application)",
      "file: portal receipt, planning portal, pp-"
     ],
     "action": "Wait for the decision",
@@ -1454,7 +1460,7 @@
     "stage": "Wait for the decision",
     "role": "council",
     "proofs": [
-     "in council: decision|certificate|granted|refus"
+     "in council: ^(?!.*(acknowledg|application.*(received|registered|validated)|received your|pre[- ]?app|submission)).*(decision|certificate|granted|refus)"
     ],
     "action": "Send the decision and advice to the client",
     "wait": "wait:council"
@@ -1528,7 +1534,9 @@
     "stage": "Submit the discharge application",
     "role": "surveyor",
     "proofs": [
-     "in any: planning portal|pp-\\d|acknowledg|submission (received|confirmation)",
+     "in any: ^(?!.*(pre[- ]?app|invit|request|requir|further|more information|incomplete|\\binvalid|not (yet |been )?(valid|received|registered|submitted)|unable|cannot|please|how to|consult|neighbour|comment|quer|draft|before|account|password|newsletter)).*((planning portal|pp-\\d).*(submi|received|receipt|confirmation)|(submi(tted|ssion)|receipt).*(planning portal|pp-\\d)|submission (received|confirmation)|application (has been )?submitted)",
+     "out council: ^(?!.*(pre[- ]?app|invit|request|requir|further|more information|incomplete|\\binvalid|not (yet |been )?(valid|received|registered|submitted)|unable|cannot|please|how to|consult|neighbour|comment|quer|draft|before|account|password|newsletter)).*(submission of .*(application|notification|discharge)|(application|notification|conditions?) submission|submitting .*application)",
+     "in council: ^(?!.*(pre[- ]?app|invit|request|requir|further|more information|incomplete|\\binvalid|not (yet |been )?(valid|received|registered|submitted)|unable|cannot|please|how to|consult|neighbour|comment|quer|draft|before|account|password|newsletter)).*(acknowledg.*application|application.*(acknowledg|received|registered|validated)|received your (\\w+ )?application|\\bvalid application)",
      "file: portal receipt, planning portal, pp-"
     ],
     "action": "Wait for the decision",
@@ -1539,7 +1547,7 @@
     "stage": "Wait for the decision",
     "role": "council",
     "proofs": [
-     "in council: decision|discharg|approv|refus"
+     "in council: ^(?!.*(acknowledg|application.*(received|registered|validated)|received your|pre[- ]?app|submission)).*(decision|discharg|(?<!for )approv|refus)"
     ],
     "action": "Send the decision to the client",
     "wait": "wait:council"

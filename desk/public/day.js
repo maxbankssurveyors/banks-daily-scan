@@ -45,6 +45,13 @@ export function withState(row, st, today = new Date().toISOString().slice(0, 10)
   if (st.owner != null) r.Surveyor = st.owner;
   return r;
 }
+// When the stage was last backed up: the morning run's evidence ("Stage checked"), a staff change of stage or "Still
+// right". -> {on, days, warn}; warn only on a live job (Active, not completed here) that is over 14 days old or never.
+export function stageCheck(r, today) {
+  const on = [r["Stage checked"], r._st?.stage?.at, r._st?.stage_ok?.at].map((d) => String(d || "").slice(0, 10)).filter(day10).sort().at(-1) || "";
+  const days = on ? -daysTo(on, today) : null;
+  return { on, days, warn: status(r) === "active" && !completed(r) && (!on || days > STALE) };
+}
 // money still owed on a job, as Xero shows it (the pipeline adds "Owed £" and "Unpaid invoices" to the row)
 export const owes = (r) => +r["Owed £"] > 0 || (r["Unpaid invoices"] || []).length > 0;
 const status = (r) => String(r["Job status"] || "").toLowerCase();
