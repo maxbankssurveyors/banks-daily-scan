@@ -121,6 +121,7 @@ globalThis.fetch = async (input, init = {}) => {
       const m = /^fields\/(\w+) eq '((?:[^']|'')*)'$/.exec(u.searchParams.get("$filter") || "");
       if (!m || u.searchParams.get("expand") !== "fields") return resp({ error: "bad query" }, 400);
       const value = m[2].replace(/''/g, "'");
+      if (world.failStates && value.startsWith("_state")) return resp({ error: "busy" }, 503);
       const all = [...world.items.values()].filter((it) => it.fields[m[1]] === value);
       const skip = Number(u.searchParams.get("$skiptoken") || 0);
       const body = { value: all.slice(skip, skip + world.pageSize).map(view) };
@@ -1947,7 +1948,9 @@ delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
   check("reopen: open again, with its history; twice is refused", (await st({ action: "reopen" }, { w })).json.state.completed === undefined
     && (await st({ action: "reopen" }, { w })).status === 409);
   byTask("_state|C950-1").fields.Notes = "{broken";
+  env.DIRECTORS = "Ann";        // anyone else is told there is no such job: it may be Director only
   check("an unreadable state is never overwritten", (await st({ action: "today" }, { w })).status === 500 && byTask("_state|C950-1").fields.Notes === "{broken");
+  delete env.DIRECTORS;
   world.items.delete(byTask("_state|C950-1").id);
 
   // claims: on the job for the step it is at, with the board's card for that step counting until there is one
@@ -2203,6 +2206,127 @@ delete env.DB; delete env.FILES; delete env.LINK_KEY; delete env.SIGN_ORIGIN;
 
   Object.assign(console, real);
   delete env.AI;
+}
+
+// ---------------------------------------------------------------- Director only jobs, and confirming a stage
+{
+  const HID = "C777-1", OPEN = "C777-2", NONE = "C777-9", SECRET = "HUSH-WORDS";
+  const was = { STAFF: env.STAFF, DB: env.DB, FILES: env.FILES, LINK_KEY: env.LINK_KEY, SIGN_ORIGIN: env.SIGN_ORIGIN };
+  Object.assign(env, { STAFF: JSON.stringify({ ...STAFF, "luke@example.test": "Luke" }), DB: fakeD1(), FILES: fakeKV(),
+    LINK_KEY: "link-key-for-tests-".repeat(3), SIGN_ORIGIN: "https://sign.example.test", DIRECTORS: " Luke , Maxwell" });
+  const w = await load();
+  const LUKE = (await signIn({ email: "luke@example.test", w })).session, BOB = (await signIn({ email: "bob@example.test", w })).session;
+  const as = (session) => (path, body, o = {}) => call(path, { w, session, ...(body !== undefined && { method: "POST", body }), ...o });
+  const luke = as(LUKE), bob = as(BOB);
+  const card = (ref) => ({ "Job ref": ref, Client: `${SECRET} Farm`, "Job status": "Active", Stage: "Waiting", Plan: { task: `${ref}|build|a`, step: "Write" } });
+  for (const ref of [HID, OPEN]) {
+    addItem({ TaskId: `_job|${ref}`, BoardDate: "_job", Task: JSON.stringify(ref === HID ? card(ref) : { "Job ref": ref, Client: "Open Farm" }) });
+    const title = ref === HID ? SECRET : "Open card";
+    addItem({ TaskId: `${ref}|build|a`, BoardDate: TODAY, Rank: 50, Title: title, Task: task(`${ref}|build|a`, title, { client: { name: title, other_jobs: ref === HID ? [] : [`${HID} ${SECRET}`, "Barn survey"] } }) });
+    for (const day_ of ["_reports", "_planning"]) {
+      const id = `${ref}|${day_ === "_reports" ? "class_q" : "valuation"}`;
+      addItem({ TaskId: `_report|${id}`, BoardDate: day_, Task: JSON.stringify({ job_ref: ref, client: title, questions: [{ id: "q1", q: "Who owns it?", who: "client" }] }) });
+    }
+  }
+  addItem({ TaskId: "_jobs|7", BoardDate: "_jobs", Rank: 7, Task: JSON.stringify([card(HID), { "Job ref": OPEN, Client: "Open Farm" }]) });
+  const planningBefore = (await bob("/api/reports")).json.planning;
+
+  // made while everyone can still see the job
+  const ids = async (who) => (await who("/api/board")).json.tasks.map((t) => t.job_ref);
+  check("director only: before it is marked, everyone sees the job", (await ids(bob)).includes(HID) && (await bob(`/api/jobs/${HID}`)).status === 200);
+  const add = async (who, title, to) => (await who("/api/todos", { title, who: to, due: day(1), job: HID })).json.todo;
+  const theirs = await add(luke, "HUSH-TASK for Luke", "Luke"), given = await add(luke, "Given to Bob", "Bob"), byBob = await add(bob, "Added by Bob", "Cara");
+  const agreement = (await send({ job: HID, title: "HUSH-AGREEMENT" }, { w, session: LUKE })).json.agreement, open = (await send({ job: OPEN }, { w, session: LUKE })).json.agreement;
+  const PID = encodeURIComponent(`${HID}|class_q`), NPID = encodeURIComponent(`${NONE}|class_q`);
+  const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]);
+  const REF = (await luke(`/api/reports/${PID}/photos`, undefined, { method: "POST", raw: jpegBytes, type: "image/jpeg" })).json.ref;
+  await luke(`/api/reports/${PID}/photos/${REF}/thumb`, undefined, { method: "POST", raw: jpegBytes, type: "image/jpeg" });
+
+  check("director only: only a director may set or clear it", (await bob(`/api/jobs/${HID}/state`, { action: "director", on: true })).status === 403 && !byTask(`_state|${HID}`));
+  r = await luke(`/api/jobs/${HID}/state`, { action: "director", on: true });
+  check("director only: a director sets it, with who and when", r.status === 200 && r.json.state.director.by === "Luke" && !!JSON.parse(byTask(`_state|${HID}`).fields.Notes).director.at);
+  check("the board tells the page who is a director", (await luke("/api/board")).json.director === true && (await bob("/api/board")).json.director === false);
+
+  const bobBoard = await bob("/api/board");
+  check("hidden: the job's cards are off the board, and not named on another job's card", !bobBoard.text.includes(HID) && !bobBoard.text.includes(SECRET)
+    && bobBoard.json.tasks.some((t) => t.job_ref === OPEN && t.client.other_jobs.includes("Barn survey")) && (await ids(luke)).includes(HID));
+  const bobJobs = (await bob("/api/jobs")).json, lukeJobs = (await luke("/api/jobs")).json;
+  check("hidden: not in the jobs list or its states", !bobJobs.jobs.some((j) => j["Job ref"] === HID) && !(HID in bobJobs.states) && bobJobs.jobs.some((j) => j["Job ref"] === OPEN)
+    && lukeJobs.jobs.some((j) => j["Job ref"] === HID) && lukeJobs.states[HID].director.by === "Luke");
+  const packs = (await bob("/api/reports")).json;
+  check("hidden: its report packs, and the count of those being prepared", !JSON.stringify(packs).includes(HID) && packs.reports.some((x) => x.job_ref === OPEN)
+    && packs.planning === planningBefore - 1 && (await luke("/api/reports")).json.reports.some((x) => x.job_ref === HID));
+  const bobTodos = (await bob("/api/todos")).json.todos.map((t) => t.title);
+  check("hidden: its tasks, except one given to or added by that person", bobTodos.includes("Given to Bob") && bobTodos.includes("Added by Bob") && !bobTodos.includes("HUSH-TASK for Luke"));
+  check("hidden: a task given to them can still be ticked", (await bob(`/api/todos/${given.id}`, { action: "done" })).status === 200 && (await bob(`/api/todos/${byBob.id}`, { action: "due", due: day(2) })).status === 200);
+  const list = await bob("/api/agreements"), all = await bob("/api/agreements?status=all"), one = await bob(`/api/agreements?job=${HID}`);
+  check("hidden: its agreements are in no list", !list.text.includes("HUSH") && !all.text.includes("HUSH") && all.json.agreements.some((a) => a.id === open.id)
+    && one.status === 200 && one.json.agreements.length === 0 && (await luke(`/api/agreements?job=${HID}`)).json.agreements.length === 1);
+
+  // every address that takes the job answers a non-director exactly as for one that does not exist
+  const before = JSON.stringify([...world.items.values()]), events = () => env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM events").get().n, eventsBefore = events();
+  const photo = { method: "POST", raw: jpegBytes, type: "image/jpeg" }, noAgreement = "00000000-0000-4000-8000-000000000000";
+  const pairs = [
+    ["GET job", (x) => bob(`/api/jobs/${x.ref}`)],
+    ["POST state", (x) => bob(`/api/jobs/${x.ref}/state`, { action: "today" })],
+    ["POST state (encoded)", (x) => bob(`/api/jobs/${x.ref.replace("-", "%2D")}/state`, { action: "confirm_stage" })],
+    ["POST notes", (x) => bob(`/api/jobs/${x.ref}/notes`, { text: "hello" })],
+    ["POST priority", (x) => bob(`/api/jobs/${x.ref}/priority`, {})],
+    ["POST task", (x) => bob(`/api/tasks/${encodeURIComponent(`${x.ref}|build|a`)}`, { action: "claim" })],
+    ["POST task note", (x) => bob(`/api/tasks/${encodeURIComponent(`${x.ref}|build|a`)}`, { action: "note", text: "x" })],
+    ["POST todo", (x) => bob(`/api/todos/${x.todo}`, { action: "done" })],
+    ["POST report", (x) => bob(`/api/reports/${x.pid}`, { action: "pack", pack_state: {} })],
+    ["POST client form", (x) => bob(`/api/reports/${x.pid}/form`, {})],
+    ["POST close client form", (x) => bob(`/api/reports/${x.pid}/form`, { action: "close" })],
+    ["POST photo", (x) => bob(`/api/reports/${x.pid}/photos`, undefined, photo)],
+    ["POST preview", (x) => bob(`/api/reports/${x.pid}/photos/${REF}/thumb`, undefined, photo)],
+    ["GET photo", (x) => bob(`/api/reports/${x.pid}/photos/${REF}`)],
+    ["GET preview", (x) => bob(`/api/reports/${x.pid}/photos/${REF}/thumb`)],
+    ["GET agreement", (x) => bob(`/api/agreements/${x.agreement}`)],
+    ["GET agreement PDF", (x) => bob(`/api/agreements/${x.agreement}/document.pdf`)],
+    ["POST void", (x) => bob(`/api/agreements/${x.agreement}/void`, { reason: "x" })],
+    ["POST downloaded", (x) => bob(`/api/agreements/${x.agreement}/downloaded`, {})],
+    ["POST save", (x) => bob(`/api/agreements/${x.agreement}/save`, undefined, { method: "POST", raw: PDF, type: "application/pdf" })],
+    ["POST email", (x) => bob(`/api/agreements/${x.agreement}/email/1`, {})],
+  ];
+  const H = { ref: HID, pid: PID, todo: theirs.id, agreement: agreement.id }, N = { ref: NONE, pid: NPID, todo: noAgreement, agreement: noAgreement };
+  for (const [name, f] of pairs) {
+    const h = await f(H), n_ = await f(N);
+    check(`hidden: ${name} is 404, as for no such thing`, h.status === 404 && n_.status === 404 && h.text === n_.text);
+  }
+  r = await send({ job: "c777-1 ", title: "By Bob" }, { w, session: BOB });
+  check("hidden: no agreement can be sent for it", r.status === 404 && r.json.error === "There is no job with that reference." && env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM envelopes").get().n === 2);
+  check("hidden: none of that changed anything", JSON.stringify([...world.items.values()]) === before && events() === eventsBefore);
+  check("hidden: a director still gets all of it", (await luke(`/api/jobs/${HID}`)).status === 200 && (await luke(`/api/reports/${PID}/photos/${REF}`)).status === 200
+    && (await luke(`/api/agreements/${agreement.id}`)).status === 200 && (await luke(`/api/tasks/${encodeURIComponent(`${HID}|build|a`)}`, { action: "claim" })).status === 200);
+  check("hidden: a claimed card stays hidden from the claimer who is not a director", byTask(`${HID}|build|a`).fields.ClaimedBy === "Luke"
+    && ((byTask(`${HID}|build|a`).fields.ClaimedBy = "Bob"), !(await ids(bob)).includes(HID)));
+
+  env.PHOTO_KEY = "photo-key-for-tests-".repeat(2);
+  r = await raw(`/internal/photos/${PID}/${REF}`, { w, headers: { "X-Internal-Key": env.PHOTO_KEY } });
+  check("hidden: the overnight research still reads its photos", r.status === 200);
+  delete env.PHOTO_KEY;
+  r = await raw("/internal/next-signer", { w, method: "POST", headers: { "X-Internal-Key": env.LINK_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ id: agreement.id }) });
+  check("hidden: the sign Worker can still move it on", r.status === 200 && r.json.ok === true);
+
+  const safe = async () => [await bob("/api/board"), await bob("/api/jobs"), await bob(`/api/jobs/${HID}`), await bob("/api/reports"), await bob("/api/todos"), await bob("/api/agreements")];
+  world.failStates = true;
+  check("fail closed: states that cannot be read show nothing", (await safe()).every((x) => x.status === 502 && !x.text.includes(HID)));
+  world.failStates = false;
+  const kept = byTask(`_state|${HID}`).fields.Notes;
+  byTask(`_state|${HID}`).fields.Notes = "{broken";
+  check("fail closed: a state that cannot be understood keeps the job hidden", (await safe()).slice(0, 4).every((x) => !x.text.includes(SECRET)) && (await bob(`/api/jobs/${HID}`)).status === 404);
+  byTask(`_state|${HID}`).fields.Notes = kept;
+
+  delete env.DIRECTORS;
+  check("no DIRECTORS: nobody is a director, and a marked job stays hidden", (await luke("/api/board")).json.director === false && (await luke(`/api/jobs/${HID}`)).status === 404
+    && (await luke(`/api/jobs/${OPEN}/state`, { action: "director", on: true })).status === 403 && !byTask(`_state|${OPEN}`));
+  env.DIRECTORS = "Luke,Maxwell";
+  check("director only: Show to everyone", (await luke(`/api/jobs/${HID}/state`, { action: "director", on: false })).status === 200 && (await bob(`/api/jobs/${HID}`)).status === 200);
+
+  r = await bob(`/api/jobs/${HID}/state`, { action: "confirm_stage", by: "Luke" });
+  check("confirm stage: saved with who from the sign-in, and comes back with the jobs", r.status === 200 && r.json.state.stage_ok.by === "Bob" && (await bob("/api/jobs")).json.states[HID].stage_ok.by === "Bob");
+  Object.assign(env, was); delete env.DIRECTORS;
 }
 
 const saveKey = env.SESSION_KEY; env.SESSION_KEY = "too-short";

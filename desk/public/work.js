@@ -2,7 +2,7 @@
 // Archive, and the buttons on a job's page. The sums are in day.js; what may be changed is in job-state.js.
 import { ask } from "./ask.js";
 import { icon } from "./icons.js";
-import { LANES, laneOf, claimer, dayFor, toClaim, openJobs, jobItem, cardItem, todoItem, ranked, tier, parked, completed, archived, inArchive, finishedOn, owes, stepHours, lookAgain } from "./day.js";
+import { LANES, laneOf, claimer, dayFor, toClaim, openJobs, jobItem, cardItem, todoItem, ranked, tier, parked, completed, archived, inArchive, finishedOn, owes, stepHours, lookAgain, stageCheck } from "./day.js";
 import { timeText, EVERYONE } from "./job-state.js";
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const uk = (s) => (/^\d{4}-\d{2}-\d{2}/.test(String(s || "")) ? new Date(`${String(s).slice(0, 10)}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : String(s || ""));
@@ -27,7 +27,7 @@ export function keepFocus(root, draw) {
 
 // c: {jobs, tasks (the board's cards), cards (open cards that are no job's next step), putOff (cards marked Not today), done (finished today), todos,
 //   secret (private tasks, or null when not set up), team, people, me, today, change(ref, body), card(id, action, extra),
-//   todo(id, body), add(preset), brief(id), toast}
+//   todo(id, body), add(preset), brief(id), toast, director (may I mark a job Director only)}
 export function renderDay(root, c) {
   keepFocus(root, () => {
     root.replaceChildren();
@@ -302,16 +302,21 @@ export function completeJob(r, c) {
 
 // ---------------- the buttons on a job's page ----------------
 export function manageBox(r, c) {
-  const ref = r["Job ref"], st = r._st || {}, box = el("section", "jc-manage"), done = completed(r), held = st.stage && r.Stage === st.stage.value ? st.stage : null;
+  const ref = r["Job ref"], st = r._st || {}, box = el("section", "jc-manage"), done = completed(r);
+  // Director only: a director marks it, or shows it to everyone again (the Worker does the hiding)
+  const who = !c.director ? [] : st.director ? [chip("Director only", "is-late"), btn("Show to everyone", "", () => c.change(ref, { action: "director", on: false }))]
+    : [btn("Director only", "btn-quiet", () => c.change(ref, { action: "director", on: true }))];
   if (done) {
     const p = el("p", "jc-closed", `Completed ${uk(done.at)} by ${done.by}. ${archived(r) ? "It is in the Archive." : done.invoiced === "no" ? "It still needs an invoice." : "It moves to the Archive once Xero shows it paid."}`);
-    box.append(p, btn("Reopen", "", () => c.change(ref, { action: "reopen" }))); return box;
+    box.append(p, ...who, btn("Reopen", "", () => c.change(ref, { action: "reopen" }))); return box;
   }
   const cell = (label, value, note, ...acts) => { const d = el("div", "jc-cell"); d.append(el("span", "jc-kicker2", label)); if (value instanceof Node) d.append(value); else d.append(el("strong", null, value)); if (note) d.append(el("small", null, note)); const a = el("span", "jc-cell-acts"); a.append(...acts); d.append(a); return d; };
-  const days = held ? Math.round((Date.parse(c.today) - Date.parse(held.at.slice(0, 10))) / 864e5) : null;
-  box.append(cell("Stage", r.Stage || "Not set", held ? `Last confirmed ${uk(held.at)} by ${held.by}${days > 14 ? ": over 14 days ago" : ""}` : (st.stage ? "New since it was last confirmed" : "Never confirmed on the board"),
+  const chk = stageCheck(r, c.today);
+  const stage = cell("Stage", r.Stage || "Not set", chk.warn || !chk.on ? "" : `Stage last confirmed ${uk(chk.on)}`,
     btn("Change", "", () => ask({ title: `Stage of ${ref}`, fields: [{ key: "value", label: "Stage", type: "text", value: r.Stage || "", max: 120, placeholder: "For example: Submitted, waiting for the council" }], save: (v) => c.change(ref, { action: "stage", ...v }, true) })),
-    ...(r.Stage ? [btn("Still right", "btn-quiet", () => c.change(ref, { action: "stage", value: r.Stage }))] : [])));
+    ...(chk.warn && r.Stage ? [btn("Still right", "", () => c.change(ref, { action: "confirm_stage" }))] : []));
+  if (chk.warn) stage.lastChild.before(el("p", "jc-help", chk.on ? `Not confirmed for ${chk.days} days` : "Not confirmed yet"));
+  box.append(stage);
   box.append(cell("Deadline", r.Deadline ? uk(r.Deadline) : "None", { fixed: "Fixed: legal, council, appeal or grant", theirs: "Their target, not ours" }[r["Deadline kind"]] || r["Deadline what"] || "",
     btn("Change", "", () => ask({ title: `Deadline for ${ref}`, fields: [{ key: "date", label: "Date", type: "date", value: r.Deadline || "", optional: true, hint: "Leave blank for no deadline" },
       { key: "fixed", label: "Fixed: legal, council, appeal or grant. Goes to the top when it is within 7 days", type: "check", value: r["Deadline kind"] === "fixed" }], save: (v) => c.change(ref, { action: "deadline", ...v }, true) }))));
@@ -321,7 +326,7 @@ export function manageBox(r, c) {
   const acts = el("div", "jc-manage-acts");
   if (st.help) acts.append(el("p", "jc-help", `${st.help.by} needs help: ${st.help.why}`), btn("Sorted", "", () => c.change(ref, { action: "help_done" })));
   else acts.append(btn("Need help", "", () => ask({ title: `What do you need help with on ${ref}?`, submit: "Ask for help", fields: [{ key: "why", label: "In one line", type: "text" }], save: (v) => c.change(ref, { action: "help", ...v }, true) })));
-  acts.append(btn("Add a task", "", () => addTask(c, { job: ref })), btn("Completed", "btn-done", () => completeJob(r, c)));
+  acts.append(btn("Add a task", "", () => addTask(c, { job: ref })), ...who, btn("Completed", "btn-done", () => completeJob(r, c)));
   box.append(acts);
   const open = mineTodos(c).filter((t) => t.job === ref);
   if (open.length) { const ol = el("ol", "day-list"); ol.append(...open.map((t) => todoRow(todoItem(t), c))); box.append(ol); }

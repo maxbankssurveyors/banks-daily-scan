@@ -44,6 +44,9 @@ jobs:
           python tests/test_invoices.py
           python tests/test_agents_foundation.py
           python tests/test_priority.py
+          python tests/test_duplicates.py
+          python tests/test_link_evidence.py
+          python tests/test_submit_proofs.py
           python tests/test_plan.py
           node desk/test_day.mjs
           node desk/test_leads.mjs

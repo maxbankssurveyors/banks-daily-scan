@@ -30,6 +30,7 @@ import collections
 import csv
 import datetime as dt
 import re
+import statistics
 import sys
 from pathlib import Path
 
@@ -307,6 +308,114 @@ def due_from(job, service, today, policy, found=None):
     return d, loss, label, stale
 
 
+# ---------------------------------------------------------------- one task for one real action
+CHASE_WORDS = re.compile(r"^(chase|follow up|remind|phone|ring|call)\b", re.I)
+TARGET = re.compile(r"^(?:call and email|check a reply to|reply to|follow up with|follow up|chase up|chase|phone|ring|call|remind|email)\s+"
+                    r"(.+?)(?=:|\(| about | re | regarding | on | for | to | and |,| - |…|$)", re.I)
+ROLE_WORDS = ("council", "solicitor", "rpa", "rpw", "client")
+GENERIC = set(ROLE_WORDS) | {"other side", "utility company", "agent", "team", "them"}
+REFS = re.compile(r"\b[\w-]*\d+/\d+[\w/-]*")
+ABOUT = re.compile(r"\b(?:about|re|regarding|for)\b(.+?)(?=:|\(| because |\.\s|$)", re.I)
+FILLER = {"the", "a", "an", "our", "their", "of", "and", "reply", "response"}
+
+def action_group(t):
+    """"chase", "respond" or None (never merged: bills, drafts, reviews, deadlines and other work)."""
+    if t["source"] in ("deadline", "service"): return None
+    if t["kind"] in ("chase", "respond"): return t["kind"]
+    if t["kind"] not in ("check", "admin"): return None
+    if t["task"].lower().startswith("check a reply to "): return "respond"
+    return "chase" if CHASE_WORDS.match(t["task"]) else None
+
+def _party(t):
+    """-> (the names in the title, the role): ({"pat example"}, "solicitor"), or (set(), "council") for "the council"."""
+    m = TARGET.match(t["task"])
+    parts = [re.sub(r"^the\s+", "", x.strip().lower()) for x in (m.group(1).split(" at ") if m else [])]
+    role = next((r for r in ROLE_WORDS if any(re.search(rf"\b{r}\b", x) for x in parts)), "")
+    if not role and t["source"] == "court": role = str(t.get("party") or "").rstrip("?").lower()
+    return {x for x in parts if x and x not in GENERIC}, "" if role in ("other", "others") else role
+
+def _subject(t):
+    """-> (reference numbers, words it says it is about) from the task's whole line."""
+    line = t.get("detail") or t["task"]
+    m = ABOUT.search(line)
+    words = set(re.findall(r"[a-z]+", m.group(1).lower())) - FILLER if m else set()
+    return {r.lower() for r in REFS.findall(line)}, words
+
+def same_action(a, b):
+    """True when two tasks are plainly one thing to do: the same kind of action to the same party on one job, or, on
+    two jobs of one client, a chase to the same party from the same email. When unsure: False, so both stay."""
+    group = action_group(a)
+    if not group or group != action_group(b) or a["client_ref"] != b["client_ref"]: return False
+    (ra, wa), (rb, wb_) = _subject(a), _subject(b)
+    if (ra and rb and not ra & rb) or (wa and wb_ and not (wa <= wb_ or wb_ <= wa)): return False     # another thread
+    (na, pa), (nb, pb) = _party(a), _party(b)
+    party = bool(na & nb) if na and nb else bool(pa) and pa == pb
+    subject = bool(ra & rb) or bool(wa and wa == wb_)
+    if a["job"] == b["job"]: return party or subject
+    return group == "chase" and party and (subject or bool(a.get("thread")) and a.get("thread") == b.get("thread"))
+
+def one_each(tasks, today, done=(), claimed=()):
+    """One task per action: the first by the board's order stays (shared/plan.py), with its id. A task with a fixed
+    deadline goes first and is never dropped. done: tasks ticked off and waiting, whose twins stay off too.
+    claimed: task ids someone has claimed, preferred so the claim still shows."""
+    fixed = lambda t: t.get("date_kind") == "fixed"
+    kept, drop = list(done), set()
+    for t in sorted(tasks, key=lambda t: (not fixed(t), t["id"] not in claimed, PLAN.first_key(t, today))):
+        if not fixed(t) and any(same_action(t, k) for k in kept): drop.add(id(t))
+        else: kept.append(t)
+    return [t for t in tasks if id(t) not in drop]   # by object: two jobs given one ref share their ids
+
+def _thread_mark(job):
+    """The job's latest inbound email ("date | from | role"), when it is whole: two jobs showing it share that email."""
+    parts = [x.strip() for x in str(job.get("Last inbound (date | from | role)") or "").split("|")]
+    return "|".join(parts).lower() if len(parts) == 3 and all(parts) else ""
+
+HELD = re.compile(r"(?<!not )(?<!no longer )(?<!was )(?<!or )\bon[- ]hold\b", re.I)
+UNSURE = re.compile(r"\b(if|whether)\b[^.;]*$", re.I)        # "ask whether it is on hold" does not say that it is
+
+def on_hold(job, card, state):
+    """True when the job card, the job's row or staff's stage on the board says the job is on hold."""
+    said = [(card or {}).get(k) for k in ("Where it's at", "Override: next action")]
+    said += [job.get(k) for k in ("Job status", "Stage (auto)", "Verified stage")]
+    said.append(((state or {}).get("stage") or {}).get("value"))
+    return any(not UNSURE.search(x[:m.start()]) for x in (str(v or "") for v in said) for m in HELD.finditer(x))
+
+
+# ---------------------------------------------------------------- suggested times, learned from real ones
+LEARN_FROM = 5                      # real times needed before the median replaces the policy hours
+DONE_LINE = re.compile(r"^Done: (.*)\. Waiting until .*?(?:\. Took (\d+) min)?$")
+# only the pipeline's own title wordings say what kind an old log line was; any other step is left out
+LINE_KINDS = [("chase", r"^(chase |call and email |phone .*unanswered)"), ("respond", r"^reply to "),
+              ("bill", r"^raise (a )?fee account"), ("check", r"^check (?!the job is on track)")]
+
+def done_times(states):
+    """[(kind, minutes)] from what staff entered at Done: each job's last step (its task id says the kind) and the
+    earlier ones in its log, less any put back."""
+    out = []
+    for st in (states or {}).values():
+        last = st.get("step_done") or {}
+        task = str(last.get("task") or "").split("|")
+        exact = len(task) == 3 and last.get("took")
+        if exact: out.append((task[1], last["took"]))
+        seen = []
+        for n in st.get("log") or []:
+            text = str(n.get("text") or "")
+            m = DONE_LINE.match(text)
+            if m: seen.append((n.get("at"), m.group(1), m.group(2)))
+            elif text.startswith("Put back:") and seen: seen.pop()
+        for at, step, took in seen:
+            if exact and at == last.get("at"): continue          # counted above
+            kind = next((k for k, pat in LINE_KINDS if re.search(pat, step, re.I)), None)
+            if kind and took: out.append((kind, int(took)))
+    return out
+
+def learned_effort(states):
+    """{kind: hours}: the median real time where there are enough, 5 minutes to 4 hours, to the nearest 5 minutes."""
+    by = collections.defaultdict(list)
+    for kind, mins in done_times(states): by[kind].append(float(mins))
+    return {k: int(min(max(statistics.median(v), 5), 240) / 5 + 0.5) * 5 / 60 for k, v in by.items() if len(v) >= LEARN_FROM}
+
+
 # ---------------------------------------------------------------- building tasks
 def _d(d): return f"{d.day} {d:%b %Y}" if d else "an unknown date"
 
@@ -314,13 +423,14 @@ ACCEPT_BY = re.compile(r"\baccept[- ]by\b|\baccept(ing|ed)?\b[^.;]{0,60}\boffer\
 ACCEPTED = re.compile(r"(?<!once )(?<!until )(?<!when )(?<!if )(?<!after )(?<!before )\bwe (have )?(already )?(accepted (the |this |that )?"
                       r"(grant |agreement )?offer|(emailed|sent|returned|submitted) (our |the )?(signed )?acceptance)\b", re.I)
 _ON = r"(\d{1,2} [A-Za-z]{3,9} \d{4})"
-AHEAD = re.compile(rf"\bon {_ON}\b[^.;]{{0,20}}\bto (?:chase|remind|follow up)\b|^(?:from|after) {_ON}\b", re.I)
+AHEAD = re.compile(rf"\bon {_ON}\b[^.;]{{0,20}}\bto (?:chase|remind|follow up)\b|^(?:from|after) {_ON}\b|"
+                   rf"^(?:chase|remind|follow up)\b[^.;]{{0,60}}\b(?:from|after) {_ON}\b", re.I)
 
 def hold_until(step, found, today):
     """The day a step waits for when it says so itself: "Email Pat on 11 Jan 2027 to chase a reply", "From 4 Jan 2027, ...".
     None when that day has come, or when a deadline or promise falls first. A mention of some other date (a visit) is not one."""
     m = AHEAD.search(step["text"]) if step["source"] in ("staff", "card") else None
-    d = date_words(m.group(1) or m.group(2)) if m else None
+    d = date_words(next(g for g in m.groups() if g)) if m else None
     if not d or d <= today: return None
     if found and found["kind"] in ("fixed", "promise"):
         left = (found["date"] - today).days
@@ -347,13 +457,14 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG, states=None):
     states: {job ref: what staff changed on the board} (board_list.job_states); a job completed there gives no tasks."""
     states = states or {}
     pol = policy or P.policy_from_rules(rule_policy_rows(wb))
+    pol = dict(pol, effort={**pol["effort"], **learned_effort(states)})
     jobs, inv, tl, facts = rows(wb, "Jobs"), rows(wb, "Invoices"), rows(wb, "Timeline"), rows(wb, "Facts")
     starts = job_starts(tl)
     est = FEES.fee_columns(jobs, facts, starts, FEES.load_table(cfg_dir))
     billed, by_client, xj = invoiced(inv, xero or [])
     since = today - dt.timedelta(days=3 * 365)
     client_value = {c: sum(v for d, v in xs if d and d >= since) for c, xs in by_client.items()}
-    cad, out, mode = cadences(cfg_dir), [], chaser_mode(cfg_dir)
+    cad, out, parked_tasks, mode = cadences(cfg_dir), [], [], chaser_mode(cfg_dir)
     staff, chain, roles = staff_names(cfg_dir), rules_chain(wb), staff_roles(cfg_dir)
     cards = {ref(c.get("Job ref")): c for c in rows(wb, "Job cards")}
 
@@ -371,7 +482,7 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG, states=None):
         fee = typed if typed else (est.get(j.get("Job ref")) or (None,))[0] or 0.0
         unbilled = max(fee - billed.get(jr, 0.0), 0.0)
         base = {"job": jr, "client_ref": jr.split("-")[0], "client": j.get("Client (folder)") or "",
-                "service": service, "estimated": not typed, "fee": fee,
+                "service": service, "estimated": not typed, "fee": fee, "thread": _thread_mark(j),
                 "owner": st["owner"] if st.get("owner") is not None else str(j.get("Owner") or "").strip().split(" ")[0]}
         # the job's date is carried by one task only, the step it is about, so a fixed deadline never lifts the
         # job's other tasks (the bill, a reply, "set the service") to the top with it
@@ -400,9 +511,12 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG, states=None):
             t["person"] = who_does(kind, t.get("person"), roles)
             role = RR.ROLE_OF.get((service, text)) if source == "next" else None   # the Rules chain says whose step it is
             if role in RR.STAFF_ROLES: t["person"] = role.capitalize()
+            # no chase while the job is on hold, or before the day its own step says to chase (a fixed date still shows)
+            if (held or hold) and action_group(t) == "chase" and t.get("date_kind") != "fixed": return None
             last = st.get("step_done") or {}            # done on the board, now waiting: each is back on its chase date
             parked = {last.get("task"): last.get("chase"), **(st.get("parked") or {})}
-            if today.isoformat() < str(parked.get(t["id"]) or ""): return t
+            if today.isoformat() < str(parked.get(t["id"]) or ""):
+                parked_tasks.append(t); return t
             if parked.get(t["id"]): t["due_back"] = True      # so an old tick on its card does not hide it (carry_over)
             mine = st["hours_task"] == t["id"] if st.get("hours_task") else kind not in ("chase", "check")
             t["effort"] = float((st.get("hours") if mine else None) or t.get("effort") or pol["effort"].get(kind, 0.25))
@@ -413,6 +527,7 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG, states=None):
             add("bill", "Raise fee account", "staff", "fee-account", value=max(unbilled, fee), reason="Completed on the board, not yet invoiced")
             continue
         hold = hold_until(step, found, today)       # the step itself says to wait until a day
+        held = on_hold(j, card, st)
 
         # 1. whose court
         names = who_for(j, who, party, staff, fresh) if who else []
@@ -445,6 +560,10 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG, states=None):
         due_kw = {}
         if dl and not dl[3]: due_kw = dict(due=dl[0], loss=dl[1], due_label=dl[2])
         elif cdue: due_kw = dict(due=cdue, loss=pol.get("loss_card_target", pol["loss_internal"]), due_label="our target date")
+        # a chase with its own date still to come is not overdue just because an older (not fixed) date has passed
+        not_due = bool(nk == "chase" and src != "next" and cdue and cdue > today and dl and not dl[3] and dl[0] < today
+                       and not (found and found["kind"] == "fixed"))
+        chase_kw = dict(due=cdue, loss=pol.get("loss_card_target", pol["loss_internal"]), due_label="our target date")
         carrier = None                  # the task that takes the job's date
         if src == "next" and nk == "chase" and who == "them": nk = None   # the court chase above is the same task
         if nk == "chase" and chaser_covers(j, party, mode): nk = None    # the Chaser is emailing them
@@ -469,7 +588,8 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG, states=None):
             if nk == "chase": kw.setdefault("waited", waited); kw.setdefault("cadence", cadence_for(party or "client", cad))
             else: kw.setdefault("waited", waited if who == "us" else 0)
             kw.setdefault("party", party or "")
-            if not hold: carrier = add(nk, short(nxt), src, "next-step", **kw, **due_kw, **dated, **extra)
+            if not_due: add(nk, short(nxt), src, "next-step", **kw, **chase_kw, **extra)    # the passed date gets its own task
+            elif not hold: carrier = add(nk, short(nxt), src, "next-step", **kw, **due_kw, **dated, **extra)
         elif hold: pass
         elif nk in ("build", "admin", "review", "chase", "check"):
             kw = {"waited": waited, "cadence": cadence_for("client", cad)} if nk == "chase" else {}
@@ -487,6 +607,8 @@ def build_tasks(wb, today, xero=None, policy=None, cfg_dir=CFG, states=None):
             add("check", "Set the service for this job (Service column on Jobs)", "service", "set-service", value=fee,
                 reason="The fee estimate and the next steps need it")
 
+    claimed = {((st.get("claim") or {}).get("task")) for st in states.values() if (st.get("claim") or {}).get("name")}
+    out = one_each(out, today, parked_tasks, claimed)
     # client value counts once: on the client's best reply-to-client task
     for t in out: t["score"], t["why"] = P.priority(t, pol, today); t["cod"] = P.cost_of_delay(t, pol, today)[0]
     best = {}
@@ -740,6 +862,10 @@ def job_cards(wb, people=None, xero=None, today=None, plans=None):
         side = court(j.get("Waiting on / whose court"))[0]
         if xero.get(jr): card["Xero n"] = len(xero[jr])     # so a bill raised after Completed can be told from an old one
         if side: card["Court"] = side
+        # the day the stage was last backed by evidence: the card's last deep check (a fallback card checked nothing)
+        checked = day(j.get("Last deep check") or c.get("Last deep check") or c.get("Card updated"))
+        if checked and str(j.get("Confidence") or c.get("Confidence") or "").strip().lower() != "fallback":
+            card["Stage checked"] = checked.isoformat()
         if (plans or {}).get(jr): card["Plan"] = plans[jr]
         if xero.get(jr) and not unpaid_invoices(xero[jr]): card["Xero paid"] = True     # proven, as in shared/paid.py
         try:                                        # the one next step, as on the board (the desk reads this, not "Next action")
@@ -758,7 +884,7 @@ def job_cards(wb, people=None, xero=None, today=None, plans=None):
         cards[jr] = card
         row = {k: card.get(k) for k in ("Job ref", "Client", "Job in short", "Service", "Stage", "Surveyor", "Job status",
                                         "Fee £", "Deadline", "Last activity", "Waiting on", "Updated", "Latest update",
-                                        "Deadline kind", "Deadline what", "Court", "Plan", "Xero paid", "Xero n", "Hold")}
+                                        "Deadline kind", "Deadline what", "Court", "Plan", "Xero paid", "Xero n", "Hold", "Stage checked")}
         row = {k: v for k, v in row.items() if v is not None or k in ("Fee £", "Deadline")}
         if card["client_contact"].get("Address"): row["Address"] = card["client_contact"]["Address"][:120]
         if unpaid: row.update({"Unpaid invoices": unpaid, "Owed £": card["Owed £"]})

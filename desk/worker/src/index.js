@@ -18,7 +18,8 @@
 //   POST /api/jobs/{ref}/notes   add a note to a job's context file {text}
 //   POST /api/jobs/{ref}/priority  {}: make the job today's priority: pins its best task on today's board, or
 //                          writes a "<ref>|priority|staff" task for today -> {task_id, created}
-//   POST /api/jobs/{ref}/state     {action, ...}: stage, deadline, owner, hours, today, claim, unclaim, step_done, help, complete, reopen...
+//   POST /api/jobs/{ref}/state     {action, ...}: stage, confirm_stage, deadline, owner, hours, today, claim, unclaim, step_done, help,
+//                          complete, reopen, director {on} (directors only)...
 //                          (desk/public/job-state.js) -> {state}. Kept in the "_state|{ref}" item, which only this Worker writes
 //   GET  /api/todos        tasks people added: {todos, mine_private}; private ones come from D1, the signed-in person's only
 //   POST /api/todos        add one {title, who, due, job, private} -> {todo}; who "Everyone": a copy each -> {todos}
@@ -49,6 +50,9 @@
 //   GET  /internal/photos/{id}/{ref}  for the overnight research (GitHub Actions), X-Internal-Key = PHOTO_KEY: a pack
 //                          photo's reading copy. No session. Anything else under /internal, or a wrong key, is 404
 //   anything else          the page's files; "/" and "/index.html" are switched to live mode
+//
+// A job marked Director only (state.director) does not exist for anyone who is not in env.DIRECTORS: every route that
+// reads or changes it asks hiddenJobs first. The one exception is a task a person was given, or added, for it.
 //
 // Everything but sign-in and /internal needs a signed session cookie, and the person must still be on the STAFF list.
 // Who you are comes from the session, never from the request. The Worker never writes the Task column
@@ -153,13 +157,13 @@ async function handle(request, env) {
   }
   if (path === "/api/todos" || path.startsWith("/api/todos/")) {
     const id = path.slice("/api/todos/".length);
-    if (request.method === "GET" && !id) return readTodos(env, session.email);
+    if (request.method === "GET" && !id) return readTodos(env, me, session.email);
     if (request.method === "POST") return id ? editTodo(request, env, me, session.email, id) : addTodo(request, env, me, session.email);
     throw new HttpError(405, "Use GET to read tasks, or POST to change one.");
   }
   if (path === "/api/jobs" || path.startsWith("/api/jobs/")) {
     if (request.method !== "GET") throw new HttpError(405, "Use GET to read jobs.");
-    return path === "/api/jobs" ? readJobs(env) : readJob(env, decodeURIComponent(path.slice("/api/jobs/".length)));
+    return path === "/api/jobs" ? readJobs(env, me) : readJob(env, me, decodeURIComponent(path.slice("/api/jobs/".length)));
   }
   if (path === "/api/templates" || path.startsWith("/api/templates/")) {
     if (request.method !== "GET") throw new HttpError(405, "Use GET to read the templates.");
@@ -167,7 +171,7 @@ async function handle(request, env) {
   }
   if (path === "/api/reports") {
     if (request.method !== "GET") throw new HttpError(405, "Use GET to read the reports.");
-    return readReports(env);
+    return readReports(env, me);
   }
   const pm = PHOTO_PATH.exec(path);
   if (pm) return packPhoto(request, env, me, pm[1], pm[2], !!pm[3]);
@@ -585,29 +589,52 @@ async function readBoard(env, me) {
   const meta = obj(parseJson(head.fields?.Task, {})) || {};
   const team = (Array.isArray(meta.team) ? meta.team : []).filter((p) => obj(p) && typeof p.name === "string" && p.name)
     .map((p) => ({ name: p.name, hours: num(p.hours), role: str(p.role) }));
-  const tasks = [];
+  const tasks = [], hidden = await hiddenJobs(env, me);
   for (const it of await itemsWhere(env, "BoardDate", date)) {
     const f = it.fields || {};
-    if (!f.TaskId || f.TaskId === META) continue;
+    if (!f.TaskId || f.TaskId === META || named(hidden, f.TaskId.split("|")[0])) continue;
     const t = obj(parseJson(f.Task, null));
     if (!t) {
       console.error(`desk worker: task ${f.TaskId} has no readable Task JSON; left off the board`);
       continue;
     }
+    if (named(hidden, t.job_ref)) continue;
     const rank = Number(f.Rank);
     const s = stateOf(f);
     const notes = s.notes.filter(obj).map((n) => ({ by: str(n.by), at: str(n.at), text: str(n.text) }));
     const done = s.done && { by: str(s.done.by), at: str(s.done.at), what: str(s.done.what) };
-    tasks.push({ ...pageTask(t), id: f.TaskId, rank: f.Rank == null || Number.isNaN(rank) ? null : rank, ...s, notes, done });
+    const shown = pageTask(t);
+    shown.client.other_jobs = shown.client.other_jobs.filter((j) => !named(hidden, j));
+    tasks.push({ ...shown, id: f.TaskId, rank: f.Rank == null || Number.isNaN(rank) ? null : rank, ...s, notes, done });
   }
   tasks.sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity));
-  return json({ date, built_at: meta.built_at ?? null, team, people: [...staffNames(env)], me, tasks });
+  return json({ date, built_at: meta.built_at ?? null, team, people: [...staffNames(env)], me, director: isDirector(env, me), tasks });
+}
+
+// ---------------------------------------------------------------- Director only
+// env.DIRECTORS: names as in STAFF, "Ann,Bob". Unset: nobody is a director, and marked jobs stay hidden.
+const isDirector = (env, me) => String(env.DIRECTORS || "").split(",").some((n) => n.trim() === me);
+const refsIn = (v) => String(v || "").replace(/\s+/g, "").toUpperCase().match(/C\d{1,5}-\d{1,4}/g) || [];
+const named = (hidden, v) => hidden.size > 0 && refsIn(v).some((r) => hidden.has(r));   // does v name a hidden job?
+const NO_JOB = "There is no job with that reference.";
+// -> the refs this person must not see. With `ref`, only that job is looked up. Fails closed: a read that fails stops
+// the request (itemsWhere throws), and a state that cannot be understood counts as hidden.
+async function hiddenJobs(env, me, ref) {
+  const hidden = new Set();
+  if (isDirector(env, me)) return hidden;
+  for (const it of await (ref ? itemsWhere(env, "TaskId", `_state|${ref}`) : itemsWhere(env, "BoardDate", "_state"))) {
+    const id = String(it.fields?.TaskId || ""), raw = it.fields?.Notes;
+    if (!id.startsWith("_state|") || !raw) continue;
+    const st = obj(parseJson(raw, null));
+    if (!st || st.director) hidden.add(id.slice("_state|".length).toUpperCase());
+  }
+  return hidden;
 }
 
 // ---------------------------------------------------------------- GET /api/jobs, /api/jobs/{ref}
 // Every job, for "All jobs" (written each morning by shared/board_list.publish_jobs): the short rows from the
 // "_jobs|n" items, and one job's card from its "_job|<ref>" item.
-async function readJobs(env) {
+async function readJobs(env, me) {
   const parts = (await itemsWhere(env, "BoardDate", "_jobs"))
     .map((it) => it.fields || {}).filter((f) => String(f.TaskId || "").startsWith("_jobs|"))
     .sort((a, b) => Number(a.Rank) - Number(b.Rank));
@@ -615,20 +642,21 @@ async function readJobs(env) {
   const jobs = [];
   for (const f of parts) for (const r of (Array.isArray(parseJson(f.Task, [])) ? parseJson(f.Task, []) : [])) if (obj(r)) jobs.push(r);
   const states = {};
+  const hidden = await hiddenJobs(env, me);
   for (const it of await itemsWhere(env, "BoardDate", "_state")) {
     const st = obj(parseJson(it.fields?.Notes, null)), id = String(it.fields?.TaskId || "");
-    if (!st || !id.startsWith("_state|")) continue;
+    if (!st || !id.startsWith("_state|") || named(hidden, id)) continue;
     const { log, ...rest } = st;              // the history is only sent with the job's own page
     states[id.slice("_state|".length)] = rest;
   }
-  return json({ jobs, states });
+  return json({ jobs: jobs.filter((r) => !named(hidden, r["Job ref"])), states });
 }
 
-async function readJob(env, ref) {
+async function readJob(env, me, ref) {
   if (!/^C\d{1,5}-\d{1,4}$/.test(ref)) throw new HttpError(404, "There is no job with that reference.");
   const it = (await itemsWhere(env, "TaskId", `_job|${ref}`))[0];
   const card = it && obj(parseJson(it.fields?.Task, null));
-  if (!card) throw new HttpError(404, "There is no job with that reference.");
+  if (!card || named(await hiddenJobs(env, me, ref), ref)) throw new HttpError(404, NO_JOB);
   const st = (await itemsWhere(env, "TaskId", `_state|${ref}`))[0];
   return json({ job: card, notes: jobNotes(it.fields?.Notes), state: obj(parseJson(st?.fields?.Notes, null)) || {} });
 }
@@ -636,7 +664,7 @@ async function readJob(env, ref) {
 // ---------------------------------------------------------------- POST /api/jobs/{ref}/state, /api/todos
 // Items only this Worker writes: "_state|<ref>" (BoardDate "_state") and "_todo|<id>" (BoardDate "_todo", or
 // "_tododone" once done, so the open list stays short). The JSON is in Notes. The morning run reads them, never writes them.
-const context = (env, me) => ({ me, now: new Date().toISOString(), names: [...staffNames(env)] });
+const context = (env, me) => ({ me, now: new Date().toISOString(), names: [...staffNames(env)], director: isDirector(env, me) });
 
 async function jsonBody(request) {
   if ((request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase() !== "application/json") throw new HttpError(415, "Send the change as JSON.");
@@ -666,7 +694,7 @@ async function saveOwn(env, id, edit, make) {
 async function changeJobState(request, env, me, rawRef) {
   let ref, job;
   try { ref = decodeURIComponent(rawRef); } catch { throw new HttpError(400, "That job address is not valid."); }
-  if (!/^C\d{1,5}-\d{1,4}$/.test(ref) || !(job = (await itemsWhere(env, "TaskId", `_job|${ref}`))[0])) throw new HttpError(404, "There is no job with that reference.");
+  if (!/^C\d{1,5}-\d{1,4}$/.test(ref) || !(job = (await itemsWhere(env, "TaskId", `_job|${ref}`))[0]) || named(await hiddenJobs(env, me, ref), ref)) throw new HttpError(404, NO_JOB);
   const body = await jsonBody(request), ctx = { ...context(env, me), row: obj(parseJson(job.fields?.Task, null)) || {} };
   // who the board's card for this step is claimed by: it counts until the job has a claim of its own. Read again on each try.
   // Only a card on the board that is up, as on the page: an older one may still hold a name nobody can see
@@ -689,11 +717,15 @@ async function privateRows(env, email) {
   } catch (err) { console.error("desk worker: private tasks could not be read:", err?.message); return null; }
 }
 
-async function readTodos(env, email) {
+async function readTodos(env, me, email) {
   const todos = (await itemsWhere(env, "BoardDate", "_todo")).filter((it) => String(it.fields?.TaskId || "").startsWith("_todo|"))
     .map((it) => ({ ...obj(parseJson(it.fields.Notes, null)), id: it.fields.TaskId.slice("_todo|".length) })).filter((t) => t.title);
-  return json({ todos, mine_private: await privateRows(env, email) });   // null: the private list is not set up
+  const hidden = await hiddenJobs(env, me);
+  return json({ todos: todos.filter((t) => seesTodo(hidden, t, me)), mine_private: await privateRows(env, email) });   // null: the private list is not set up
 }
+
+// a task for a hidden job is still seen by the person it is for and the person who added it
+const seesTodo = (hidden, t, me) => !named(hidden, t.job) || t.who === me || t.by === me;
 
 async function addTodo(request, env, me, email) {
   const body = await jsonBody(request), all = newTodos(body, context(env, me)), t = all[0], id = crypto.randomUUID();
@@ -754,7 +786,8 @@ async function editTodo(request, env, me, email, id) {
     await env.DB.prepare("UPDATE private_tasks SET data = ?, open = ? WHERE id = ? AND owner = ?").bind(JSON.stringify(t), t.done ? 0 : 1, id, email).run();
     return json({ todo: { ...t, id, private: true } });
   }
-  const t = await saveOwn(env, `_todo|${id}`, (was) => { const n = changeTodo(was, body, ctx); return { data: n, day: n.done ? "_tododone" : "_todo", title: n.title }; });
+  const hidden = await hiddenJobs(env, me);
+  const t = await saveOwn(env, `_todo|${id}`, (was) => { if (!seesTodo(hidden, was, me)) throw new HttpError(404, "That task is no longer there."); const n = changeTodo(was, body, ctx); return { data: n, day: n.done ? "_tododone" : "_todo", title: n.title }; });
   return json({ todo: { ...t, id } });
 }
 
@@ -780,7 +813,7 @@ async function addJobNote(request, env, me, rawRef) {
   if (text.length > NOTE_MAX) throw new HttpError(413, `Keep a note under ${NOTE_MAX} characters.`);
   for (let i = 0; i < TRIES; i++) {
     const item = (await itemsWhere(env, "TaskId", `_job|${ref}`))[0];
-    if (!item) throw new HttpError(404, "There is no job with that reference.");
+    if (!item || named(await hiddenJobs(env, me, ref), ref)) throw new HttpError(404, NO_JOB);
     const notes = [...jobNotes(item.fields?.Notes), { by: me, at: new Date().toISOString(), text }].slice(-NOTES_KEPT);
     const headers = item.eTag ? { "If-Match": item.eTag } : {};
     const r = await graph(env, "PATCH", `${itemsUrl(env)}/${encodeURIComponent(item.id)}/fields`,
@@ -799,14 +832,16 @@ async function addJobNote(request, env, me, rawRef) {
 // being prepared".
 const PACK_MAX = 60000;
 const MAX_VISIT_NOTES = 20000;
+const NO_PACK = "That report is not on the Reports page.";
 const isPack = (f) => String(f.TaskId || "").startsWith("_report|");
-async function readReports(env) {
-  const reports = [];
+async function readReports(env, me) {
+  const reports = [], hidden = await hiddenJobs(env, me);
   const [live, waiting] = await Promise.all([itemsWhere(env, "BoardDate", "_reports"), itemsWhere(env, "BoardDate", "_planning")]);
-  const planning = waiting.filter((it) => isPack(it.fields || {}) && !(obj(parseJson(it.fields?.Notes, null)) || {}).dismissed).length;
+  const seen = (f) => isPack(f) && !named(hidden, f.TaskId.split("|")[1]);   // "_report|<job>|<type>"
+  const planning = waiting.filter((it) => seen(it.fields || {}) && !(obj(parseJson(it.fields?.Notes, null)) || {}).dismissed).length;
   for (const it of live) {
     const f = it.fields || {};
-    if (!isPack(f)) continue;
+    if (!seen(f)) continue;
     const p = obj(parseJson(f.Task, null));
     if (!p || !Array.isArray(p.questions)) continue;
     const st = obj(parseJson(f.Notes, null)) || {};
@@ -835,7 +870,7 @@ async function savePack(request, env, me, rawId) {
   }
   for (let i = 0; i < TRIES; i++) {
     const item = (await itemsWhere(env, "TaskId", `_report|${id}`))[0];
-    if (!item) throw new HttpError(404, "That report is not on the Reports page.");
+    if (!item || named(await hiddenJobs(env, me, id.split("|")[0]), id)) throw new HttpError(404, NO_PACK);
     const was = obj(parseJson(item.fields?.Notes, null)) || {};
     // a draft request: who and when come from the sign-in and the clock, never from the page
     if (obj(ps.draft)) clean.draft = obj(was.draft) || { by: me, at: new Date().toISOString(), status: "asked" };
@@ -877,6 +912,8 @@ async function packPhoto(request, env, me, rawId, ref, thumb) {
   if (ref !== undefined && !PHOTO_REF.test(ref)) throw new HttpError(404, "There is no photo at that address.");
   if (!env.FILES) { console.error("desk worker: pack photos not set up: needs the FILES KV binding"); throw new HttpError(503, NO_PHOTOS); }
   const key = ref ? `photo:${id}:${ref}${thumb ? ":thumb" : ""}` : "";
+  const hidden = named(await hiddenJobs(env, me, id.split("|")[0]), id);
+  if (hidden && ref) throw new HttpError(404, "There is no photo at that address.");
   if (request.method === "GET" || request.method === "HEAD") {
     if (!ref) throw new HttpError(405, "Use POST to add a photo.");
     const bytes = await env.FILES.get(key, "arrayBuffer");
@@ -895,7 +932,7 @@ async function packPhoto(request, env, me, rawId, ref, thumb) {
     await env.FILES.put(key, bytes);
     return json({ ref });
   }
-  if (!(await itemsWhere(env, "TaskId", `_report|${id}`))[0]) throw new HttpError(404, "That report is not on the Reports page.");
+  if (hidden || !(await itemsWhere(env, "TaskId", `_report|${id}`))[0]) throw new HttpError(404, NO_PACK);
   const newRef = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
   let name = "";
   try { name = decodeURIComponent(request.headers.get("X-File-Name") || ""); } catch { /* an odd name is left out */ }
@@ -943,7 +980,7 @@ async function clientForm(request, env, me, rawId) {
   if (mediaType(request) !== "application/json") throw new HttpError(415, "Send the change as JSON.");
   const body = await readBody(request);
   const item = (await itemsWhere(env, "TaskId", `_report|${id}`))[0];
-  if (!item) throw new HttpError(404, "That report is not on the Reports page.");
+  if (!item || named(await hiddenJobs(env, me, id.split("|")[0]), id)) throw new HttpError(404, NO_PACK);
   const at = new Date().toISOString();
 
   if (body.action === "close") {
@@ -1078,17 +1115,20 @@ async function changeTask(request, env, me, rawId) {
   if (id === META || id.startsWith("_")) throw new HttpError(400, "That is not a task on the board.");
   const type = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
   if (type !== "application/json") throw new HttpError(415, "Send the change as JSON.");
-  const edit = planChange(await readBody(request), env, me);
-  return json({ id, ...(await saveTask(env, id, edit)) });
+  const edit = planChange(await readBody(request), env, me), hidden = await hiddenJobs(env, me);
+  const see = (f) => { if (named(hidden, id.split("|")[0]) || named(hidden, obj(parseJson(f.Task, null))?.job_ref)) throw new HttpError(404, NO_TASK); };
+  return json({ id, ...(await saveTask(env, id, edit, see)) });
 }
 
 // Reads the task with its eTag, works out the change with edit(state), and saves it with If-Match. If someone
 // else saved the task in between, it reads again and retries, up to TRIES times. -> the task's state after.
-async function saveTask(env, id, edit) {
+const NO_TASK = "That task is not on the board.";
+async function saveTask(env, id, edit, see) {
   for (let i = 0; i < TRIES; i++) {
     const item = (await itemsWhere(env, "TaskId", id))[0];
-    if (!item) throw new HttpError(404, "That task is not on the board.");
+    if (!item) throw new HttpError(404, NO_TASK);
     const fields = item.fields || {};
+    see?.(fields);
     const patch = edit(stateOf(fields));
     const headers = item.eTag ? { "If-Match": item.eTag } : {};
     const r = await graph(env, "PATCH", `${itemsUrl(env)}/${encodeURIComponent(item.id)}/fields`, { body: patch, headers });
@@ -1120,7 +1160,7 @@ async function makePriority(request, env, me, rawRef) {
   await readBody(request);
   const job = (await itemsWhere(env, "TaskId", `_job|${ref}`))[0];
   const card = job && obj(parseJson(job.fields?.Task, null));
-  if (!card) throw new HttpError(404, "There is no job with that reference.");
+  if (!card || named(await hiddenJobs(env, me, ref), ref)) throw new HttpError(404, NO_JOB);
   const head = (await itemsWhere(env, "TaskId", META))[0];
   const date = head?.fields?.BoardDate;
   if (typeof date !== "string" || !isDay(date)) throw new HttpError(409, "Today's board is not up yet.");
@@ -1353,13 +1393,15 @@ async function agreements(request, env, me, url, myEmail) {
   }
   const rest = url.pathname.slice("/api/agreements".length);   // "", "/{id}", "/{id}/void", ...
   if (!rest) {
-    if (request.method === "GET") return listAgreements(env, url);
+    if (request.method === "GET") return listAgreements(env, me, url);
     if (request.method === "POST") return createAgreement(request, env, me, myEmail);
     throw new HttpError(405, "Use GET to read agreements, or POST to send one.");
   }
   const m = /^\/([^/]+)(?:\/(document\.pdf|void|downloaded|save)|\/(email)\/([1-9]\d?))?$/.exec(rest);
   if (!m || !UUID.test(m[1])) throw new HttpError(404, NO_AGREEMENT);
   const id = m[1], what = m[2] || m[3];
+  const about = await env.DB.prepare("SELECT job_ref FROM envelopes WHERE id = ?").bind(id).first();
+  if (about && named(await hiddenJobs(env, me), about.job_ref)) throw new HttpError(404, NO_AGREEMENT);
   if (!what || what === "document.pdf") {
     if (request.method !== "GET") throw new HttpError(405, "Use GET to read an agreement.");
     return what ? agreementPdf(env, id) : readAgreement(env, id);
@@ -1416,7 +1458,7 @@ async function oneAgreement(env, id, full = false) {
 
 // GET /api/agreements?job={ref}: that job's, newest first. Without ?job: every one out or declined (the ones
 // staff still need to act on), newest first, at most 200. Two queries, whatever the number of agreements.
-async function listAgreements(env, url) {
+async function listAgreements(env, me, url) {
   let where = "status IN ('out', 'declined')", args = [];
   if (url.searchParams.has("job")) {
     const job = url.searchParams.get("job").trim();
@@ -1432,7 +1474,8 @@ async function listAgreements(env, url) {
     env.DB.prepare(`SELECT * ${pick}`).bind(...args).all(),
     env.DB.prepare(`SELECT ${SIGNER_COLS} FROM signers WHERE envelope_id IN (SELECT id ${pick}) ORDER BY envelope_id, position`).bind(...args).all(),
   ]);
-  return json({ agreements: await envelopes(env, rows.results, signers.results) });
+  const hidden = await hiddenJobs(env, me);
+  return json({ agreements: await envelopes(env, rows.results.filter((e) => !named(hidden, e.job_ref)), signers.results) });
 }
 
 // GET /api/agreements/{id}: the agreement with each signature, and its audit trail in order.
@@ -1475,6 +1518,7 @@ async function createAgreement(request, env, me, myEmail) {
   if (!title || title.length > 150) throw new HttpError(400, "Give the agreement a title, up to 150 characters.");
   const notify = text("notify").toLowerCase() || "email";
   if (!["email", "none"].includes(notify)) throw new HttpError(400, "Say whether to email the signers.");
+  if (named(await hiddenJobs(env, me), job)) throw new HttpError(404, NO_JOB);
   const signers = readSigners(form.get("signers"), notify === "email");
   const file = form.get("file");
   if (!file || typeof file === "string" || typeof file.arrayBuffer !== "function") throw new HttpError(400, "Attach the agreement as a PDF.");

@@ -7,6 +7,8 @@
 //   claim {name, task, step, by, at, was}: who is doing that step. It ends when the step is done;
 //     name "" once let go or done, so it beats an older claim on the card. was: who it was taken over from, so Undo can give it back
 //   completed {by, at, sent, invoiced, paid, n, owed}      log [{by, at, text}], the newest 60
+//   stage_ok {by, at, was}: someone pressed "Still right" on the stage; was: the one before, for Undo
+//   director {by, at}: Director only. The Worker hides the whole job from everyone who is not a director
 // A task someone added ("_todo|<id>"): {title, who, due, job, by, at, done {by, at, took}, history [{by, at, text}],
 //   group: the same on every copy of a task given to everyone}
 
@@ -25,8 +27,8 @@ const minutes = (v) => (Number.isFinite(v) && v >= 1 && v <= 600 ? Math.round(v)
 export const timeText = (h) => { const m = Math.round(h * 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ""}`; };
 
 // -> the job's new state. body {action, ...}; ctx {me, now (ISO time), names (staff), row (the job as the morning run wrote
-// it), card (who the board's card for this step is claimed by; undefined when not known)}. "was" is the run's own stage or date at the time, so a new one it finds later is not hidden (day.js withState).
-export function changeJob(state, body, { me, now, names, row = {}, card }) {
+// it), card (who the board's card for this step is claimed by; undefined when not known), director (is me one)}. "was" is the run's own stage or date at the time, so a new one it finds later is not hidden (day.js withState).
+export function changeJob(state, body, { me, now, names, row = {}, card, director }) {
   const s = { ...state }, today = now.slice(0, 10), stamp = { by: me, at: now };
   const log = (text) => { s.log = [...(Array.isArray(state.log) ? state.log : []), { ...stamp, text }].slice(-60); };
   const unpark = () => { if (s.parked && s.step_done) { const { [s.step_done.task]: _, ...rest } = s.parked; s.parked = rest; } };
@@ -55,6 +57,19 @@ export function changeJob(state, body, { me, now, names, row = {}, card }) {
       s.stage = { value, was: row.Stage || "", ...stamp }; log(value === state.stage?.value ? `Stage confirmed: ${value}` : `Stage set to: ${value}`);
       break;
     }
+    case "confirm_stage": {
+      const { was: _, ...was } = state.stage_ok || {};
+      s.stage_ok = { ...stamp, ...(state.stage_ok && { was }) }; log("Stage confirmed as still right"); break;
+    }
+    case "confirm_undo":
+      if (!state.stage_ok) throw new ChangeError(409, "That has already been put back.");
+      if (state.stage_ok.was) s.stage_ok = state.stage_ok.was; else delete s.stage_ok;
+      log("Stage confirmation taken back"); break;
+    case "director":
+      if (!director) throw new ChangeError(403, "Only a director can change who sees a job.");
+      if (typeof body.on !== "boolean") bad("Choose Director only, or Show to everyone.");
+      if (body.on) s.director = stamp; else delete s.director;
+      log(body.on ? "Marked Director only" : "Shown to everyone"); break;
     case "deadline": {
       const date = body.date || "";
       if (date && !isDay(date)) bad("Choose a date.");

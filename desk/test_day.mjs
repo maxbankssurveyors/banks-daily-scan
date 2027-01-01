@@ -1,7 +1,7 @@
 // The page's day planning against the same cases as the morning run (tests/plan_cases.json), and the lanes.
 // Run from the repo folder: node desk/test_day.mjs
 import { readFileSync } from "node:fs";
-import { fill, laneOf, withState, archived, inArchive, finishedOn, dayFor, jobItem, lookAgain, claimer, cardItem, toClaim, looseCards, openJobs } from "./public/day.js";
+import { fill, laneOf, withState, archived, inArchive, finishedOn, dayFor, jobItem, lookAgain, claimer, cardItem, toClaim, looseCards, openJobs, stageCheck } from "./public/day.js";
 import { phaseOf } from "./public/phase.js";
 import { changeJob, changeTodo, newTodos } from "./public/job-state.js";
 import { claimItem, unclaimItem } from "./public/work.js";
@@ -145,4 +145,24 @@ check("openJobs: an open card, or none, leaves the job", oj({}) === 1 && oj({ id
 check("openJobs: put off until later hides it, until today does not", oj({ snoozed_until: "2099-01-01" }) === 0 && oj({ snoozed_until: today }) === 1);
 check("openJobs: ticked off on the board, so not still to do", oj({ done: { by: "Sam", at: today } }) === 0);
 check("openJobs: a completed job stays, to be invoiced", oj({ done: { by: "Sam", at: today } }, {}, { completed: { by: "Sam", at: today, invoiced: "no", paid: false } }) === 1);
+// stage last confirmed: the latest of the morning run's evidence, a staff change of stage and "Still right"
+{
+  const sc = (x, st) => stageCheck(row({ Stage: "Waiting", ...x }, st), "2027-01-31");
+  const at = (d) => ({ by: "Luke", at: `${d}T09:00:00Z` });
+  check("stage: never confirmed is a warning", JSON.stringify(sc({})) === JSON.stringify({ on: "", days: null, warn: true }));
+  check("stage: the run's date alone; 14 days is fine, 15 is a warning", !sc({ "Stage checked": "2027-01-17" }).warn && sc({ "Stage checked": "2027-01-16" }).warn && sc({ "Stage checked": "2027-01-16" }).days === 15);
+  check("stage: the latest of the three wins", sc({ "Stage checked": "2026-12-01" }, { stage: { value: "x", was: "Waiting", ...at("2027-01-20") } }).on === "2027-01-20"
+    && sc({ "Stage checked": "2027-01-25" }, { stage_ok: at("2027-01-22") }).on === "2027-01-25" && sc({ "Stage checked": "2026-12-01" }, { stage_ok: at("2027-01-30") }).on === "2027-01-30");
+  check("stage: a completed, finished or not Active job has no warning", !sc({}, { completed: at("2027-01-01") }).warn && !sc({ "Job status": "Complete" }).warn
+    && !sc({ "Job status": "Payment not confirmed" }).warn && !sc({ "Job status": "On hold" }).warn);
+  const a = changeJob({}, { action: "confirm_stage" }, who), b = changeJob(a, { action: "confirm_stage" }, { ...who, me: "Jessica" });
+  check("confirm_stage: who and when, and a log line", a.stage_ok.by === "Luke" && a.stage_ok.at === who.now && a.log.at(-1).text === "Stage confirmed as still right" && !a.stage);
+  const u = changeJob(b, { action: "confirm_undo" }, who);
+  check("confirm_undo: back to the one before, then to none, then refused", u.stage_ok.by === "Luke" && !("stage_ok" in changeJob(u, { action: "confirm_undo" }, who))
+    && (() => { try { changeJob({}, { action: "confirm_undo" }, who); return false; } catch (e) { return e.status === 409; } })());
+  const dir = (st, body, director) => { try { return changeJob(st, body, { ...who, director }); } catch (e) { return e.status; } };
+  check("director only: set and cleared by a director, 403 for anyone else", dir({}, { action: "director", on: true }, true).director.by === "Luke"
+    && !("director" in dir({ director: {} }, { action: "director", on: false }, true)) && dir({}, { action: "director", on: true }, false) === 403
+    && dir({ director: {} }, { action: "director", on: false }) === 403 && dir({}, { action: "director" }, true) === 400);
+}
 console.log(ok ? "ALL PASS" : "SOME FAILED"); process.exit(ok ? 0 : 1);

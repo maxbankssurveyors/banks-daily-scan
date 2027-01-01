@@ -320,6 +320,46 @@ def own_digest(msg, own):
     frm = str(msg.get("frm") or "").lower()
     return bool(own) and frm.endswith("@" + own) and bool(OWN_DIGEST.search(msg.get("subject") or ""))
 
+# ---------------------------------------------------------------- what an email says about a client (guards the weak rules)
+NOT_SURNAMES = {"farm", "farms", "estate", "estates", "house", "cottage", "barn", "lane", "road", "hall", "sons", "family", "company"}
+
+def addresses_of(msg):
+    return [(a or "").lower() for a in [msg.get("frm", "")] + list(msg.get("to") or []) + list(msg.get("cc") or [])]
+
+def ref_clients(text, ctx):
+    """The clients holding any known reference (council, planning, utility ...) the text quotes."""
+    return {ctx["jobs"][j]["client"] for _, v in extract_refs(text) for j in ctx["ref_index"].get(v, ()) if j in ctx["jobs"]}
+
+def says(text, words):
+    low = text.lower()
+    return any(w in low and re.search(r"\b" + re.escape(w) + r"\b", low) for w in words)
+
+def about(msg, c, ctx):
+    """True when the email points at client c: their address, reference, property, postcode or surname."""
+    text = (msg.get("subject") or "") + "\n" + (msg.get("body") or "") + "\n" + " ".join(msg.get("attachments") or [])
+    if any(ctx["addr_client"].get(a) == c for a in addresses_of(msg)) or c in ref_clients(text, ctx): return True
+    if says(text, [c.lower()]): return True
+    d = ctx["clients"].get(c) or {}
+    if d.get("postcode") and d["postcode"].upper() in text.upper(): return True
+    words = {w.lower() for k, j in ctx["jobs"].items() if j["client"] == c for w in j.get("words", ())}
+    for part in re.split(r"[;|,&]", (d.get("row") or {}).get("names") or ""):
+        last = (part.split() or [""])[-1].lower()
+        if len(last) >= 4 and last.isalpha() and last not in NOT_SURNAMES and not ORG_WORDS.search(last): words.add(last)
+    return says(text, words)
+
+def elsewhere(msg, c, ctx):
+    """True when the email says nothing of client c but does point at another client: their address, a known
+    reference, their property or postcode."""
+    if about(msg, c, ctx): return False
+    text = (msg.get("subject") or "") + "\n" + (msg.get("body") or "")
+    if any(ctx["addr_client"].get(a, c) != c for a in addresses_of(msg)) or ref_clients(text, ctx): return True
+    if says(text, [w for w, j in ctx["word_job"].items() if ctx["jobs"][j]["client"] != c]): return True
+    return any(pc in text.upper() and k != c for pc, k in ctx["postcode_client"].items())
+
+def third_party(addr, ctx):
+    """A contact who may serve many clients (council officer, utility, agent): not a client, family or phone number."""
+    return not addr.startswith("tel:") and role_of(addr, ctx.get("roles") or [], ctx["addr_client"], ctx.get("own")) not in ("client", "client?", "internal")
+
 def link_message(msg, ctx):
     """-> (job_ref or '', client_ref or '', rule, confidence)"""
     if msg.get("match_by") != "staff" and own_digest(msg, ctx.get("own")): return "", "", "0 our own summary", "none"
@@ -358,15 +398,18 @@ def link_message(msg, ctx):
         # an "unsubscribe" footer alone does not take a message out of a job's own thread (link_all); a bulk address does
         return "", "", "0 newsletter or alert" if BULK_FROM.search(str(msg.get("frm") or "")) else "0 newsletter footer", "none"
     # 3 addresses (client emails, per-job contacts)
-    addrs = [msg.get("frm", "")] + list(msg.get("to") or []) + list(msg.get("cc") or [])
+    addrs = addresses_of(msg)
+    theirs = {ctx["addr_client"][a] for a in addrs if a in ctx["addr_client"]}   # clients whose own address is on it
     cl = None
     for a in addrs:
-        a = (a or "").lower()
         if a in ctx["contact_job"]:
             j = ctx["contact_job"][a]
-            if j in jobs:
+            # a client's own address, or evidence for another client, beats a contact seen on one job
+            if j in jobs and (not theirs or jobs[j]["client"] in theirs) and not elsewhere(msg, jobs[j]["client"], ctx):
                 grp = same_work(j, ctx)
                 if len(grp) == 1:
+                    if third_party(a, ctx) and not about(msg, jobs[j]["client"], ctx) and not says(text, ctx["tokens"](j)):
+                        return j, jobs[j]["client"], "3 job contact (nothing about this job)", "low"
                     if not live(jobs[j], ctx.get("today")): return j, jobs[j]["client"], "3 job contact (quiet job)", "low"   # weak link: never reopens it
                     return j, jobs[j]["client"], "3 job contact", "medium"
                 nm = named_jobs(text, grp, ctx)   # the contact also works on a sibling job: only a job the email names
@@ -380,11 +423,13 @@ def link_message(msg, ctx):
     if not cl:
         low = text.lower()
         wh = {j for w, j in ctx["word_job"].items() if w in low and re.search(r"\b" + re.escape(w) + r"\b", low)}   # whole words only
+        quoted = ref_clients(text, ctx)   # a known reference rules out every other client's property name or postcode
+        if quoted: wh = {j for j in wh if jobs[j]["client"] in quoted}
         if len(wh) == 1:
             j = wh.pop(); return (j, jobs[j]["client"], "4 property name", "medium") if live(jobs[j], ctx.get("today")) else (j, jobs[j]["client"], "4 property name (quiet job)", "low")
         up = text.upper()   # once, not once per postcode
         for pc, c in ctx["postcode_client"].items():
-            if pc in up: cl = c; rule = "4 postcode"; break
+            if pc in up and (not quoted or c in quoted): cl = c; rule = "4 postcode"; break
     # 5 client ref only
     if not cl:
         m = CLIREF_RX.search(subj)
@@ -425,6 +470,7 @@ def link_all(messages, ctx):
         cid = m.get("conversation_id"); j, c, r, conf = links[mid]
         if cid in best and rank[conf] < 2 and (r == "0 newsletter footer" or not r.startswith("0 ")):
             bj, bc, br, bconf = best[cid]
+            if elsewhere(m, bc, ctx): continue   # it is about another client
             sib = {k for k, d in ctx["jobs"].items() if d["client"] == bc}
             if named_jobs((m.get("subject") or "") + "\n" + (m.get("body") or ""), sib, ctx) - {bj}: continue   # it names another job itself
             links[mid] = (bj, bc, "thread (" + br + ")", "medium")
@@ -476,7 +522,7 @@ def process(messages, jobs, clients, config, today, prev_queue=None, run_changes
         # from that council would land on that one job
         if len(js) == 1 and len(w) >= 6 and len(w.split()) >= 2 and not ORG_WORDS.search(w): word_job[w] = next(iter(js))
     postcode_client = {d["postcode"].upper(): c for c, d in clients.items() if d.get("postcode")}
-    ctx = dict(jobs=jobs, clients=clients, aliases=config["aliases"], ref_index=ref_index, contact_job=config.get("contact_job", {}),
+    ctx = dict(roles=roles, jobs=jobs, clients=clients, aliases=config["aliases"], ref_index=ref_index, contact_job=config.get("contact_job", {}),
                addr_client=addr_client, word_job=word_job, postcode_client=postcode_client, classify=config.get("classify"), today=today, own=own,
                overrides=config.get("link_overrides", {}), override_rejects=[])
     ctx["tokens"] = functools.lru_cache(maxsize=None)(lambda j: frozenset(job_tokens(j, jobs[j], jobs)))
