@@ -104,6 +104,7 @@ check("caps: daily cap", len(send) == 3)
 due, *_ = run(master())
 text, html = wording.render(due[0], [], [])
 check("wording: greeting, date, signature", text.startswith("Good Morning Sam") and "my email of 18th November regarding" in text and "Luke" in text and "<div" in html)
+check("last year's email: the date says its year", "my email of 18th November 2026 regarding" in wording.render(dict(due[0], today="2027-01-04"), [], [])[0])
 check("Luke's own email: Calibri 12pt, Kind Regards once, a line, his name in bold, mobile, website, logo",
       "font-family:Calibri" in html and "12pt" in html and html.count("Kind Regards") == 1 and "<hr" in html
       and "<b>Luke Banks BSc (Hons) MRICS FAAV</b>" in html and "07857877925" in html and "banks-surveyors.co.uk" in html

@@ -131,7 +131,8 @@ def find(master, cad, settings, mailboxes, today, own_domain="banks-surveyors.co
             except (TypeError, ValueError): pr = 0.0
             due.append(dict(job_ref=ref, mailbox=t["mailbox"].lower(), chased_message_id=t["message_id"], to=to, role=role, chase_no=n, max_chases=max_n,
                             first_unanswered=first_d.isoformat(), subject=t["detail"], first_name=first_name, priority=pr,
-                            phone_by=working_days_after(today, 5, holidays).isoformat(), who=who))
+                            phone_by=working_days_after(today, 5, holidays).isoformat(), who=who,
+                            today=today.isoformat()))   # the run's date: wording.py adds the year to any date not in it
     due.sort(key=lambda d: (-d["priority"], d["first_unanswered"]))
     return due, status, skipped
 
